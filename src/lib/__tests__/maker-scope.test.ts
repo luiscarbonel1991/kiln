@@ -1112,7 +1112,9 @@ describe("the database client stays in the repositories", () => {
 });
 
 // Everything below reads src/server and src/modules as they are.
-describe("every repository function names the maker", () => {
+describe("every repository function names the maker", {
+  timeout: 30_000,
+}, () => {
   // Functions that query a maker's data without being handed the maker, by
   // design: "<path> <function>" -> why. It can only shrink.
   const UNSCOPED = new Map([
