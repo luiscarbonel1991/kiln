@@ -30,7 +30,7 @@
     "@kiln/engine": "workspace:*"
   },
   "devDependencies": {
-    "tsc-alias": "^1.9.10",
+    "tsc-alias": "^1.9.12",
     "typescript": "^5"
   }
 }
