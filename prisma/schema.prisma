@@ -548,6 +548,7 @@ model GenerationBatch {
   jobs           GenerationJob[]
 
   @@index([projectId])
+  @@index([makerId])
 }
 
 // One paid generation, in the queue or done. `request` is the exact request

@@ -622,9 +622,7 @@ describe("which models belong to a maker", () => {
 describe("a makerId column has an index that starts with it", () => {
   // A model whose index waits for a migration: "<Model>" -> why, and the
   // issue that adds it. It can only shrink.
-  const UNINDEXED = new Map([
-    ["GenerationBatch", "no index on makerId yet; additive migration in #50"],
-  ]);
+  const UNINDEXED = new Map<string, string>();
 
   it("reports a model with makerId and no index, and not one whose index starts with it", () => {
     const bare = `
