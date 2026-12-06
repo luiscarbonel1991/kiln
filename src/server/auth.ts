@@ -55,7 +55,7 @@ function authSecret(): string {
 const LOCAL_HOSTS = ["localhost:*", "127.0.0.1:*", "*.localhost:*", "[::1]:*"];
 
 // Sign-in and sign-up: three tries in ten seconds from one address.
-const SIGN_IN_LIMIT = { window: 10, max: 3 };
+const SIGN_IN_AND_SIGN_UP_LIMIT = { window: 10, max: 3 };
 
 // Typed as the library's, so what Kiln leaves unset (trusted proxies) reads
 // as unset rather than as a key that does not exist.
@@ -103,8 +103,8 @@ export function buildAuth(settings: AuthSettings) {
       window: 10,
       max: 100,
       customRules: {
-        "/sign-in/*": SIGN_IN_LIMIT,
-        "/sign-up/*": SIGN_IN_LIMIT,
+        "/sign-in/*": SIGN_IN_AND_SIGN_UP_LIMIT,
+        "/sign-up/*": SIGN_IN_AND_SIGN_UP_LIMIT,
       },
     },
     hooks: {

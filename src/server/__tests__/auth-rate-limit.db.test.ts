@@ -60,6 +60,11 @@ describe.skipIf(!enabled)("the sign-in rate limit (database)", async () => {
       password: "short",
     });
 
+  // What that body is answered with: 400 for the password while the instance
+  // has no owner, 403 once it has one (the sign-up hook runs first). Other
+  // test files make and remove studios in this database while these run.
+  const SIGN_UP_REFUSED = [400, 403];
+
   it("the fourth sign-in try within ten seconds from one address is refused", async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 3; i++) {
@@ -79,15 +84,31 @@ describe.skipIf(!enabled)("the sign-in rate limit (database)", async () => {
     expect((await signIn("production", "203.0.113.22")).status).toBe(401);
   });
 
+  it("tries whose header holds two addresses share one limit, whatever the first one is", async () => {
+    const statuses: number[] = [];
+    for (const first of ["192.0.2.41", "192.0.2.42", "192.0.2.43"]) {
+      statuses.push(
+        (await signIn("production", `${first}, 192.0.2.99`)).status,
+      );
+    }
+    expect(statuses).toEqual([401, 401, 401]);
+
+    // A first address never seen before: were it trusted, this try would be
+    // answered.
+    const fourth = await signIn("production", "192.0.2.44, 192.0.2.99");
+    expect(fourth.status).toBe(429);
+
+    // Neither end of those headers was counted as the visitor.
+    expect((await signIn("production", "192.0.2.41")).status).toBe(401);
+    expect((await signIn("production", "192.0.2.99")).status).toBe(401);
+  });
+
   it("the fourth sign-up try from one address is refused, and no account is made", async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 3; i++) {
       statuses.push((await signUp("production", "198.51.100.11")).status);
     }
-    for (const status of statuses) {
-      expect(status).toBeGreaterThanOrEqual(400);
-      expect(status).not.toBe(429);
-    }
+    for (const status of statuses) expect(SIGN_UP_REFUSED).toContain(status);
 
     const fourth = await signUp("production", "198.51.100.11");
     expect(fourth.status).toBe(429);
@@ -101,8 +122,7 @@ describe.skipIf(!enabled)("the sign-in rate limit (database)", async () => {
     expect((await signUp("production", "198.51.100.21")).status).toBe(429);
 
     const other = await signUp("production", "198.51.100.22");
-    expect(other.status).toBeGreaterThanOrEqual(400);
-    expect(other.status).not.toBe(429);
+    expect(SIGN_UP_REFUSED).toContain(other.status);
     expect(await db.user.count({ where: { email: signUpEmail } })).toBe(0);
   });
 
