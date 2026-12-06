@@ -91,3 +91,73 @@ describe("the session cookies Better Auth will set", () => {
     expect(off.options.advanced?.useSecureCookies).toBe(false);
   });
 });
+
+describe("the rate limit Better Auth will apply", () => {
+  it("a production build limits sign-in and sign-up to 3 tries in 10 seconds", async () => {
+    const { rateLimit, options } = await buildAuth({
+      nodeEnv: "production",
+      url: undefined,
+    }).$context;
+
+    expect(rateLimit.enabled).toBe(true);
+    expect(rateLimit.window).toBe(10);
+    expect(rateLimit.max).toBe(100);
+    expect(rateLimit.storage).toBe("memory");
+    expect(rateLimit.customRules?.["/sign-in/*"]).toEqual({
+      window: 10,
+      max: 3,
+    });
+    expect(rateLimit.customRules?.["/sign-up/*"]).toEqual({
+      window: 10,
+      max: 3,
+    });
+    // Stated by Kiln, so none of it is the library's default.
+    expect(options.rateLimit).toMatchObject({
+      enabled: true,
+      window: 10,
+      max: 100,
+      storage: "memory",
+    });
+  });
+
+  it("a production build at an http address still has the limit on", async () => {
+    const { rateLimit } = await buildAuth({ nodeEnv: "production", url: http })
+      .$context;
+
+    expect(rateLimit.enabled).toBe(true);
+  });
+
+  it("a development run has the limit off", async () => {
+    const { rateLimit, authCookies, options } = await buildAuth({
+      nodeEnv: "development",
+      url: undefined,
+    }).$context;
+
+    expect(rateLimit.enabled).toBe(false);
+    expect(options.rateLimit?.enabled).toBe(false);
+    expect(authCookies.sessionToken.attributes.secure).toBe(false);
+    expect(authCookies.sessionData.attributes.secure).toBe(false);
+  });
+
+  it("a test run has the limit off", async () => {
+    const { rateLimit, options } = await buildAuth({
+      nodeEnv: "test",
+      url: undefined,
+    }).$context;
+
+    expect(rateLimit.enabled).toBe(false);
+    expect(options.rateLimit?.enabled).toBe(false);
+  });
+
+  it("the address is read from X-Forwarded-For only", async () => {
+    const { options } = await buildAuth({
+      nodeEnv: "production",
+      url: undefined,
+    }).$context;
+
+    expect(options.advanced?.ipAddress?.ipAddressHeaders).toEqual([
+      "x-forwarded-for",
+    ]);
+    expect(options.advanced?.ipAddress?.trustedProxies).toBeUndefined();
+  });
+});

@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { betterAuth } from "better-auth";
+import { type BetterAuthAdvancedOptions, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
@@ -54,6 +54,15 @@ function authSecret(): string {
 // machine's needs it); otherwise this machine, on any port.
 const LOCAL_HOSTS = ["localhost:*", "127.0.0.1:*", "*.localhost:*", "[::1]:*"];
 
+// Sign-in and sign-up: three tries in ten seconds from one address.
+const SIGN_IN_LIMIT = { window: 10, max: 3 };
+
+// Typed as the library's, so what Kiln leaves unset (trusted proxies) reads
+// as unset rather than as a key that does not exist.
+const CLIENT_ADDRESS: NonNullable<BetterAuthAdvancedOptions["ipAddress"]> = {
+  ipAddressHeaders: ["x-forwarded-for"],
+};
+
 export type AuthSettings = {
   nodeEnv: string | undefined;
   url: string | undefined;
@@ -80,6 +89,23 @@ export function buildAuth(settings: AuthSettings) {
     advanced: {
       cookiePrefix: "kiln",
       useSecureCookies: secureCookies(settings),
+      ipAddress: CLIENT_ADDRESS,
+    },
+    // Tries are counted per address and path, for requests to /api/auth/*
+    // only, in this process's memory. The address is the one in
+    // X-Forwarded-For, which a reverse proxy must set to the visitor's alone
+    // (README, "Behind a reverse proxy"). The change-password, change-email,
+    // reset and verification paths keep Better Auth's own rule: Kiln has no
+    // screen for them.
+    rateLimit: {
+      enabled: settings.nodeEnv === "production",
+      storage: "memory",
+      window: 10,
+      max: 100,
+      customRules: {
+        "/sign-in/*": SIGN_IN_LIMIT,
+        "/sign-up/*": SIGN_IN_LIMIT,
+      },
     },
     hooks: {
       // An instance takes one open sign-up: its owner's (the first-run page).
