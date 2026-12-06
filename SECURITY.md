@@ -22,7 +22,8 @@ Kiln serves one organization (a maker's company and its people) per instance:
   made on an instance owns it, so make yours before the address is reachable by
   anyone else. Every page and action reads its data through the session's
   organization. On any address but this machine's, set `KILN_URL` and serve Kiln
-  over HTTPS.
+  over HTTPS. Behind a proxy, read
+  [Behind a reverse proxy](README.md#behind-a-reverse-proxy) for what it must set.
 - **The HTTP API and the MCP endpoint** require an access token (Settings → Access
   tokens), stored only as a hash.
 - **Stored images are read by address, without a session.** Kiln sets anonymous
