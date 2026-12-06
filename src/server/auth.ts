@@ -54,11 +54,22 @@ function authSecret(): string {
 // machine's needs it); otherwise this machine, on any port.
 const LOCAL_HOSTS = ["localhost:*", "127.0.0.1:*", "*.localhost:*", "[::1]:*"];
 
-function build() {
+export type AuthSettings = {
+  nodeEnv: string | undefined;
+  url: string | undefined;
+};
+
+// Whether the session cookies are Secure (and named __Secure-kiln.*). The
+// address decides by its https:// start; with none, a production build does.
+export function secureCookies({ nodeEnv, url }: AuthSettings): boolean {
+  return url ? url.startsWith("https://") : nodeEnv === "production";
+}
+
+export function buildAuth(settings: AuthSettings) {
   return betterAuth({
     appName: "Kiln",
     secret: authSecret(),
-    baseURL: env.KILN_URL ?? { allowedHosts: LOCAL_HOSTS },
+    baseURL: settings.url ?? { allowedHosts: LOCAL_HOSTS },
     database: prismaAdapter(db, { provider: "postgresql" }),
     emailAndPassword: {
       enabled: true,
@@ -66,7 +77,10 @@ function build() {
       autoSignIn: true,
     },
     session: { cookieCache: { enabled: true, maxAge: 5 * 60 } },
-    advanced: { cookiePrefix: "kiln" },
+    advanced: {
+      cookiePrefix: "kiln",
+      useSecureCookies: secureCookies(settings),
+    },
     hooks: {
       // An instance takes one open sign-up: its owner's (the first-run page).
       // After that, an account is made only for the email of an invitation,
@@ -114,10 +128,13 @@ function build() {
   });
 }
 
-type Auth = ReturnType<typeof build>;
+type Auth = ReturnType<typeof buildAuth>;
 const cache = globalThis as typeof globalThis & { __kilnAuth?: Auth };
 
 export function getAuth(): Auth {
-  cache.__kilnAuth ??= build();
+  cache.__kilnAuth ??= buildAuth({
+    nodeEnv: process.env.NODE_ENV,
+    url: env.KILN_URL,
+  });
   return cache.__kilnAuth;
 }
