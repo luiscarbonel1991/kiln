@@ -1063,6 +1063,14 @@ counts the address in that header, so:
   limit, and one person's three wrong tries lock everyone out for 10 seconds.
 - If Kiln's own port can be reached directly, a visitor can send the header themselves
   and choose the address the limit counts. Publish only the proxy.
+- If the proxy adds to the header instead of replacing it (nginx's
+  `$proxy_add_x_forwarded_for`), a normal visitor still counts as themselves, and nobody
+  can choose an address by sending the header. But Kiln trusts no header that holds more
+  than one address: all such requests share one limit, so someone who sends the header
+  can keep that shared limit full. Replace the header.
+- If the proxy sits behind a CDN, the address it sees is the CDN's, and every visitor
+  counts as the CDN. Have the proxy pass on the visitor's address the CDN gives it (the
+  CDN's documentation names the header), and let only the CDN reach the proxy.
 
 The limit is kept in memory: it holds for one Kiln process and starts again when Kiln
 restarts.
