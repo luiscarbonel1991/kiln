@@ -1039,3 +1039,42 @@ Kiln runs on a long-running Node host (Docker, a VPS, Railway, Fly, Render) with
 Postgres and S3-compatible storage: the generation worker and the chat's turns run in
 the server's process (Luis, 2026-10-30: no dependency on Vercel's platform). A SaaS
 would add a worker process beside the web app, on the same database.
+
+## Behind a reverse proxy
+
+When people reach Kiln through a proxy (nginx, Caddy, a host's own), set two things so
+sign-in stays safe:
+
+1. **`KILN_URL` is the `https://` address people open**, for example
+   `KILN_URL=https://kiln.example.com`. It decides that the session cookies are `Secure`.
+2. **The proxy writes the visitor's address, alone, into `X-Forwarded-For`**: it replaces
+   the header, it does not add to it. Caddy's `reverse_proxy` does this by default. For
+   nginx, one line:
+
+   ```nginx
+   proxy_set_header X-Forwarded-For $remote_addr;
+   ```
+
+Kiln limits sign-in to 3 tries in 10 seconds per address, and every other account request
+to 100 in 10 seconds. The limit is on in a production build and off in development. It
+counts the address in that header, so:
+
+- If the proxy sets no header, every visitor counts as the proxy. They all share one
+  limit, and one person's three wrong tries lock everyone out for 10 seconds.
+- If Kiln's own port can be reached directly, a visitor can send the header themselves
+  and choose the address the limit counts. Publish only the proxy.
+- If the proxy adds to the header instead of replacing it (nginx's
+  `$proxy_add_x_forwarded_for`), a normal visitor still counts as themselves, and nobody
+  can choose an address by sending the header. But Kiln trusts no header that holds more
+  than one address: all such requests share one limit, so someone who sends the header
+  can keep that shared limit full. Replace the header.
+- If the proxy sits behind a CDN, the address it sees is the CDN's, and every visitor
+  counts as the CDN. Have the proxy pass on the visitor's address the CDN gives it (the
+  CDN's documentation names the header), and let only the CDN reach the proxy.
+
+The limit is kept in memory: it holds for one Kiln process and starts again when Kiln
+restarts.
+
+The first-run page and an invitation's page make an account without passing through this
+limit. Each can make one account at most: the first needs an instance with no owner yet,
+the second a pending invitation for that email.
