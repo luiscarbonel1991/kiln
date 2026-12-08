@@ -12,6 +12,10 @@ delete process.env.ETSY_SHARED_SECRET;
 delete process.env.ETSY_REDIRECT_URI;
 process.env.KILN_SECRET_KEY = Buffer.alloc(32, 7).toString("base64");
 
+// Nor a download: the cut-out runs its stand-in, so no test can fetch the
+// model or load the runtime.
+process.env.KILN_CUTOUT = "fake";
+
 // Server Actions and the app's own route handlers start by requiring a
 // session (src/server/session.ts). Tests call them directly, with no request,
 // so the guard lets them through as the owner of a maker: with the database
