@@ -72,6 +72,11 @@ export const SHOW_CUTOUT = "Show the cut-out";
 export const MASK_UNREADABLE =
   "This Kiln's storage does not let the page read the mask. Ask whoever runs it to allow this address in the storage's CORS rules.";
 
+// What a studio reads when it asks for one more than it may have queued or
+// running at once (MAX_WAITING in cutout-repository.ts).
+export const CUTOUTS_FULL =
+  "Five of your studio's cut-outs are already waiting. Try again when one is done.";
+
 export const CUTOUTS_OFF =
   "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";
 

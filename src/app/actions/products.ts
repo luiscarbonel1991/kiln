@@ -9,7 +9,7 @@ import {
 import { ProviderId } from "@/domain/model-defaults";
 import type { RanOn } from "@/domain/model-routing";
 import { Hex, type Product } from "@/domain/product";
-import { CUTOUTS_OFF, type CutoutView } from "@/lib/cutout-words";
+import { CUTOUTS_FULL, CUTOUTS_OFF, type CutoutView } from "@/lib/cutout-words";
 import {
   editLimits,
   FORM_LIMITS,
@@ -360,7 +360,12 @@ export const cutOutPhotoAction = makerAction(
     const queued = await queueCutout(maker, id.data, segmenter);
     if (!queued) return gone;
     if ("refused" in queued) {
-      return { error: "This product has no photo to cut out." };
+      return {
+        error:
+          queued.refused === "full"
+            ? CUTOUTS_FULL
+            : "This product has no photo to cut out.",
+      };
     }
     ensureCutoutWorker()?.wake();
     return (await productCutout(maker, id.data)) ?? gone;

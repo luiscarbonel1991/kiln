@@ -35,6 +35,13 @@ export interface ClaimedCutout {
 // A lease that expired is put back once; the second time the row fails.
 const MAX_ATTEMPTS = 2;
 
+// How many cut-outs one studio may have queued or running at once. The
+// queue is one for every studio on this Kiln and runs one cut-out at a
+// time, so without a limit one studio's photos could hold all the others.
+// Counted by segmenter, as the queue is claimed: rows left under a
+// segmenter this Kiln no longer runs wait for nobody and fill no place.
+export const MAX_WAITING = 5;
+
 const SELECT = {
   id: true,
   productId: true,
@@ -69,12 +76,14 @@ export async function cutoutOf(
 // segmenter is returned as it is; a failed one, or one of another segmenter
 // (a stand-in's mask, when the model now runs), is the same row started
 // again from nothing, at the back of the queue: queuedAt is when it joined,
-// by the database's clock, and the claim takes the oldest.
+// by the database's clock, and the claim takes the oldest. A studio that
+// already has MAX_WAITING queued or running is refused as "full", and
+// nothing is written.
 export async function queueCutout(
   maker: MakerRef,
   productId: string,
   segmenter: string,
-): Promise<CutoutRow | { refused: "no-photo" } | null> {
+): Promise<CutoutRow | { refused: "no-photo" | "full" } | null> {
   const product = await getProduct(maker, productId);
   if (!product) return null;
   if (product.source.kind !== "photo") return { refused: "no-photo" };
@@ -89,7 +98,21 @@ export async function queueCutout(
     return existing;
   }
   try {
-    await db.$transaction(async (tx) => {
+    const full = await db.$transaction(async (tx) => {
+      // The count and the write are one transaction behind a lock that
+      // belongs to this studio, held until it ends: of two requests that
+      // both find four, the second waits and then counts five.
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(
+          hashtextextended(${`cutout-queue:${maker.id}`}, 0))`;
+      const waiting = await tx.photoCutout.count({
+        where: {
+          makerId: maker.id,
+          segmenter,
+          status: { in: ["queued", "running"] },
+        },
+      });
+      if (waiting >= MAX_WAITING) return true;
       if (!existing) {
         const created = await tx.photoCutout.create({
           data: {
@@ -104,7 +127,7 @@ export async function queueCutout(
         await tx.$executeRaw`
           UPDATE "PhotoCutout" SET "queuedAt" = now()
           WHERE "id" = ${created.id} AND "makerId" = ${maker.id}`;
-        return;
+        return false;
       }
       // Guarded by the state it was read in: of two clicks, one requeues.
       await tx.$executeRaw`
@@ -122,7 +145,9 @@ export async function queueCutout(
         WHERE "id" = ${existing.id} AND "makerId" = ${maker.id}
           AND "status" = ${existing.status}
           AND "segmenter" = ${existing.segmenter}`;
+      return false;
     });
+    if (full) return { refused: "full" };
   } catch (error) {
     // A second click landed first (the unique key refuses), or the product
     // was deleted in between (the foreign key does).
