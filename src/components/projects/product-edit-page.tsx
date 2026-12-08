@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { AlertDialog } from "radix-ui";
 import { useState, useTransition } from "react";
 import { deleteProductAction } from "@/app/actions/products";
+import { CutoutPanel } from "@/components/projects/cutout-panel";
 import {
   ProductEditor,
   type SavedProduct,
 } from "@/components/projects/product-editor";
 import { Button } from "@/components/ui/button";
+import type { CutoutView } from "@/lib/cutout-words";
 import type { FormAvoid, FormLimits, ProductForm } from "@/lib/product-form";
 
 const NOTE = "font-sans text-[0.8125rem] leading-relaxed text-on-surface-mid";
@@ -54,6 +56,7 @@ export function ProductEditPage({
   draftPrice,
   reviewPrice,
   back,
+  cutout,
 }: {
   productId: string;
   sku: string;
@@ -71,6 +74,8 @@ export function ProductEditPage({
   draftPrice: string | null;
   reviewPrice: string | null;
   back: string;
+  // The cut-out of its saved photo; null for a product with no photo.
+  cutout: CutoutView | null;
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState<SavedProduct | null>(null);
@@ -168,6 +173,10 @@ export function ProductEditPage({
           </a>
           , edit it and import it again.
         </p>
+      ) : null}
+
+      {cutout ? (
+        <CutoutPanel productId={productId} name={name} view={cutout} />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3 border-t border-border-soft pt-4">

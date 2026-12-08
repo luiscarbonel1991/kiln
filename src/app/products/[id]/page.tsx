@@ -8,6 +8,7 @@ import {
   formFromProduct,
   keptWords,
 } from "@/lib/product-form";
+import { productCutout } from "@/server/cutout-view";
 import { makerPage } from "@/server/guarded";
 import type { CurrentMaker } from "@/server/maker-repository";
 import {
@@ -69,6 +70,7 @@ export default makerPage(async function ProductPage(
         draftPrice={draft === null ? null : `≈ $${draft.toFixed(2)}`}
         reviewPrice={review === null ? null : `≈ $${review.toFixed(2)}`}
         back={typeof back === "string" && BACK.test(back) ? back : "/projects"}
+        cutout={await productCutout(maker, product.id)}
       />
     </div>
   );
