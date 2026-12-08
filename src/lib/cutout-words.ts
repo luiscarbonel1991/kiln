@@ -1,0 +1,117 @@
+// What the cut-out panel says in each state: a pure function of the view the
+// server hands the browser. Owner and member read the same words. A failure
+// is kept as a reason code; the sentence is made here, and a code nobody
+// knows reads as "something went wrong", never as itself.
+
+import type { CutoutReason } from "@/lib/cutout-reasons";
+
+// What the browser receives about a product photo's cut-out. Nothing about
+// the disk, the row or who is looking.
+export interface CutoutView {
+  // The product's saved photo.
+  photoUrl: string;
+  // "none": never cut out (or cut out by another segmenter than this Kiln's).
+  state: "off" | "none" | "queued" | "running" | "done" | "failed";
+  maskUrl: string | null;
+  // What made the mask, or would: the row's when there is one that counts,
+  // else the one this Kiln runs.
+  segmenter: string;
+  // Why it failed, as a code.
+  reason: string | null;
+  // Whether the local model's file is already on this Kiln.
+  modelReady: boolean;
+}
+
+export interface CutoutPanelWords {
+  sentence: string;
+  note: string | null;
+  button: { label: string; testId: string } | null;
+  busy: boolean;
+  // What shows first: the photo, or the photo through its mask.
+  picture: "photo" | "cutout";
+}
+
+const FAKE = "fake";
+
+const REASONS: Record<CutoutReason, string> = {
+  "model-unreachable":
+    "it could not fetch its cut-out model (224 MB). Ask whoever runs this Kiln to run pnpm cutout:model where there is a network.",
+  "model-mismatch":
+    "the cut-out model it fetched was not the expected file, so it was deleted. Try again.",
+  photo:
+    "it cannot open this photo. Use a PNG, JPEG or WebP of at most 8000 px on its longer side.",
+  timeout:
+    "it took longer than two minutes. Try again; if it happens again, the server may be short of memory.",
+  runtime:
+    "this machine cannot run Kiln's cut-out model. Ask whoever runs this Kiln to read the README's Cut-out section.",
+  stopped:
+    "Kiln stopped twice while cutting it out. Try again; if it happens again, the server may be short of memory.",
+  other:
+    "something went wrong on this Kiln. Try again; if it happens again, tell whoever runs it.",
+};
+
+// The rest of "Kiln could not cut out this photo: ".
+export function failureWords(code: string | null): string {
+  return code !== null && Object.hasOwn(REASONS, code)
+    ? REASONS[code as CutoutReason]
+    : REASONS.other;
+}
+
+const START = { label: "Cut out the product", testId: "cutout-start" };
+
+// The toggle of a finished cut-out, by what is showing.
+export const SHOW_PHOTO = "Show the photo";
+export const SHOW_CUTOUT = "Show the cut-out";
+
+// The mask is in storage but the page could not read it (storage without a
+// CORS rule for this address): the photo shows, with this.
+export const MASK_UNREADABLE =
+  "This Kiln's storage does not let the page read the mask. Ask whoever runs it to allow this address in the storage's CORS rules.";
+
+export function cutoutPanel(view: CutoutView): CutoutPanelWords {
+  const still = { note: null, busy: false, picture: "photo" } as const;
+  switch (view.state) {
+    case "off":
+      return {
+        ...still,
+        sentence:
+          "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.",
+        button: null,
+      };
+    case "queued":
+    case "running":
+      return {
+        ...still,
+        sentence: "Cutting out the product…",
+        button: START,
+        busy: true,
+      };
+    case "done":
+      return {
+        ...still,
+        sentence:
+          view.segmenter === FAKE
+            ? "A stand-in mask (mock mode). The real cut-out runs with KILN_CUTOUT=local."
+            : "Cut out by BiRefNet lite on this Kiln. The pixels are your photo's own.",
+        button: { label: SHOW_PHOTO, testId: "cutout-toggle" },
+        picture: "cutout",
+      };
+    case "failed":
+      return {
+        ...still,
+        sentence: `Kiln could not cut out this photo: ${failureWords(view.reason)}`,
+        button: { label: "Try again", testId: "cutout-retry" },
+      };
+    default:
+      return {
+        ...still,
+        sentence:
+          "Separate the product from its background, free, on this Kiln. Your photo stays as it is.",
+        note:
+          view.segmenter === FAKE || view.modelReady
+            ? null
+            : "The first one fetches Kiln's cut-out model once (224 MB).",
+        button: START,
+      };
+  }
+}
