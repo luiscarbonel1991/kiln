@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   truncateSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, get as httpGet, type Server } from "node:http";
@@ -477,6 +478,70 @@ describe("the cut-out model's own request", () => {
     expect(listing()).toEqual([]);
     await new Promise<void>((resolve) =>
       server.listen(0, "127.0.0.1", resolve),
+    );
+  });
+});
+
+// A process that dies mid-fetch leaves its temporary file. No fetch lasts
+// longer than its limit (15 minutes), so a temporary file not written to for
+// longer than that is nobody's and goes; a younger one may be another
+// process's fetch and stays.
+describe("the cut-out model's leftover temporary files", () => {
+  const minutesAgo = (path: string, minutes: number) => {
+    const then = new Date(Date.now() - minutes * 60_000);
+    utimesSync(path, then, then);
+  };
+  const part = (id: string) =>
+    join(dir, `.birefnet-lite-de15b22.onnx.${id}.part`);
+
+  it("one left long ago is deleted before the next fetch, and one still young is not touched", async () => {
+    writeFileSync(part("dead"), BYTES.slice(0, 100));
+    minutesAgo(part("dead"), 20);
+    writeFileSync(part("running"), BYTES.slice(0, 100));
+    minutesAgo(part("running"), 10);
+
+    await file.ensureModel(dir, {
+      fetch: asFetch(answers(BYTES)),
+      model: small,
+    });
+    expect(listing().sort()).toEqual(
+      [
+        ".birefnet-lite-de15b22.onnx.running.part",
+        "birefnet-lite-de15b22.onnx",
+      ].sort(),
+    );
+  });
+
+  it("one left long ago is deleted too when the model is already in place", async () => {
+    writeFileSync(join(dir, "birefnet-lite-de15b22.onnx"), BYTES);
+    writeFileSync(part("dead"), BYTES.slice(0, 100));
+    minutesAgo(part("dead"), 60);
+    const fetch = answers(BYTES);
+    await file.ensureModel(dir, { fetch: asFetch(fetch), model: small });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(listing()).toEqual(["birefnet-lite-de15b22.onnx"]);
+  });
+
+  it("an old file that is not the model's temporary file is left alone", async () => {
+    for (const name of [
+      "notes.part",
+      "other-model.onnx",
+      ".other.onnx.x.part",
+    ]) {
+      writeFileSync(join(dir, name), "kept");
+      minutesAgo(join(dir, name), 600);
+    }
+    await file.ensureModel(dir, {
+      fetch: asFetch(answers(BYTES)),
+      model: small,
+    });
+    expect(listing().sort()).toEqual(
+      [
+        ".other.onnx.x.part",
+        "birefnet-lite-de15b22.onnx",
+        "notes.part",
+        "other-model.onnx",
+      ].sort(),
     );
   });
 });

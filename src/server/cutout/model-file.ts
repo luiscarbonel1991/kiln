@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { get as httpsGet } from "node:https";
 import { join } from "node:path";
@@ -54,6 +54,9 @@ export interface ModelDeps {
 
 const FETCH_LIMIT_MS = 15 * 60_000;
 const MAX_REDIRECTS = 5;
+// How much older than the longest fetch a temporary file must be before it
+// is taken for one left by a process that died.
+const STALE_SLACK_MS = 60_000;
 
 function failure(
   code: ModelFailureCode,
@@ -140,9 +143,42 @@ async function streamed(
   }
 }
 
+// A temporary file outlives its call only when the process died mid-fetch.
+// No fetch lasts longer than its limit, so one not written to for longer
+// than that belongs to no fetch still running, here or in another process,
+// and is deleted; a younger one is left alone.
+async function removeStaleParts(
+  dir: string,
+  model: ModelFile,
+  deps: ModelDeps,
+): Promise<void> {
+  const olderThan =
+    Math.max(FETCH_LIMIT_MS, deps.timeoutMs ?? 0) + STALE_SLACK_MS;
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!name.startsWith(`.${model.name}.`) || !name.endsWith(".part")) {
+      continue;
+    }
+    const path = join(/* turbopackIgnore: true */ dir, name);
+    try {
+      const found = await stat(path);
+      if (Date.now() - found.mtimeMs > olderThan) {
+        await rm(path, { force: true });
+      }
+    } catch {
+      // Gone already, or not ours to delete: the fetch does not depend on it.
+    }
+  }
+}
+
 // Fetched to a temporary name in the same folder, hashed while it is
 // written, and renamed only when size and hash are the pinned ones; the
-// temporary file never outlives the call.
+// temporary file never outlives the call (only the process dying leaves it).
 async function fetchModel(
   dir: string,
   model: ModelFile,
@@ -236,6 +272,7 @@ async function checkedOrFetched(
   deps: ModelDeps,
 ): Promise<string> {
   const path = join(/* turbopackIgnore: true */ dir, model.name);
+  await removeStaleParts(dir, model, deps);
   if (
     (await sizeOf(path)) === model.bytes &&
     (await hashOf(path)) === model.sha256
