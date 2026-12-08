@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { resourceUsage } from "node:process";
+import { Worker } from "node:worker_threads";
 
 // The cut-out process's side of the line. Its entry file hands it the
 // process's streams and the segmenter; it reads one photo, answers one mask
@@ -9,7 +10,9 @@ import { resourceUsage } from "node:process";
 // Out, on file descriptor 3: one line of JSON, then the mask's bytes; or a
 // line that names why there is none. stdout and stderr are for the log.
 // stdin stays open after the photo: its end means the server is gone, and
-// the process ends at once rather than run on holding the model.
+// the process ends at once rather than run on holding the model. While the
+// model's native call holds the main thread, a watcher on a thread of its
+// own is what sees that end.
 //
 // Started with --check in place of a model file, it only loads the runtime
 // and says so: what an image's build, or whoever runs this Kiln, asks to
@@ -74,6 +77,37 @@ function readPhoto(stdin: NodeJS.ReadableStream): Promise<Uint8Array> {
   });
 }
 
+// The model's native load and run hold the main thread for seconds: no
+// event of stdin's is seen there until they return. So once the photo is
+// in, a second thread reads the same descriptor (nothing more is ever sent
+// on it), and on its end kills the whole process: an exit asked for from a
+// worker would end the worker only. It runs from this string, so there is
+// no second file to find, and it is handed the descriptor's number alone.
+const WATCHER = `
+const { workerData } = require("node:worker_threads");
+const { Socket } = require("node:net");
+const gone = () => process.kill(process.pid, "SIGKILL");
+const line = new Socket({ fd: workerData.fd, readable: true, writable: false });
+line.on("end", gone);
+line.on("close", gone);
+line.on("error", gone);
+line.resume();
+`;
+
+// Only a real stdin has a descriptor to watch; best effort, as the main
+// thread still sees the end whenever it is free.
+function watchParent(stdin: NodeJS.ReadableStream): void {
+  const fd = (stdin as { fd?: unknown }).fd;
+  if (typeof fd !== "number") return;
+  try {
+    const watcher = new Worker(WATCHER, { eval: true, workerData: { fd } });
+    watcher.on("error", () => {});
+    watcher.unref();
+  } catch {
+    // The cut-out goes on without it.
+  }
+}
+
 // The failures the segmenter can name; the server has words for each.
 function namedFailure(error: unknown): "runtime" | "memory" | null {
   const code = (error as { code?: unknown } | null)?.code;
@@ -135,6 +169,7 @@ export async function runChild(deps: ChildDeps): Promise<void> {
 
   try {
     const rgb = await readPhoto(deps.stdin);
+    watchParent(deps.stdin);
     const startedAt = performance.now();
     let loadedAt = startedAt;
     let mask: Uint8Array;
