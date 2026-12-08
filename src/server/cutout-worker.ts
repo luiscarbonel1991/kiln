@@ -239,14 +239,32 @@ export function ensureCutoutWorker(): CutoutLoop | null {
       fetchAsset,
       storeAsset,
       pickSegmenter: async () => {
+        const started = performance.now();
         const picked = await pickSegmenter(
           cutoutMode(),
           modelsDir(env.KILN_MODELS_DIR),
         );
         if (!picked) throw new Error("cut-outs are off on this Kiln");
+        // Only a fetch or a first check of the model's file takes this long.
+        const seconds = (performance.now() - started) / 1000;
+        if (seconds >= 1) {
+          console.info(
+            `[kiln cut-out] the model's file was ready after ${seconds.toFixed(1)} s`,
+          );
+        }
         return picked;
       },
-      cutOutPhoto,
+      // What whoever runs this Kiln reads to know how long a photo takes
+      // here; the first one also loads the model.
+      cutOutPhoto: async (bytes, picked) => {
+        const started = performance.now();
+        const made = await cutOutPhoto(bytes, picked);
+        const seconds = (performance.now() - started) / 1000;
+        console.info(
+          `[kiln cut-out] a photo of ${made.width} x ${made.height} was cut out in ${seconds.toFixed(1)} s (${picked.id})`,
+        );
+        return made;
+      },
       log: (message, error) =>
         console.warn(`[kiln cut-out] ${message}`, error ?? ""),
     });
