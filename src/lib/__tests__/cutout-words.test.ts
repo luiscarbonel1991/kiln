@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
+import { CUTOUT_REASONS } from "@/lib/cutout-reasons";
 import { type CutoutView, cutoutPanel, failureWords } from "@/lib/cutout-words";
 
 // What the cut-out panel says in each state, word for word. Owner and member
@@ -57,13 +58,48 @@ const REASONS: [code: string, title: string, words: string][] = [
     "Kiln stopped twice while cutting it out. Try again; if it happens again, the server may be short of memory.",
   ],
   [
+    "memory",
+    "the machine stopped it",
+    "the machine stopped it, most likely for lack of memory. A cut-out needs about 8 GB free while it runs. Try again; if it happens again, ask whoever runs this Kiln.",
+  ],
+  [
+    "crashed",
+    "its process stopped before it answered",
+    "its cut-out process stopped before it answered. Try again; if it happens again, tell whoever runs this Kiln.",
+  ],
+  [
     "other",
     "something went wrong",
     "something went wrong on this Kiln. Try again; if it happens again, tell whoever runs it.",
   ],
 ];
+const OTHER = REASONS.find(([code]) => code === "other")?.[2] ?? "";
 
 describe("the cut-out panel's words", () => {
+  it("every reason a row can keep has its sentence, the two of a dead cut-out process among them", () => {
+    const codes: readonly string[] = CUTOUT_REASONS;
+    expect(codes).toContain("memory");
+    expect(codes).toContain("crashed");
+    expect([...codes].sort()).toEqual(REASONS.map(([code]) => code).sort());
+    // No two reasons read alike.
+    expect(new Set(codes.map((code) => failureWords(code))).size).toBe(
+      codes.length,
+    );
+  });
+
+  it("a cut-out stopped by the machine says most likely, never that memory was checked", () => {
+    const words = failureWords("memory");
+    expect(words).toContain("most likely");
+    expect(words).toContain("about 8 GB free");
+    expect(words).not.toMatch(/ran out of memory|was killed|SIGKILL|OOM/i);
+    // Neither sentence shows what only the server's log holds.
+    for (const code of ["memory", "crashed"]) {
+      expect(failureWords(code)).not.toMatch(
+        /signal|exit code|stderr|pid|\bkB\b|\bMB\b/i,
+      );
+    }
+  });
+
   it("never cut out, model ready", () => {
     expect(cutoutPanel(view())).toEqual({
       sentence: INVITE,
@@ -171,10 +207,10 @@ describe("the cut-out panel's words", () => {
     for (const code of ["ENOSPC: no space left", "", "weird-new-code"]) {
       expect(failureWords(code)).toBe(failureWords("other"));
       const { sentence } = cutoutPanel(view({ state: "failed", reason: code }));
-      expect(plain(sentence)).toBe(`${COULD_NOT}${REASONS[6][2]}`);
+      expect(plain(sentence)).toBe(`${COULD_NOT}${OTHER}`);
     }
     const none = cutoutPanel(view({ state: "failed", reason: null }));
-    expect(plain(none.sentence)).toBe(`${COULD_NOT}${REASONS[6][2]}`);
+    expect(plain(none.sentence)).toBe(`${COULD_NOT}${OTHER}`);
     // No sentence shows a code where a person reads: each is a sentence of
     // several words, never the code alone, and a code that is not itself an
     // everyday word ("model-mismatch") appears nowhere in it.

@@ -46,6 +46,10 @@ const REASONS: Record<CutoutReason, string> = {
     "this machine cannot run Kiln's cut-out model. Ask whoever runs this Kiln to read the README's Cut-out section.",
   stopped:
     "Kiln stopped twice while cutting it out. Try again; if it happens again, the server may be short of memory.",
+  memory:
+    "the machine stopped it, most likely for lack of memory. A cut-out needs about 8 GB free while it runs. Try again; if it happens again, ask whoever runs this Kiln.",
+  crashed:
+    "its cut-out process stopped before it answered. Try again; if it happens again, tell whoever runs this Kiln.",
   other:
     "something went wrong on this Kiln. Try again; if it happens again, tell whoever runs it.",
 };

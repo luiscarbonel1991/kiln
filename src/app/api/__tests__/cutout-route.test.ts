@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CutoutView } from "@/lib/cutout-words";
+import { type CutoutView, cutoutPanel, failureWords } from "@/lib/cutout-words";
 
 // The panel's poll, without a database: the view is the one the page's props
 // are made from (cutout-view), stubbed here.
@@ -55,6 +55,30 @@ describe("GET /api/products/:id/cutout", () => {
     expect(productCutout.mock.calls).toEqual([
       [expect.objectContaining({ id: "test" }), "row-1"],
     ]);
+  });
+
+  it("a cut-out whose process died reaches the poll as its reason's code, and nothing of how it ended", async () => {
+    for (const reason of ["memory", "crashed"]) {
+      const failed: CutoutView = {
+        ...VIEW,
+        state: "failed",
+        maskUrl: null,
+        segmenter: "birefnet-lite@de15b22",
+        reason,
+      };
+      productCutout.mockResolvedValueOnce(failed);
+      const response = await poll("row-1");
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      const body = (await response.json()) as CutoutView;
+      expect(body).toEqual(failed);
+      // The words are made in the browser from the code the poll carries.
+      expect(cutoutPanel(body)).toMatchObject({
+        sentence: `Kiln could not cut out this photo: ${failureWords(reason)}`,
+        button: { label: "Try again", testId: "cutout-retry" },
+      });
+      expect(failureWords(reason)).not.toBe(failureWords("other"));
+    }
   });
 
   it("the poll answers 404 for a product with no photo or no such product", async () => {

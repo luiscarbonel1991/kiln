@@ -8,6 +8,8 @@ export const CUTOUT_REASONS = [
   "timeout",
   "runtime",
   "stopped",
+  "memory",
+  "crashed",
   "other",
 ] as const;
 

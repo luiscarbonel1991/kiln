@@ -251,6 +251,51 @@ describe.skipIf(!enabled)("two studios' cut-outs on one database", async () => {
     }
   });
 
+  it("why a studio's cut-out failed is not the other studio's to read", async () => {
+    for (const code of ["memory", "crashed"]) {
+      // Studio A's cut-out died with its process; put back as it was after.
+      await db.photoCutout.updateMany({
+        where: { id: a.cutoutId, makerId: a.maker.id },
+        data: { status: "failed", error: code, maskUrl: null },
+      });
+      try {
+        // Its own people read the code, on the page and through the poll.
+        const own = await productCutout(a.maker, a.productId);
+        expect(own).toMatchObject({ state: "failed", reason: code });
+        expect(await poll(a, a.productId)).toEqual({ status: 200, body: own });
+
+        // The other studio reads nothing: as for an id nobody has.
+        expect(await productCutout(b.maker, a.productId)).toBeNull();
+        const unknown = await poll(b, "nobody-has-this");
+        const other = await poll(b, a.productId);
+        expect(other).toEqual(unknown);
+        expect(other.status).toBe(404);
+        expect(JSON.stringify(other)).not.toContain(code);
+        expect(
+          await repo.cutoutOf(b.maker, a.productId, a.photoUrl),
+        ).toBeNull();
+        // Nor does its Try again reach the row.
+        expect(await as(b, () => cutOutPhotoAction(a.productId))).toEqual({
+          error: "That product no longer exists.",
+        });
+        expect(await rowsOf(a)).toMatchObject([
+          { id: a.cutoutId, status: "failed", error: code },
+        ]);
+        // Its own studio's cut-out is as it was.
+        expect(await productCutout(b.maker, b.productId)).toMatchObject({
+          state: "done",
+          reason: null,
+        });
+      } finally {
+        await db.photoCutout.updateMany({
+          where: { id: a.cutoutId, makerId: a.maker.id },
+          data: { status: "done", error: null, maskUrl: a.maskUrl },
+        });
+      }
+    }
+    expect(woken.times).toBe(0);
+  });
+
   it("asking for a cut-out with the other studio's product id writes nothing", async () => {
     const before = { a: await rowsOf(a), b: await rowsOf(b) };
 
