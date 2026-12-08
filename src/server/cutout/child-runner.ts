@@ -2,7 +2,12 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { CutoutFailure, SIDE } from "@/server/cutout/segmenter";
+import {
+  CutoutFailure,
+  MASK_BYTES,
+  PHOTO_BYTES,
+  SIDE,
+} from "@/server/cutout/segmenter";
 
 // The server's side of the cut-out process: the model runs in a process of
 // its own, because one cut-out holds about 8 GB while it runs and a server
@@ -17,8 +22,6 @@ import { CutoutFailure, SIDE } from "@/server/cutout/segmenter";
 // stdout and stderr are whatever Node or the runtime prints, kept for the
 // log only.
 
-const PHOTO_BYTES = SIDE * SIDE * 3;
-const MASK_BYTES = SIDE * SIDE;
 // Past this the answer is not one: reading stops and the child is killed.
 const MAX_ANSWER = 2 << 20;
 // How much of what the child printed is kept for the log.

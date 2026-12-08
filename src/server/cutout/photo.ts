@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { type RasterType, rasterType } from "@/domain/image-type";
-import { CutoutFailure, SIDE } from "@/server/cutout/segmenter";
+import {
+  CutoutFailure,
+  MASK_BYTES,
+  PHOTO_BYTES,
+  SIDE,
+} from "@/server/cutout/segmenter";
 
 // A photo in and a mask out, through ImageMagick (already a system
 // dependency). The photo is read as it is shown (its EXIF orientation
@@ -96,7 +101,7 @@ export async function readPhoto(bytes: Uint8Array): Promise<ReadPhoto> {
         "8",
         "rgb:-",
       ]);
-      if (rgb.length !== SIDE * SIDE * 3) throw new CutoutFailure("photo");
+      if (rgb.length !== PHOTO_BYTES) throw new CutoutFailure("photo");
       return { width, height, rgb: new Uint8Array(rgb) };
     });
   } catch (error) {
@@ -112,7 +117,7 @@ export async function maskPng(
   width: number,
   height: number,
 ): Promise<Uint8Array> {
-  if (grey.length !== SIDE * SIDE) {
+  if (grey.length !== MASK_BYTES) {
     throw new Error(`a mask of ${grey.length} bytes is not ${SIDE} x ${SIDE}`);
   }
   return withFile(grey, async (file) => {

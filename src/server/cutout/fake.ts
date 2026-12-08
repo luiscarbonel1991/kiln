@@ -1,5 +1,5 @@
 import { mockDelay } from "@/providers/mode";
-import { type Segmenter, SIDE } from "@/server/cutout/segmenter";
+import { MASK_BYTES, type Segmenter, SIDE } from "@/server/cutout/segmenter";
 
 // The stand-in of mock runs and tests: the same mask for every photo, an
 // ellipse over the centre with a soft edge. Nothing is fetched or loaded.
@@ -10,7 +10,7 @@ const SOFT = 0.06;
 let ellipse: Uint8Array | null = null;
 
 function centreEllipse(): Uint8Array {
-  const mask = new Uint8Array(SIDE * SIDE);
+  const mask = new Uint8Array(MASK_BYTES);
   const half = (SIDE - 1) / 2;
   for (let y = 0; y < SIDE; y++) {
     for (let x = 0; x < SIDE; x++) {

@@ -24,7 +24,7 @@ await runChild({
   stderr: process.stderr,
   loadRuntime,
   segmentOnce: (modelPath, rgb, loaded) =>
-    segmentOnce(modelPath, rgb, undefined, loaded),
+    segmentOnce(modelPath, rgb, loadRuntime, loaded),
   exit: (code) => process.exit(code),
   platform: process.platform,
   writeFile: writeFileSync,

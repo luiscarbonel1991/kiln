@@ -75,15 +75,16 @@ const ALLOCATION =
 const outOfMemory = (error: unknown) =>
   ALLOCATION.test(error instanceof Error ? error.message : String(error));
 
-// One cut-out: one session, one run, nothing kept. `loaded` is called once
-// the model is ready to run. A runtime or a model that will not load is
+// One cut-out: one session, one run, nothing kept. `load` is how the
+// runtime is had (loadRuntime, for the process's entry); `loaded` is called
+// once the model is ready to run. A runtime or a model that will not load is
 // "runtime", an allocation the runtime reports is "memory"; anything else
 // is passed on as it is.
 export async function segmentOnce(
   modelPath: string,
   rgb: Uint8Array,
   load: RuntimeLoader = loadRuntime,
-  loaded?: () => void,
+  loaded: () => void = () => {},
 ): Promise<Uint8Array> {
   const input = toInput(rgb);
   let ort: Runtime;
@@ -94,7 +95,7 @@ export async function segmentOnce(
   } catch (error) {
     throw failure(outOfMemory(error) ? "memory" : "runtime", error);
   }
-  loaded?.();
+  loaded();
   let results: Awaited<ReturnType<typeof session.run>>;
   try {
     results = await session.run({
