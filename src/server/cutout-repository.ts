@@ -185,22 +185,22 @@ export async function renewCutoutLease(
   return count === 1;
 }
 
+// A cut-out's end is stamped by the database's clock, as its start and its
+// lease are: a row never ends before it began, whatever the server's clock.
 export async function completeCutout(
   id: string,
   token: string,
   maskUrl: string,
 ): Promise<boolean> {
-  const { count } = await db.photoCutout.updateMany({
-    where: { id, leaseToken: token, status: "running" },
-    data: {
-      status: "done",
-      maskUrl,
-      error: null,
-      finishedAt: new Date(),
-      leaseToken: null,
-      leaseUntil: null,
-    },
-  });
+  const count = await db.$executeRaw`
+    UPDATE "PhotoCutout"
+    SET "status" = 'done',
+        "maskUrl" = ${maskUrl},
+        "error" = NULL,
+        "finishedAt" = now(),
+        "leaseToken" = NULL,
+        "leaseUntil" = NULL
+    WHERE "id" = ${id} AND "leaseToken" = ${token} AND "status" = 'running'`;
   return count === 1;
 }
 
@@ -210,16 +210,14 @@ export async function failCutout(
   token: string,
   code: string,
 ): Promise<boolean> {
-  const { count } = await db.photoCutout.updateMany({
-    where: { id, leaseToken: token, status: "running" },
-    data: {
-      status: "failed",
-      error: code,
-      finishedAt: new Date(),
-      leaseToken: null,
-      leaseUntil: null,
-    },
-  });
+  const count = await db.$executeRaw`
+    UPDATE "PhotoCutout"
+    SET "status" = 'failed',
+        "error" = ${code},
+        "finishedAt" = now(),
+        "leaseToken" = NULL,
+        "leaseUntil" = NULL
+    WHERE "id" = ${id} AND "leaseToken" = ${token} AND "status" = 'running'`;
   return count === 1;
 }
 
