@@ -102,6 +102,10 @@ export const MASK_UNREADABLE =
 export const CUTOUTS_FULL =
   "Five of your studio's cut-outs are already waiting. Try again when one is done.";
 
+// A finished cut-out whose mask the page has not read yet: nothing is said
+// to be cut out before the page can show it.
+export const MASK_LOADING = "Loading the cut-out…";
+
 export const CUTOUTS_OFF =
   "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";
 

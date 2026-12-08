@@ -8,12 +8,18 @@ import { Button } from "@/components/ui/button";
 import {
   type CutoutView,
   cutoutPanel,
+  MASK_LOADING,
   MASK_UNREADABLE,
   SHOW_CUTOUT,
   SHOW_PHOTO,
 } from "@/lib/cutout-words";
 
-const NOTE = "font-sans text-[0.8125rem] leading-relaxed text-on-surface-mid";
+const LINE = "font-sans text-[0.8125rem] leading-relaxed";
+const NOTE = `${LINE} text-on-surface-mid`;
+// The size and shape of the page's own Save button, so the two read as one
+// page's controls.
+const CONTROL =
+  "h-10 w-full sm:w-auto sm:self-start rounded-field px-5 font-semibold";
 
 const POLL_MS = 2000;
 // A hidden tab keeps polling, slower.
@@ -154,6 +160,15 @@ export function CutoutPanel({
 
   const button = words.button;
   const toggles = button?.testId === "cutout-toggle";
+  // A finished cut-out is said to be one only once the page has read its
+  // mask; if it cannot, the sentence about storage stands in its place.
+  const sentence = !done
+    ? words.sentence
+    : readable === null
+      ? MASK_LOADING
+      : readable
+        ? words.sentence
+        : MASK_UNREADABLE;
 
   return (
     <section
@@ -174,28 +189,26 @@ export function CutoutPanel({
         />
       </div>
       <div className="flex flex-col gap-1">
-        <output aria-live="polite" className={`${NOTE} flex items-start gap-2`}>
+        <output
+          aria-live="polite"
+          className={`${readable === false ? `${LINE} text-fail` : NOTE} flex items-start gap-2`}
+        >
           {waiting ? (
             <Loader2
               aria-hidden
               className="mt-0.5 size-3.5 shrink-0 animate-spin"
             />
           ) : null}
-          <span>{words.sentence}</span>
+          <span>{sentence}</span>
         </output>
         {words.note ? <p className={NOTE}>{words.note}</p> : null}
-        {readable === false ? (
-          <p className="font-sans text-[0.8125rem] leading-relaxed text-fail">
-            {MASK_UNREADABLE}
-          </p>
-        ) : null}
       </div>
       {button && toggles && readable === true ? (
         <Button
           type="button"
           variant="outline"
           data-testid={button.testId}
-          className="w-full sm:w-auto sm:self-start"
+          className={CONTROL}
           onClick={() => setShowPhoto((shown) => !shown)}
         >
           {showPhoto ? SHOW_CUTOUT : SHOW_PHOTO}
@@ -205,7 +218,7 @@ export function CutoutPanel({
         <Button
           type="button"
           data-testid={button.testId}
-          className="w-full sm:w-auto sm:self-start"
+          className={`${CONTROL} shadow-button`}
           disabled={waiting || asking}
           onClick={ask}
         >
@@ -214,7 +227,7 @@ export function CutoutPanel({
         </Button>
       ) : null}
       {error ? (
-        <p className="font-sans text-[0.8125rem] leading-relaxed text-fail">
+        <p aria-live="assertive" className={`${LINE} text-fail`}>
           {error}
         </p>
       ) : null}
