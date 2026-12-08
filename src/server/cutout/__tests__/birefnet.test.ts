@@ -1,7 +1,7 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SIDE as SEGMENTER_SIDE } from "@/server/cutout/segmenter";
 
 // The real runtime is never loaded here: a case that reached it would throw.
 const runtime = vi.hoisted(() => ({ loads: 0 }));
@@ -10,11 +10,20 @@ vi.mock("onnxruntime-node", () => {
   throw new Error("a test loaded the real runtime");
 });
 
-const { birefnetSegmenter, toInput, toMask } = await import(
-  "@/server/cutout/birefnet"
-);
-const { pickSegmenter } = await import("@/server/cutout/pick");
-const { CutoutFailure } = await import("@/server/cutout/segmenter");
+// The module the cut-out process loads: one session, one run, and plain
+// errors with a code (it may import nothing of Kiln's).
+const birefnet = (await import("@/server/cutout/birefnet")) as unknown as {
+  SIDE: number;
+  toInput(rgb: Uint8Array): Float32Array;
+  toMask(logits: ArrayLike<number>): Uint8Array;
+  loadRuntime(): Promise<unknown>;
+  segmentOnce(
+    modelPath: string,
+    rgb: Uint8Array,
+    load?: () => Promise<unknown>,
+  ): Promise<Uint8Array>;
+};
+const { toInput, toMask } = birefnet;
 
 const SIDE = 1024;
 const AREA = SIDE * SIDE;
@@ -59,11 +68,18 @@ function fakeRuntime(logit = 20) {
   return { load, made, runs };
 }
 
-// The test stands in for the package's types on purpose.
-const segmenterOn = (load: unknown, modelPath = "/models/model.onnx") =>
-  birefnetSegmenter({ modelPath, load } as unknown as Parameters<
-    typeof birefnetSegmenter
-  >[0]);
+// One cut-out, on a runtime of the test's.
+const segmentOn = (
+  load: () => Promise<unknown>,
+  rgb: Uint8Array,
+  modelPath = "/models/model.onnx",
+) => birefnet.segmentOnce(modelPath, rgb, load);
+
+const failureOf = (run: Promise<unknown>) =>
+  run.then(
+    () => null,
+    (error: unknown) => error,
+  );
 
 const picture = (r: number, g: number, b: number) => {
   const rgb = new Uint8Array(AREA * 3);
@@ -83,7 +99,7 @@ describe("BiRefNet lite on this machine", () => {
     rgb.set([255, 0, 0], 0);
     rgb.set([0, 255, 0], 3);
     rgb.set([0, 0, 255], SIDE * 3);
-    await segmenterOn(load).segment(rgb);
+    await segmentOn(load, rgb);
 
     expect(runs).toHaveLength(1);
     expect(Object.keys(runs[0])).toEqual(["input_image"]);
@@ -144,55 +160,45 @@ describe("BiRefNet lite on this machine", () => {
     expect([...mask]).toEqual([0, 128, 255, 69, 186, 236]);
 
     const { load } = fakeRuntime(0);
-    const out = await segmenterOn(load).segment(picture(9, 9, 9));
+    const out = await segmentOn(load, picture(9, 9, 9));
     expect(out).toBeInstanceOf(Uint8Array);
     expect(out).toHaveLength(AREA);
     expect(new Set(out)).toEqual(new Set([128]));
   });
 
-  it("it records itself as the pinned model", () => {
-    expect(segmenterOn(fakeRuntime().load).id).toBe("birefnet-lite@de15b22");
-  });
-
-  it("two cut-outs use one session", async () => {
+  it("one cut-out makes one session and runs it once", async () => {
     const { load, made, runs } = fakeRuntime();
-    const segmenter = segmenterOn(load, "/models/birefnet-lite-de15b22.onnx");
-    // Nothing is loaded until the first cut-out asks.
-    expect(load).not.toHaveBeenCalled();
-    await segmenter.segment(picture(1, 2, 3));
-    await segmenter.segment(picture(4, 5, 6));
+    const mask = await segmentOn(
+      load,
+      picture(1, 2, 3),
+      "/models/birefnet-lite-de15b22.onnx",
+    );
+    expect(mask).toHaveLength(AREA);
     expect(load).toHaveBeenCalledOnce();
     expect(made).toEqual(["/models/birefnet-lite-de15b22.onnx"]);
-    expect(runs).toHaveLength(2);
+    expect(runs).toHaveLength(1);
   });
 
-  it("two cut-outs starting together make one session", async () => {
+  it("nothing is kept between cut-outs: the next one loads and opens the model again", async () => {
     const { load, made, runs } = fakeRuntime();
-    const segmenter = segmenterOn(load);
-    await Promise.all([
-      segmenter.segment(picture(1, 2, 3)),
-      segmenter.segment(picture(4, 5, 6)),
-    ]);
-    expect(load).toHaveBeenCalledOnce();
-    expect(made).toHaveLength(1);
+    await segmentOn(load, picture(1, 2, 3));
+    await segmentOn(load, picture(4, 5, 6));
+    // A cut-out process serves one cut-out; no session waits for a second.
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(made).toHaveLength(2);
     expect(runs).toHaveLength(2);
   });
 
-  it("a runtime that cannot load fails the cut-out as a machine that cannot run it", async () => {
+  it("a runtime that cannot load is reported as a machine that cannot run it", async () => {
     const load = vi.fn(async () => {
       throw new Error("Cannot find module '../bin/napi-v6/darwin/x64/binding'");
     });
-    const failed = await segmenterOn(load)
-      .segment(picture(1, 2, 3))
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
-    expect(failed).toBeInstanceOf(CutoutFailure);
+    const failed = await failureOf(segmentOn(load, picture(1, 2, 3)));
+    expect(failed).toBeInstanceOf(Error);
     expect(failed).toMatchObject({ code: "runtime" });
   });
 
-  it("a model file the runtime cannot open fails the same way", async () => {
+  it("a model file the runtime cannot open is reported the same way", async () => {
     const load = vi.fn(async () => ({
       Tensor: class {},
       InferenceSession: {
@@ -201,9 +207,84 @@ describe("BiRefNet lite on this machine", () => {
         },
       },
     }));
-    await expect(
-      segmenterOn(load).segment(picture(1, 2, 3)),
-    ).rejects.toMatchObject({ code: "runtime" });
+    expect(await failureOf(segmentOn(load, picture(1, 2, 3)))).toMatchObject({
+      code: "runtime",
+    });
+  });
+
+  it("an allocation failure is reported as out of memory", async () => {
+    for (const said of [
+      "Failed to allocate memory for requested buffer of size 4294967296",
+      "std::bad_alloc",
+    ]) {
+      // While the session is made, and while it runs.
+      const opening = vi.fn(async () => ({
+        Tensor: class {},
+        InferenceSession: {
+          create: async () => {
+            throw new Error(said);
+          },
+        },
+      }));
+      expect(
+        await failureOf(segmentOn(opening, picture(1, 2, 3))),
+      ).toMatchObject({ code: "memory" });
+
+      const running = vi.fn(async () => ({
+        Tensor: class {
+          constructor(
+            readonly type: string,
+            readonly data: Float32Array,
+            readonly dims: readonly number[],
+          ) {}
+        },
+        InferenceSession: {
+          create: async () => ({
+            inputNames: ["input_image"],
+            outputNames: ["output_image"],
+            run: async () => {
+              throw new Error(said);
+            },
+          }),
+        },
+      }));
+      expect(
+        await failureOf(segmentOn(running, picture(1, 2, 3))),
+      ).toMatchObject({ code: "memory" });
+    }
+  });
+
+  it("an answer that is not a mask is neither of the two: it is passed on without a reason of its own", async () => {
+    const load = vi.fn(async () => ({
+      Tensor: class {
+        constructor(
+          readonly type: string,
+          readonly data: Float32Array,
+          readonly dims: readonly number[],
+        ) {}
+      },
+      InferenceSession: {
+        create: async () => ({
+          inputNames: ["input_image"],
+          outputNames: ["output_image"],
+          run: async () => ({ output_image: { data: new Float32Array(10) } }),
+        }),
+      },
+    }));
+    const failed = await failureOf(segmentOn(load, picture(1, 2, 3)));
+    expect(failed).toBeInstanceOf(Error);
+    expect((failed as { code?: unknown }).code).not.toBe("runtime");
+    expect((failed as { code?: unknown }).code).not.toBe("memory");
+  });
+
+  it("its side is the segmenter's", () => {
+    expect(birefnet.SIDE).toBe(SEGMENTER_SIDE);
+    expect(birefnet.SIDE).toBe(SIDE);
+  });
+
+  it("the runtime's own loader is there for the check, and nothing calls it on import", () => {
+    expect(typeof birefnet.loadRuntime).toBe("function");
+    expect(runtime.loads).toBe(0);
   });
 
   it("the module loads the runtime when a cut-out first needs it, never when it is imported", () => {
@@ -218,31 +299,20 @@ describe("BiRefNet lite on this machine", () => {
     expect(source).not.toMatch(/require\(\s*["']onnxruntime-node["']\s*\)/);
   });
 
-  describe("picking the segmenter", () => {
-    let dir = "";
-    beforeEach(() => {
-      dir = mkdtempSync(join(tmpdir(), "kiln-pick-test-"));
-    });
-    afterEach(() => {
-      vi.unstubAllGlobals();
-      rmSync(dir, { recursive: true, force: true });
-    });
-
-    it("the stand-in and off never load the runtime or the model file", async () => {
-      const fetched = vi.fn(async () => {
-        throw new Error("a test reached the network");
-      });
-      vi.stubGlobal("fetch", fetched);
-
-      expect(await pickSegmenter("off", dir)).toBeNull();
-      const standIn = await pickSegmenter("fake", dir);
-      expect(standIn?.id).toBe("fake");
-      const mask = await standIn?.segment(picture(7, 7, 7));
-      expect(mask).toHaveLength(AREA);
-
-      expect(fetched).not.toHaveBeenCalled();
-      expect(runtime.loads).toBe(0);
-      expect(readdirSync(dir)).toEqual([]);
-    });
+  it("the module imports nothing of Kiln's, so the cut-out process can load it unbuilt", () => {
+    const source = readFileSync(
+      join(process.cwd(), "src/server/cutout/birefnet.ts"),
+      "utf8",
+    );
+    const imported = [
+      ...source.matchAll(/\bfrom\s+["']([^"']+)["']/g),
+      ...source.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g),
+      ...source.matchAll(/^\s*import\s+["']([^"']+)["']/gm),
+    ].map((match) => match[1]);
+    expect(
+      imported.filter(
+        (name) => !name.startsWith("node:") && name !== "onnxruntime-node",
+      ),
+    ).toEqual([]);
   });
 });

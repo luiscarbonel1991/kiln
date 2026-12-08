@@ -9,6 +9,13 @@ import {
   it,
   vi,
 } from "vitest";
+import {
+  endChildren,
+  runnerModule,
+  standIn,
+  started,
+  workDir,
+} from "@/server/cutout/__tests__/stand-ins/harness";
 import type { Segmenter } from "@/server/cutout/segmenter";
 
 // A cut-out from queued to done on the throwaway Postgres (see
@@ -285,6 +292,70 @@ describe.skipIf(!enabled)(
         loop.stop();
       }
       expect((await rowOf(product.id)).status).toBe("done");
+
+      expect(paid.getImageProvider).not.toHaveBeenCalled();
+      expect(paid.getVideoProvider).not.toHaveBeenCalled();
+      expect(paid.getVisionProvider).not.toHaveBeenCalled();
+      expect(paid.markCallStarted).not.toHaveBeenCalled();
+      expect(
+        await db.generationJob.count({ where: { makerId: maker.id } }),
+      ).toBe(0);
+      expect(
+        await db.generationBatch.count({ where: { makerId: maker.id } }),
+      ).toBe(0);
+      expect(await budget(maker.id)).toEqual(before);
+    });
+
+    it("with the cut-out process stood in, no provider is asked for, no call is marked, no generation job is written and the budget is unchanged", async () => {
+      const segmenter = `test-${randomUUID().slice(0, 12)}`;
+      const [bad, good] = [
+        await photoProduct(photo("120x80", "#C82814")),
+        await photoProduct(photo("120x80", "#2E8B57")),
+      ];
+      await repo.queueCutout(maker, bad.id, segmenter);
+      await db.photoCutout.updateMany({
+        where: { productId: bad.id },
+        data: { createdAt: new Date(Date.now() - 60_000) },
+      });
+      await repo.queueCutout(maker, good.id, segmenter);
+      const before = await budget(maker.id);
+
+      // One cut-out whose process dies for lack of memory, then one that is
+      // done: neither moves on to a provider.
+      const work = workDir();
+      const { createCutoutRunner, childSegmenter } = await runnerModule();
+      const children = (["kills-itself", "answers"] as const).map(
+        (name, index) =>
+          childSegmenter({
+            id: segmenter,
+            modelPath: `${work.dir}/model-${index}.onnx`,
+            runner: createCutoutRunner({
+              entry: standIn(name),
+              log: () => {},
+            }),
+            log: () => {},
+          }),
+      );
+      let asked = 0;
+      const { loop } = loopFor(
+        segmenter,
+        async () => children[Math.min(asked++, children.length - 1)],
+      );
+      try {
+        loop.wake();
+        await loop.idle();
+        expect(started(work.dir)).toHaveLength(2);
+      } finally {
+        loop.stop();
+        endChildren(work.dir);
+        work.remove();
+      }
+      expect(await rowOf(bad.id)).toMatchObject({
+        status: "failed",
+        error: "memory",
+        attempt: 1,
+      });
+      expect((await rowOf(good.id)).status).toBe("done");
 
       expect(paid.getImageProvider).not.toHaveBeenCalled();
       expect(paid.getVideoProvider).not.toHaveBeenCalled();

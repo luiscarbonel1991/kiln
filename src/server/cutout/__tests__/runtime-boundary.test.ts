@@ -9,6 +9,10 @@ import { describe, expect, it } from "vitest";
 const root = process.cwd();
 const RUNTIME = "onnxruntime-node";
 const HOME = "src/server/cutout/birefnet.ts";
+// The cut-out process's entry: the one file that loads the model's code.
+// The server starts it as a process, by its path, and never imports it.
+const ENTRY = "scripts/cutout-child.mjs";
+const RUNNER = "src/server/cutout/child-runner.ts";
 
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
   dependencies?: Record<string, string>;
@@ -46,6 +50,29 @@ function sources(dir: string): string[] {
   });
 }
 
+// What a file imports, static or dynamic, types or not.
+function imports(path: string): string[] {
+  const source = readFileSync(path, "utf8");
+  return [
+    ...source.matchAll(/\bfrom\s+["']([^"']+)["']/g),
+    ...source.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g),
+    ...source.matchAll(/^\s*import\s+["']([^"']+)["']/gm),
+    ...source.matchAll(/\brequire\s*\(\s*["']([^"']+)["']\s*\)/g),
+  ].map((match) => match[1]);
+}
+
+const everySource = () => [
+  ...sources(join(root, "src")),
+  ...sources(join(root, "packages")),
+  ...sources(join(root, "scripts")),
+];
+
+// Comments say what the code does not do; only the code is read.
+const code = (path: string) =>
+  readFileSync(path, "utf8")
+    .replace(/\/\*(?!\s*turbopackIgnore)[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+
 describe("the cut-out's runtime", () => {
   it("onnxruntime-node is in the dependencies at an exact version", () => {
     expect(pkg.dependencies?.[RUNTIME]).toMatch(/^\d+\.\d+\.\d+$/);
@@ -77,5 +104,79 @@ describe("the cut-out's runtime", () => {
       .filter((path) => readFileSync(path, "utf8").includes(RUNTIME))
       .map((path) => relative(root, path));
     expect(naming.filter((path) => path !== HOME)).toEqual([]);
+  });
+
+  it("only the cut-out process's entry imports the BiRefNet module", () => {
+    expect(existsSync(join(root, ENTRY))).toBe(true);
+    const naming = everySource()
+      .filter((path) => relative(root, path) !== HOME)
+      .filter((path) => /cutout\/birefnet|\.\/birefnet/.test(code(path)))
+      .map((path) => relative(root, path));
+    expect(naming).toEqual([ENTRY]);
+  });
+
+  it("the server reaches the entry by a path the bundler is told to ignore, never by an import", () => {
+    expect(existsSync(join(root, RUNNER))).toBe(true);
+    const runner = code(join(root, RUNNER));
+    // One constant: the app's root, then the entry's name.
+    expect(runner).toMatch(
+      /join\(\s*\/\*\s*turbopackIgnore:\s*true\s*\*\/\s*process\.cwd\(\),\s*["']scripts["'],\s*["']cutout-child\.mjs["']/,
+    );
+    // Nothing the bundler follows, rewrites or copies names it.
+    for (const path of everySource()) {
+      const source = code(path);
+      if (!source.includes("cutout-child")) continue;
+      expect(source, relative(root, path)).not.toMatch(
+        /(import\s*\(|require(\.resolve)?\s*\(|new URL\s*\()[^)]*cutout-child/,
+      );
+      expect(
+        imports(path).filter((name) => name.includes("cutout-child")),
+        relative(root, path),
+      ).toEqual([]);
+    }
+    // And only the runner names it at all, in what the server loads (the
+    // child's own side may say its name, in a line for whoever starts it).
+    const naming = sources(join(root, "src"))
+      .filter((path) => code(path).includes("cutout-child"))
+      .map((path) => relative(root, path))
+      .filter((path) => path !== "src/server/cutout/child-main.ts");
+    expect(naming).toEqual([RUNNER]);
+  });
+
+  it("the BiRefNet module imports nothing of Kiln's", () => {
+    const others = imports(join(root, HOME)).filter(
+      (name) => !name.startsWith("node:") && name !== RUNTIME,
+    );
+    expect(others).toEqual([]);
+  });
+
+  it("the loop, the runner and the module that picks the segmenter reach neither the runtime nor the BiRefNet module", () => {
+    // Every file the loop loads, by following the app's own imports.
+    const seen = new Set<string>();
+    const walk = (path: string) => {
+      if (seen.has(path) || !existsSync(path)) return;
+      seen.add(path);
+      for (const name of imports(path)) {
+        const base = name.startsWith("@/server/")
+          ? join(root, "src", name.slice(2))
+          : name.startsWith(".")
+            ? join(path, "..", name)
+            : null;
+        if (!base) continue;
+        walk(/\.(ts|tsx|mjs)$/.test(base) ? base : `${base}.ts`);
+      }
+    };
+    walk(join(root, "src/server/cutout-worker.ts"));
+    walk(join(root, "src/server/cutout/pick.ts"));
+    const reached = [...seen].map((path) => relative(root, path));
+    expect(reached).toContain("src/server/cutout/pick.ts");
+    // The loop's segmenter is the runner's: the process, not the model.
+    expect(reached).toContain(RUNNER);
+    expect(reached).not.toContain(HOME);
+    for (const path of reached) {
+      expect(readFileSync(join(root, path), "utf8"), path).not.toContain(
+        RUNTIME,
+      );
+    }
   });
 });

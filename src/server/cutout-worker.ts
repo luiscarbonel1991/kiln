@@ -20,7 +20,10 @@ import {
 // The loop that cuts product photos out, in the server's process, beside
 // the paid queue's worker and apart from it: it reads only PhotoCutout rows,
 // asks no provider, needs no key and counts as no spend. One cut-out at a
-// time: the model holds a lot of memory while it runs.
+// time: the local model holds about 8 GB while it runs, so it runs in a
+// process of its own, started for one cut-out and gone after it. The loop
+// keeps the claim, the photo, the mask and the row; that process is handed
+// the photo's bytes and nothing else.
 //
 // A claimed row is run under its lease, renewed on a timer. The photo's
 // address is the claimed row's (written under its studio when it was
@@ -255,7 +258,8 @@ export function ensureCutoutWorker(): CutoutLoop | null {
         return picked;
       },
       // What whoever runs this Kiln reads to know how long a photo takes
-      // here; the first one also loads the model.
+      // here; on the local model every one starts a process and loads the
+      // model again.
       cutOutPhoto: async (bytes, picked) => {
         const started = performance.now();
         const made = await cutOutPhoto(bytes, picked);

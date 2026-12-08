@@ -1,23 +1,23 @@
 import {
-  birefnetSegmenter,
-  type RuntimeLoader,
-} from "@/server/cutout/birefnet";
+  type CutoutRunner,
+  childSegmenter,
+  cutoutRunner,
+} from "@/server/cutout/child-runner";
 import { fakeSegmenter } from "@/server/cutout/fake";
-import type { CutoutMode } from "@/server/cutout/mode";
+import { type CutoutMode, SEGMENTER_IDS } from "@/server/cutout/mode";
 import { ensureModel, modelFailureCode } from "@/server/cutout/model-file";
 import { CutoutFailure, type Segmenter } from "@/server/cutout/segmenter";
 
 export interface PickDeps {
   ensureModel?: (dir: string) => Promise<string>;
-  load?: RuntimeLoader;
+  // What starts the cut-out process; this server's own by default.
+  runner?: CutoutRunner;
 }
 
-// One local segmenter, and so one session, per model file in this process.
-const local = new Map<string, Segmenter>();
-
 // The segmenter of a mode: the stand-in, none when cut-outs are off, or the
-// local model once its file is in place. Only "local" touches the disk, the
-// network or the runtime.
+// local model once its file is in place. Only "local" touches the disk or
+// the network, and the model itself runs in the cut-out process: picking
+// starts nothing, and nothing is kept between picks.
 export async function pickSegmenter(
   mode: CutoutMode,
   dir: string,
@@ -35,10 +35,9 @@ export async function pickSegmenter(
     if (code) throw new CutoutFailure(code, { cause: error });
     throw error;
   }
-  let segmenter = local.get(modelPath);
-  if (!segmenter) {
-    segmenter = birefnetSegmenter({ modelPath, load: deps.load });
-    local.set(modelPath, segmenter);
-  }
-  return segmenter;
+  return childSegmenter({
+    id: SEGMENTER_IDS.local,
+    modelPath,
+    runner: deps.runner ?? cutoutRunner(),
+  });
 }
