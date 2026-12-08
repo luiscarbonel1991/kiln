@@ -68,7 +68,8 @@ export async function cutoutOf(
 // such product in this studio. A row already queued, running or done by that
 // segmenter is returned as it is; a failed one, or one of another segmenter
 // (a stand-in's mask, when the model now runs), is the same row started
-// again from nothing.
+// again from nothing, at the back of the queue: queuedAt is when it joined,
+// by the database's clock, and the claim takes the oldest.
 export async function queueCutout(
   maker: MakerRef,
   productId: string,
@@ -80,56 +81,60 @@ export async function queueCutout(
   const photoUrl = product.source.assetUrl;
 
   const existing = await cutoutOf(maker, productId, photoUrl);
-  if (!existing) {
-    try {
-      const created = await db.photoCutout.create({
-        data: {
-          makerId: maker.id,
-          productId,
-          photoUrl,
-          status: "queued",
-          segmenter,
-        },
-        select: SELECT,
-      });
-      return asRow(created);
-    } catch (error) {
-      // A second click landed first (the unique key refuses), or the product
-      // was deleted in between (the foreign key does).
-      const code = (error as { code?: string }).code;
-      if (code === "P2002") return cutoutOf(maker, productId, photoUrl);
-      if (code === "P2003") return null;
-      throw error;
-    }
-  }
-  if (existing.segmenter === segmenter && existing.status !== "failed") {
+  if (
+    existing &&
+    existing.segmenter === segmenter &&
+    existing.status !== "failed"
+  ) {
     return existing;
   }
-  // Guarded by the state it was read in: of two clicks, one requeues.
-  await db.photoCutout.updateMany({
-    where: {
-      id: existing.id,
-      makerId: maker.id,
-      status: existing.status,
-      segmenter: existing.segmenter,
-    },
-    data: {
-      status: "queued",
-      segmenter,
-      attempt: 0,
-      error: null,
-      maskUrl: null,
-      leaseToken: null,
-      leaseUntil: null,
-      startedAt: null,
-      finishedAt: null,
-    },
-  });
+  try {
+    await db.$transaction(async (tx) => {
+      if (!existing) {
+        const created = await tx.photoCutout.create({
+          data: {
+            makerId: maker.id,
+            productId,
+            photoUrl,
+            status: "queued",
+            segmenter,
+          },
+          select: { id: true },
+        });
+        await tx.$executeRaw`
+          UPDATE "PhotoCutout" SET "queuedAt" = now()
+          WHERE "id" = ${created.id} AND "makerId" = ${maker.id}`;
+        return;
+      }
+      // Guarded by the state it was read in: of two clicks, one requeues.
+      await tx.$executeRaw`
+        UPDATE "PhotoCutout"
+        SET "status" = 'queued',
+            "segmenter" = ${segmenter},
+            "attempt" = 0,
+            "error" = NULL,
+            "maskUrl" = NULL,
+            "leaseToken" = NULL,
+            "leaseUntil" = NULL,
+            "startedAt" = NULL,
+            "finishedAt" = NULL,
+            "queuedAt" = now()
+        WHERE "id" = ${existing.id} AND "makerId" = ${maker.id}
+          AND "status" = ${existing.status}
+          AND "segmenter" = ${existing.segmenter}`;
+    });
+  } catch (error) {
+    // A second click landed first (the unique key refuses), or the product
+    // was deleted in between (the foreign key does).
+    const code = (error as { code?: string }).code;
+    if (code === "P2003") return null;
+    if (code !== "P2002") throw error;
+  }
   return cutoutOf(maker, productId, photoUrl);
 }
 
-// Claim up to `limit` queued cut-outs of one segmenter, oldest first, under a
-// lease. FOR UPDATE SKIP LOCKED makes concurrent claims take different rows.
+// Claim up to `limit` queued cut-outs of one segmenter, the longest in the
+// queue first, under a lease. FOR UPDATE SKIP LOCKED makes concurrent claims take different rows.
 // By segmenter, as jobs are claimed by mode: a mock server and a live one on
 // one database never run each other's rows.
 export async function claimCutouts(
@@ -142,7 +147,7 @@ export async function claimCutouts(
     WITH next AS (
       SELECT c."id" FROM "PhotoCutout" c
       WHERE c."status" = 'queued' AND c."segmenter" = ${segmenter}
-      ORDER BY c."createdAt", c."id"
+      ORDER BY c."queuedAt", c."id"
       LIMIT ${limit}::int
       FOR UPDATE SKIP LOCKED
     )
@@ -159,7 +164,7 @@ export async function claimCutouts(
   const tokens = new Map(claimed.map((c) => [c.id, c.leaseToken]));
   const rows = await db.photoCutout.findMany({
     where: { id: { in: [...tokens.keys()] } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
   });
   return rows.map((row) => ({
     id: row.id,
@@ -222,7 +227,9 @@ export async function failCutout(
 }
 
 // Cut-outs whose lease expired (the process stopped): back to the queue the
-// first time, failed as "stopped" the second. Returns how many it moved.
+// first time, failed as "stopped" the second. Returns how many it moved. A
+// row put back keeps its place (queuedAt is not touched): its studio did
+// nothing to lose it.
 export async function requeueExpiredCutouts(
   segmenter: string,
 ): Promise<number> {

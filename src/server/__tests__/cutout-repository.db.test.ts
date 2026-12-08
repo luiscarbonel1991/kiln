@@ -389,7 +389,7 @@ describe.skipIf(!enabled)("a product photo's cut-outs (database)", async () => {
       const theirs = await queue(a, p3.id, other);
       await db.photoCutout.update({
         where: { id: older.id },
-        data: { createdAt: new Date(Date.now() - 3_600_000) },
+        data: { queuedAt: new Date(Date.now() - 3_600_000) },
       });
 
       const first = await repo.claimCutouts(mine, 1, 60);

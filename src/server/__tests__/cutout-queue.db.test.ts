@@ -49,6 +49,8 @@ vi.mock("@/server/cutout-worker", async (original) => ({
   }),
 }));
 
+const pause = (ms = 25) => new Promise((resolve) => setTimeout(resolve, ms));
+
 describe.skipIf(!enabled)("the cut-out queue between studios", async () => {
   const { db } = await import("@/lib/db");
   const products = await import("@/server/product-repository");
@@ -141,6 +143,48 @@ describe.skipIf(!enabled)("the cut-out queue between studios", async () => {
     // A product takes its cut-outs with it.
     await db.product.deleteMany({ where: { makerId } });
     await db.maker.deleteMany({ where: { id: makerId } });
+  });
+
+  it("a cut-out tried again is claimed after what another studio queued in between", async () => {
+    const segmenter = ownSegmenter();
+    const [a, b] = [await studio("a"), await studio("b")];
+
+    // Studio A's cut-out runs and fails.
+    const [retried] = await queued(a, segmenter);
+    const [first] = await repo.claimCutouts(segmenter, 1, 60);
+    expect(first.productId).toBe(retried);
+    expect(await repo.failCutout(first.id, first.leaseToken, "crashed")).toBe(
+      true,
+    );
+    await pause();
+    // Meanwhile studio B queues one of its own.
+    const [waiting] = await queued(b, segmenter);
+    await pause();
+    // Then A tries again: the same row, at the back of the queue.
+    const again = await repo.queueCutout(a, retried, segmenter);
+    expect(again).toMatchObject({ id: first.id, status: "queued" });
+
+    const [next] = await repo.claimCutouts(segmenter, 1, 60);
+    expect(next.productId).toBe(waiting);
+    expect(next.makerId).toBe(b.id);
+    const [last] = await repo.claimCutouts(segmenter, 1, 60);
+    expect(last.id).toBe(first.id);
+    expect(await repo.claimCutouts(segmenter, 1, 60)).toEqual([]);
+  });
+
+  it("claimed together, a retried row and a newer one come back in the order they are due", async () => {
+    const segmenter = ownSegmenter();
+    const [a, b] = [await studio("a"), await studio("b")];
+    const [retried] = await queued(a, segmenter);
+    const [first] = await repo.claimCutouts(segmenter, 1, 60);
+    await repo.failCutout(first.id, first.leaseToken, "timeout");
+    await pause();
+    const [waiting] = await queued(b, segmenter);
+    await pause();
+    await repo.queueCutout(a, retried, segmenter);
+
+    const both = await repo.claimCutouts(segmenter, 5, 60);
+    expect(both.map((row) => row.productId)).toEqual([waiting, retried]);
   });
 
   describe("when a cut-out ended, by the database's clock", () => {

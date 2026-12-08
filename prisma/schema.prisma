@@ -490,12 +490,15 @@ model PhotoCutout {
   leaseUntil DateTime? @db.Timestamptz(3)
   leaseToken String?
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  // When it last joined the queue: at creation and at every "Try again".
+  // The claim takes the oldest first.
+  queuedAt   DateTime  @default(now()) @db.Timestamptz(3)
   startedAt  DateTime? @db.Timestamptz(3)
   finishedAt DateTime? @db.Timestamptz(3)
 
   @@unique([productId, photoUrl])
   @@index([makerId])
-  @@index([status, createdAt])
+  @@index([status, queuedAt])
 }
 
 // The products a project uses, in order. A product in use cannot be deleted.
