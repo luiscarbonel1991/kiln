@@ -68,14 +68,16 @@ export const SHOW_CUTOUT = "Show the cut-out";
 export const MASK_UNREADABLE =
   "This Kiln's storage does not let the page read the mask. Ask whoever runs it to allow this address in the storage's CORS rules.";
 
+export const CUTOUTS_OFF =
+  "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";
+
 export function cutoutPanel(view: CutoutView): CutoutPanelWords {
   const still = { note: null, busy: false, picture: "photo" } as const;
   switch (view.state) {
     case "off":
       return {
         ...still,
-        sentence:
-          "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.",
+        sentence: CUTOUTS_OFF,
         button: null,
       };
     case "queued":

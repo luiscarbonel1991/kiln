@@ -81,6 +81,7 @@ interface Studio {
   quoteId: string;
   toolCallId: string;
   keyHint: string;
+  cutoutId: string;
 }
 
 describe.skipIf(!enabled)("two studios on one database", async () => {
@@ -440,6 +441,18 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
     // Only studio B made the second draft.
     if (label === "b") await db.shopWrite.create({ data: sent(VARIED) });
 
+    // A cut-out of the product, written done so no loop has it to claim.
+    const cutout = await db.photoCutout.create({
+      data: {
+        makerId: maker.id,
+        productId: product.id,
+        photoUrl: `https://stub.local/products/${sku}.png`,
+        maskUrl: `https://stub.local/masks/${sku}.png`,
+        status: "done",
+        segmenter: `test-isolation-${label}`,
+      },
+    });
+
     return {
       label,
       maker,
@@ -464,6 +477,7 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
       quoteId: quote.id,
       toolCallId: call.id,
       keyHint,
+      cutoutId: cutout.id,
     };
   }
 
@@ -537,6 +551,7 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
       }),
       writes: await db.shopWrite.findMany({ where, ...byId }),
       settings: await db.moduleSettings.findMany({ where }),
+      cutouts: await db.photoCutout.findMany({ where, ...byId }),
     };
   };
 
@@ -615,6 +630,8 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
       expect(rows.keys.length).toBeGreaterThan(0);
       expect(rows.writes.length).toBeGreaterThan(0);
       expect(rows.settings).toHaveLength(1);
+      // A cut-out each.
+      expect(rows.cutouts.map((r) => r.id)).toEqual([s.cutoutId]);
     }
   });
 
