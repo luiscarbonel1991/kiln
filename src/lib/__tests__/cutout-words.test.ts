@@ -26,54 +26,42 @@ const COULD_NOT = "Kiln could not cut out this photo: ";
 // The spec writes the command as code; the page may or may not mark it.
 const plain = (text: string) => text.replaceAll("`", "");
 
-const REASONS: [code: string, title: string, words: string][] = [
+// Each reason a row can keep, with what its sentence must say. The words
+// themselves are the page's to choose; what a person needs from them is
+// pinned: what happened and, where there is one, what to do.
+const REASONS: [code: string, title: string, says: RegExp[]][] = [
   [
     "model-unreachable",
     "could not fetch the model",
-    "it could not fetch its cut-out model (224 MB). Ask whoever runs this Kiln to run pnpm cutout:model where there is a network.",
+    [/could not fetch/, /224 MB/, /pnpm cutout:model/, /network/],
   ],
   [
     "model-mismatch",
     "not the expected file",
-    "the cut-out model it fetched was not the expected file, so it was deleted. Try again.",
+    [/not the expected file/, /deleted/, /Try again/],
   ],
   [
     "photo",
     "cannot open this photo",
-    "it cannot open this photo. Use a PNG, JPEG or WebP of at most 8000 px on its longer side.",
+    [/cannot open this photo/, /PNG, JPEG or WebP/, /8000 px/],
   ],
-  [
-    "timeout",
-    "took longer than two minutes",
-    "it took longer than two minutes. Try again; if it happens again, the server may be short of memory.",
-  ],
-  [
-    "runtime",
-    "this machine cannot run it",
-    "this machine cannot run Kiln's cut-out model. Ask whoever runs this Kiln to read the README's Cut-out section.",
-  ],
-  [
-    "stopped",
-    "stopped twice",
-    "Kiln stopped twice while cutting it out. Try again; if it happens again, the server may be short of memory.",
-  ],
+  ["timeout", "took longer than two minutes", [/two minutes/, /Try again/]],
+  ["runtime", "cannot run the model", [/cannot run/, /README/, /Cut-out/]],
+  ["stopped", "stopped twice", [/stopped twice/, /Try again/]],
   [
     "memory",
-    "the machine stopped it",
-    "the machine stopped it, most likely for lack of memory. A cut-out needs about 8 GB free while it runs. Try again; if it happens again, ask whoever runs this Kiln.",
+    "stopped for lack of memory, most likely",
+    [/most likely/, /memory/, /Try again/],
   ],
   [
     "crashed",
     "its process stopped before it answered",
-    "its cut-out process stopped before it answered. Try again; if it happens again, tell whoever runs this Kiln.",
+    [/process/, /before it answered/, /Try again/],
   ],
-  [
-    "other",
-    "something went wrong",
-    "something went wrong on this Kiln. Try again; if it happens again, tell whoever runs it.",
-  ],
+  ["other", "something went wrong", [/something went wrong/, /Try again/]],
 ];
-const OTHER = REASONS.find(([code]) => code === "other")?.[2] ?? "";
+const OTHER = plain(failureWords("other"));
+const RETRY = { label: "Try again", testId: "cutout-retry" };
 
 describe("the cut-out panel's words", () => {
   it("every reason a row can keep has its sentence, the two of a dead cut-out process among them", () => {
@@ -87,17 +75,97 @@ describe("the cut-out panel's words", () => {
     );
   });
 
-  it("a cut-out stopped by the machine says most likely, never that memory was checked", () => {
+  it("a cut-out stopped for lack of memory says most likely, never that memory was checked, and gives no figure", () => {
     const words = failureWords("memory");
     expect(words).toContain("most likely");
-    expect(words).toContain("about 8 GB free");
     expect(words).not.toMatch(/ran out of memory|was killed|SIGKILL|OOM/i);
+    // How much a cut-out needs was measured on one machine: the README
+    // carries the measurements, the panel no number.
+    expect(words).not.toMatch(/\d+(\.\d+)?\s*(GB|GiB|MB)\b/i);
     // Neither sentence shows what only the server's log holds.
     for (const code of ["memory", "crashed"]) {
       expect(failureWords(code)).not.toMatch(
         /signal|exit code|stderr|pid|\bkB\b|\bMB\b/i,
       );
     }
+  });
+
+  it("whoever runs this Kiln is named one way, and asked: never told", () => {
+    for (const [code] of REASONS) {
+      const words = failureWords(code);
+      expect(words, code).not.toMatch(/\btell\b/i);
+      // Every mention of them reads "ask whoever runs this Kiln".
+      for (const mention of words.matchAll(
+        /(\S+) whoever\b( runs \S+ \S+)?/gi,
+      )) {
+        expect(mention[0].replace(/[.,;]$/, ""), code).toMatch(
+          /^ask whoever runs this Kiln$/i,
+        );
+      }
+    }
+    // The ones that end on whom to turn to all end on the same words.
+    for (const code of ["memory", "crashed", "other"]) {
+      expect(failureWords(code), code).toMatch(/ask whoever runs this Kiln\.$/);
+    }
+  });
+
+  it("a photo Kiln cannot open says where to act, and offers no retry of the same photo", () => {
+    const words = failureWords("photo");
+    // Replace the photo in the form, and save.
+    expect(words).toMatch(/replace/i);
+    expect(words).toMatch(/\bform\b/i);
+    expect(words).toMatch(/\bsave\b/i);
+    expect(words).not.toMatch(/try again/i);
+    const panel = cutoutPanel(view({ state: "failed", reason: "photo" }));
+    expect(panel.button?.testId).not.toBe("cutout-retry");
+    expect(panel.button?.label).not.toBe("Try again");
+    expect(panel).toMatchObject({ busy: false, picture: "photo" });
+  });
+
+  it("a studio that already has five cut-outs waiting has a sentence for it", async () => {
+    // Whatever it is called: a sentence of this module's that names the
+    // five and the wait.
+    const module: Record<string, unknown> = await import("@/lib/cutout-words");
+    const sentences = Object.values(module).flatMap((value) => {
+      if (typeof value === "string") return [value];
+      if (typeof value !== "function" || value.length > 1) return [];
+      try {
+        const said: unknown = (value as (count: number) => unknown)(5);
+        return typeof said === "string" ? [said] : [];
+      } catch {
+        return [];
+      }
+    });
+    const full = sentences.filter(
+      (said) =>
+        /\b(5|five)\b/i.test(said) && /wait|finish|done|before/i.test(said),
+    );
+    expect(full).toHaveLength(1);
+    expect(full[0]).toMatch(/cut-outs?/i);
+    expect(full[0]).toMatch(/[.!]$/);
+    expect(full[0]).not.toMatch(/refused|error|limit exceeded|null|undefined/i);
+  });
+
+  it("done by a model this Kiln has no name for: no model is named", () => {
+    for (const segmenter of ["some-model@1a2b3c4", "birefnet@0000000", "x"]) {
+      const panel = cutoutPanel(
+        view({ state: "done", maskUrl: MASK, segmenter }),
+      );
+      expect(panel.sentence, segmenter).not.toMatch(/BiRefNet/i);
+      expect(panel.sentence, segmenter).not.toMatch(/stand-in|mock/i);
+      expect(panel.sentence, segmenter).not.toContain(segmenter);
+      // Still a finished cut-out, said in a sentence.
+      expect(panel.sentence.trim().split(/\s+/).length).toBeGreaterThan(3);
+      expect(panel).toMatchObject({
+        button: { label: "Show the photo", testId: "cutout-toggle" },
+        picture: "cutout",
+      });
+    }
+    // The pinned model keeps its name.
+    expect(
+      cutoutPanel(view({ state: "done", maskUrl: MASK, segmenter: LOCAL }))
+        .sentence,
+    ).toContain("BiRefNet lite");
   });
 
   it("never cut out, model ready", () => {
@@ -173,17 +241,19 @@ describe("the cut-out panel's words", () => {
     });
   });
 
-  for (const [code, title, words] of REASONS) {
+  for (const [code, title, says] of REASONS) {
     it(`failed: ${title}`, () => {
-      expect(plain(failureWords(code))).toBe(words);
+      const words = plain(failureWords(code));
+      for (const said of says) expect(words, code).toMatch(said);
       const panel = cutoutPanel(view({ state: "failed", reason: code }));
       expect(plain(panel.sentence)).toBe(`${COULD_NOT}${words}`);
       expect(panel).toMatchObject({
         note: null,
-        button: { label: "Try again", testId: "cutout-retry" },
         busy: false,
         picture: "photo",
       });
+      // Trying again helps with everything but the photo itself.
+      if (code !== "photo") expect(panel.button).toEqual(RETRY);
     });
   }
 

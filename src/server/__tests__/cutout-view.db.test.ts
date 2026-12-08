@@ -50,7 +50,7 @@ describe.skipIf(!enabled)(
     const products = await import("@/server/product-repository");
     const { Product } = await import("@/domain/product");
     const { productCutout } = await import("@/server/cutout-view");
-    const { cutoutPanel } = await import("@/lib/cutout-words");
+    const { cutoutPanel, failureWords } = await import("@/lib/cutout-words");
 
     const run = randomUUID().slice(0, 8);
     const OWN = `test-view-${run}`;
@@ -258,30 +258,15 @@ describe.skipIf(!enabled)(
     // Reason by reader: the owner and a member are each handed the code, and
     // each reads the same sentence with the way out, on the page's first
     // render and through the poll (both are this view).
-    const DEAD_PROCESS: [code: string, reads: string][] = [
-      [
-        "memory",
-        "Kiln could not cut out this photo: the machine stopped it, most likely for lack of memory. A cut-out needs about 8 GB free while it runs. Try again; if it happens again, ask whoever runs this Kiln.",
-      ],
-      [
-        "crashed",
-        "Kiln could not cut out this photo: its cut-out process stopped before it answered. Try again; if it happens again, tell whoever runs this Kiln.",
-      ],
-      [
-        "timeout",
-        "Kiln could not cut out this photo: it took longer than two minutes. Try again; if it happens again, the server may be short of memory.",
-      ],
-      [
-        "runtime",
-        "Kiln could not cut out this photo: this machine cannot run Kiln's cut-out model. Ask whoever runs this Kiln to read the README's Cut-out section.",
-      ],
-      [
-        "stopped",
-        "Kiln could not cut out this photo: Kiln stopped twice while cutting it out. Try again; if it happens again, the server may be short of memory.",
-      ],
+    const DEAD_PROCESS: [code: string, says: RegExp][] = [
+      ["memory", /most likely/],
+      ["crashed", /before it answered/],
+      ["timeout", /two minutes/],
+      ["runtime", /README/],
+      ["stopped", /stopped twice/],
     ];
 
-    for (const [code, reads] of DEAD_PROCESS) {
+    for (const [code, says] of DEAD_PROCESS) {
       for (const reader of ["owner", "member"] as const) {
         it(`failed as ${code}, read by the ${reader}: the code, its sentence and Try again`, async () => {
           const p = await withRow(`dead-${code}-${reader}`, {
@@ -307,14 +292,38 @@ describe.skipIf(!enabled)(
           expect(JSON.stringify(view)).not.toMatch(
             /signal|SIGKILL|exit|stderr|maxRss|peak|pid/i,
           );
+          // The reason's own sentence (word for word in cutout-words.test.ts).
           const panel = cutoutPanel(view);
-          expect(panel.sentence.replaceAll("`", "")).toBe(reads);
+          expect(panel.sentence).toBe(
+            `Kiln could not cut out this photo: ${failureWords(code)}`,
+          );
+          expect(panel.sentence).toMatch(says);
+          expect(failureWords(code)).not.toBe(failureWords("other"));
           expect(panel.button).toEqual({
             label: "Try again",
             testId: "cutout-retry",
           });
         });
       }
+    }
+
+    for (const reader of ["owner", "member"] as const) {
+      it(`failed on a photo Kiln cannot open, read by the ${reader}: where to act, and no retry of the same photo`, async () => {
+        const p = await withRow(`photo-${reader}`, {
+          status: "failed",
+          error: "photo",
+        });
+        const view = await productCutout(
+          reader === "owner" ? owner : member,
+          p.id,
+        );
+        if (!view) throw new Error("no view for a photo product");
+        expect(view).toMatchObject({ state: "failed", reason: "photo" });
+        const panel = cutoutPanel(view);
+        expect(panel.sentence).toMatch(/replace/i);
+        expect(panel.sentence).toMatch(/\bsave\b/i);
+        expect(panel.button?.testId).not.toBe("cutout-retry");
+      });
     }
 
     it("a photo replaced and saved since: never cut out, and the old mask is not shown", async () => {

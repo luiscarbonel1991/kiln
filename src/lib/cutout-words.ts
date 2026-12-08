@@ -33,26 +33,51 @@ export interface CutoutPanelWords {
 
 const FAKE = "fake";
 
+// One name for the place ("this Kiln") and one closing form for whom to
+// turn to ("ask whoever runs this Kiln"). No figure for memory: what a
+// cut-out needs was measured on one machine, and the README carries it.
 const REASONS: Record<CutoutReason, string> = {
   "model-unreachable":
     "it could not fetch its cut-out model (224 MB). Ask whoever runs this Kiln to run pnpm cutout:model where there is a network.",
   "model-mismatch":
     "the cut-out model it fetched was not the expected file, so it was deleted. Try again.",
   photo:
-    "it cannot open this photo. Use a PNG, JPEG or WebP of at most 8000 px on its longer side.",
+    "it cannot open this photo. Replace the photo in the form above with a PNG, JPEG or WebP of at most 8000 px on its longer side, and save.",
   timeout:
-    "it took longer than two minutes. Try again; if it happens again, the server may be short of memory.",
+    "it took longer than two minutes. Try again; if it happens again, this Kiln may be short of memory.",
   runtime:
-    "this machine cannot run Kiln's cut-out model. Ask whoever runs this Kiln to read the README's Cut-out section.",
+    "this Kiln cannot run its cut-out model. Ask whoever runs this Kiln to read the README's Cut-out section.",
   stopped:
-    "Kiln stopped twice while cutting it out. Try again; if it happens again, the server may be short of memory.",
+    "Kiln stopped twice while cutting it out. Try again; if it happens again, this Kiln may be short of memory.",
   memory:
-    "the machine stopped it, most likely for lack of memory. A cut-out needs about 8 GB free while it runs. Try again; if it happens again, ask whoever runs this Kiln.",
+    "the machine stopped it, most likely for lack of memory. Try again; if it happens again, ask whoever runs this Kiln.",
   crashed:
-    "its cut-out process stopped before it answered. Try again; if it happens again, tell whoever runs this Kiln.",
+    "its cut-out process stopped before it answered. Try again; if it happens again, ask whoever runs this Kiln.",
   other:
-    "something went wrong on this Kiln. Try again; if it happens again, tell whoever runs it.",
+    "something went wrong on this Kiln. Try again; if it happens again, ask whoever runs this Kiln.",
 };
+
+// The reasons trying the same photo again cannot help: the way out is in
+// the sentence, and no retry is offered.
+const NO_RETRY: ReadonlySet<string> = new Set<CutoutReason>(["photo"]);
+
+// The models this Kiln can name, by the segmenter id a row records. One
+// it has no name for is not named.
+const MODEL_NAMES: Record<string, string> = {
+  "birefnet-lite@de15b22": "BiRefNet lite",
+};
+
+function doneWords(segmenter: string): string {
+  if (segmenter === FAKE) {
+    return "A stand-in mask (mock mode). The real cut-out runs with KILN_CUTOUT=local.";
+  }
+  const model = Object.hasOwn(MODEL_NAMES, segmenter)
+    ? MODEL_NAMES[segmenter]
+    : null;
+  return model
+    ? `Cut out by ${model} on this Kiln. The pixels are your photo's own.`
+    : "Cut out on this Kiln. The picture is still your photo's own.";
+}
 
 // The rest of "Kiln could not cut out this photo: ".
 export function failureWords(code: string | null): string {
@@ -100,10 +125,7 @@ export function cutoutPanel(view: CutoutView): CutoutPanelWords {
     case "done":
       return {
         ...still,
-        sentence:
-          view.segmenter === FAKE
-            ? "A stand-in mask (mock mode). The real cut-out runs with KILN_CUTOUT=local."
-            : "Cut out by BiRefNet lite on this Kiln. The pixels are your photo's own.",
+        sentence: doneWords(view.segmenter),
         button: { label: SHOW_PHOTO, testId: "cutout-toggle" },
         picture: "cutout",
       };
@@ -111,7 +133,10 @@ export function cutoutPanel(view: CutoutView): CutoutPanelWords {
       return {
         ...still,
         sentence: `Kiln could not cut out this photo: ${failureWords(view.reason)}`,
-        button: { label: "Try again", testId: "cutout-retry" },
+        button:
+          view.reason !== null && NO_RETRY.has(view.reason)
+            ? null
+            : { label: "Try again", testId: "cutout-retry" },
       };
     default:
       return {
