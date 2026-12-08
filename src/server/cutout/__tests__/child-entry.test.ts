@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   alive,
@@ -96,4 +96,34 @@ describe("the cut-out process's entry file", () => {
       work.remove();
     }
   }, 10_000);
+
+  it.skipIf(process.platform !== "linux")(
+    "the real entry's oom_score_adj reads 1000",
+    async () => {
+      expect(existsSync(ENTRY)).toBe(true);
+      const work = workDir();
+      try {
+        const child = startEntry(work.modelPath);
+        const score = () => {
+          try {
+            return readFileSync(
+              `/proc/${child.pid}/oom_score_adj`,
+              "utf8",
+            ).trim();
+          } catch {
+            return "";
+          }
+        };
+        expect(await until(() => score() === "1000", 3_000)).toBe(true);
+        // The server's own score is left as it was.
+        expect(
+          readFileSync("/proc/self/oom_score_adj", "utf8").trim(),
+        ).not.toBe("1000");
+        child.stdin?.end();
+        await until(() => exited(child));
+      } finally {
+        work.remove();
+      }
+    },
+  );
 });

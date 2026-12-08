@@ -35,6 +35,9 @@ export interface ChildDeps {
     loaded: () => void,
   ): Promise<Uint8Array>;
   exit(code: number): void;
+  platform: NodeJS.Platform;
+  // The one file it may write: its own out-of-memory score, on Linux.
+  writeFile(path: string, data: string): void;
 }
 
 // Resolves once the bytes have left: a pipe is never cut short by the exit.
@@ -82,6 +85,16 @@ export async function runChild(deps: ChildDeps): Promise<void> {
     );
     deps.exit(2);
     return;
+  }
+
+  // Under memory pressure the kernel is to take this process before the
+  // server or the database. Best effort: a container may refuse the write.
+  if (deps.platform === "linux") {
+    try {
+      deps.writeFile("/proc/self/oom_score_adj", "1000");
+    } catch {
+      // The cut-out goes on without it.
+    }
   }
 
   let ended = false;

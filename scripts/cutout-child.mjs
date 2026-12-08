@@ -5,7 +5,7 @@
 // The model file's path is its one argument, the photo comes on stdin and
 // the answer leaves on file descriptor 3. It reads no .env and is handed no
 // secret. Node loads the two TypeScript modules as they are.
-import { createWriteStream } from "node:fs";
+import { createWriteStream, writeFileSync } from "node:fs";
 
 const at = (path) => new URL(path, import.meta.url).href;
 const { segmentOnce } = await import(at("../src/server/cutout/birefnet.ts"));
@@ -19,4 +19,6 @@ await runChild({
   segmentOnce: (modelPath, rgb, loaded) =>
     segmentOnce(modelPath, rgb, undefined, loaded),
   exit: (code) => process.exit(code),
+  platform: process.platform,
+  writeFile: writeFileSync,
 });

@@ -261,6 +261,48 @@ describe("the cut-out process's side of the line", () => {
     expect(c.answer.bytes()).toHaveLength(0);
   });
 
+  it("on Linux it asks to be the first killed, before anything else", async () => {
+    const order: string[] = [];
+    const c = child({
+      platform: "linux",
+      writeFile: vi.fn(() => {
+        order.push("score");
+      }),
+      segmentOnce: vi.fn(async () => {
+        order.push("segment");
+        return new Uint8Array(AREA);
+      }),
+    });
+    send(c.stdin, picture(1, 2, 3));
+    expect(await c.ended).toBe(0);
+    expect(c.deps.writeFile.mock.calls).toEqual([
+      ["/proc/self/oom_score_adj", "1000"],
+    ]);
+    expect(order).toEqual(["score", "segment"]);
+  });
+
+  it("a refused write is ignored and the cut-out goes on", async () => {
+    const c = child({
+      platform: "linux",
+      writeFile: vi.fn(() => {
+        throw coded("EACCES", "permission denied, open oom_score_adj");
+      }),
+    });
+    send(c.stdin, picture(200, 40, 20));
+    expect(await c.ended).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(parsed(c.answer.bytes()).rest).toHaveLength(AREA);
+  });
+
+  it("elsewhere it writes nothing", async () => {
+    for (const platform of ["darwin", "win32"] as const) {
+      const c = child({ platform });
+      send(c.stdin, picture(1, 2, 3));
+      expect(await c.ended).toBe(0);
+      expect(c.deps.writeFile).not.toHaveBeenCalled();
+    }
+  });
+
   it("the module imports only Node's own modules, so the entry can load it unbuilt", () => {
     const source = readFileSync(MODULE, "utf8");
     const imported = [
