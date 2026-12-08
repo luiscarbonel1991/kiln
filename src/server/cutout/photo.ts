@@ -30,12 +30,28 @@ const DECODER: Record<RasterType, string> = {
 // EXIF orientations that show the photo turned a quarter.
 const TURNED = new Set(["LeftTop", "RightTop", "RightBottom", "LeftBottom"]);
 
+// One ImageMagick run may take this long, well inside the loop's two
+// minutes: a photo that makes the decoder spin must not hold the one slot
+// every studio shares. Past it the run is killed (SIGKILL: nothing to tidy,
+// and no way to ignore it) and the cut-out fails as took too long.
+const MAGICK_TIMEOUT_MS = 30_000;
+
 async function magick(args: string[]): Promise<Buffer> {
-  const { stdout } = await execFileP("magick", args, {
-    encoding: "buffer",
-    maxBuffer: 16 << 20,
-  });
-  return stdout;
+  try {
+    const { stdout } = await execFileP("magick", args, {
+      encoding: "buffer",
+      maxBuffer: 16 << 20,
+      timeout: MAGICK_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+    });
+    return stdout;
+  } catch (error) {
+    // `killed` is set when execFile itself ended the run at the limit.
+    if ((error as { killed?: boolean } | null)?.killed) {
+      throw new CutoutFailure("timeout", { cause: error });
+    }
+    throw error;
+  }
 }
 
 async function withFile<T>(
