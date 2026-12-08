@@ -19,6 +19,17 @@ const productCutout = vi.fn(
     productId: string,
   ): Promise<CutoutView | null> => (productId === "row-1" ? VIEW : null),
 );
+// Who is signed in: a stand-in studio's owner, with or without a database.
+vi.mock("@/server/session", () => ({
+  requireMaker: async () => ({
+    id: "test",
+    slug: "test",
+    name: "Test",
+    member: { id: "m1", userId: "u1", role: "owner" },
+  }),
+  denyWithoutSession: async () => null,
+}));
+
 vi.mock("@/server/cutout-view", async (original) => ({
   ...(await original<typeof import("@/server/cutout-view")>()),
   productCutout,

@@ -52,6 +52,17 @@ const cutOutPhoto = vi.fn(async () => ({
 }));
 const pickSegmenter = vi.fn(async () => null);
 
+// Who is signed in: a stand-in studio's owner, with or without a database.
+vi.mock("@/server/session", () => ({
+  requireMaker: async () => ({
+    id: "test",
+    slug: "test",
+    name: "Test",
+    member: { id: "m1", userId: "u1", role: "owner" },
+  }),
+  denyWithoutSession: async () => null,
+}));
+
 vi.mock("@/server/product-repository", () => ({
   getProduct: async () => null,
   updateProduct: async () => null,

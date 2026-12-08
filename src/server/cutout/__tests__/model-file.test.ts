@@ -32,7 +32,9 @@ let file: ModelFile;
 let small: ModelFile["MODEL"];
 
 const answers = (bytes: Uint8Array) =>
-  vi.fn(async (_url: string | URL | Request) => new Response(bytes));
+  vi.fn(
+    async (_url: string | URL | Request) => new Response(Buffer.from(bytes)),
+  );
 
 const asFetch = (stub: unknown) => stub as typeof fetch;
 
@@ -339,7 +341,11 @@ describe("the cut-out model's file", () => {
         "-e",
         `const m = await import(${JSON.stringify(MODULE)}); console.log(m.MODEL.sha256, typeof m.ensureModel, typeof m.runModelCommand);`,
       ],
-      { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } },
+      {
+        encoding: "utf8",
+        // Only PATH, on purpose: the script runs outside Next's environment.
+        env: { PATH: process.env.PATH ?? "" } as unknown as NodeJS.ProcessEnv,
+      },
     );
     expect(out.trim()).toBe(
       "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333 function function",

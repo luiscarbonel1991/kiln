@@ -175,9 +175,15 @@ describe("the cut-out panel's words", () => {
     }
     const none = cutoutPanel(view({ state: "failed", reason: null }));
     expect(plain(none.sentence)).toBe(`${COULD_NOT}${REASONS[6][2]}`);
-    // No sentence shows a code where a person reads.
+    // No sentence shows a code where a person reads: each is a sentence of
+    // several words, never the code alone, and a code that is not itself an
+    // everyday word ("model-mismatch") appears nowhere in it.
     for (const [code] of REASONS) {
-      expect(failureWords(code)).not.toContain(code);
+      const words = failureWords(code);
+      expect(words).not.toBe(code);
+      expect(words.trim().split(/\s+/).length).toBeGreaterThan(3);
+      expect(words).toMatch(/\.$/);
+      if (code.includes("-")) expect(words).not.toContain(code);
     }
   });
 
