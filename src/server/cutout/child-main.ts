@@ -1,0 +1,119 @@
+import { performance } from "node:perf_hooks";
+import { resourceUsage } from "node:process";
+
+// The cut-out process's side of the line. Its entry file hands it the
+// process's streams and the segmenter; it reads one photo, answers one mask
+// and ends, so the memory the model held goes back to the machine.
+//
+// In: the model file's path as the one argument, the photo's bytes on stdin.
+// Out, on file descriptor 3: one line of JSON, then the mask's bytes; or a
+// line that names why there is none. stdout and stderr are for the log.
+//
+// Node loads this file as it is, from a plain script: it imports only Node's
+// own modules and uses nothing a type stripper cannot erase.
+
+export const SIDE = 1024;
+// The photo: SIDE x SIDE, three bytes a pixel.
+export const PHOTO_BYTES = SIDE * SIDE * 3;
+// The mask: SIDE x SIDE, one byte a pixel.
+export const MASK_BYTES = SIDE * SIDE;
+
+export interface ChildDeps {
+  // The arguments after the script's own.
+  argv: string[];
+  stdin: NodeJS.ReadableStream;
+  // File descriptor 3: the answer and nothing else.
+  answer: NodeJS.WritableStream;
+  stderr: NodeJS.WritableStream;
+  // One session, one run. `loaded` is called once the model is ready, so
+  // the answer can say how long each half took.
+  segmentOnce(
+    modelPath: string,
+    rgb: Uint8Array,
+    loaded: () => void,
+  ): Promise<Uint8Array>;
+  exit(code: number): void;
+}
+
+// Resolves once the bytes have left: a pipe is never cut short by the exit.
+function write(
+  stream: NodeJS.WritableStream,
+  bytes: string | Uint8Array,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    stream.write(bytes, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+function readPhoto(stdin: NodeJS.ReadableStream): Promise<Uint8Array> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let got = 0;
+    const onData = (chunk: Buffer) => {
+      chunks.push(chunk);
+      got += chunk.length;
+      if (got < PHOTO_BYTES) return;
+      stdin.off("data", onData);
+      resolve(new Uint8Array(Buffer.concat(chunks).subarray(0, PHOTO_BYTES)));
+    };
+    stdin.on("data", onData);
+  });
+}
+
+// The failures the segmenter can name; the server has words for each.
+function namedFailure(error: unknown): "runtime" | "memory" | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "runtime" || code === "memory" ? code : null;
+}
+
+const said = (error: unknown) =>
+  error instanceof Error ? (error.stack ?? error.message) : String(error);
+
+export async function runChild(deps: ChildDeps): Promise<void> {
+  const [modelPath] = deps.argv;
+  if (modelPath === undefined) {
+    await write(
+      deps.stderr,
+      "The cut-out process is started by Kiln's server: node scripts/cutout-child.mjs <model file>, with the photo on stdin and the answer on file descriptor 3.\n",
+    );
+    deps.exit(2);
+    return;
+  }
+
+  try {
+    const rgb = await readPhoto(deps.stdin);
+    const startedAt = performance.now();
+    let loadedAt = startedAt;
+    let mask: Uint8Array;
+    try {
+      mask = await deps.segmentOnce(modelPath, rgb, () => {
+        loadedAt = performance.now();
+      });
+    } catch (error) {
+      const failed = namedFailure(error);
+      if (!failed) throw error;
+      await write(deps.stderr, `${said(error)}\n`);
+      await write(deps.answer, `${JSON.stringify({ failed })}\n`);
+      deps.exit(0);
+      return;
+    }
+    if (mask.length !== MASK_BYTES) {
+      throw new Error(
+        `a mask of ${mask.length} bytes is not ${SIDE} x ${SIDE}`,
+      );
+    }
+    const line = {
+      mask: MASK_BYTES,
+      // In kilobytes.
+      peakRssKb: resourceUsage().maxRSS,
+      loadMs: Math.round(loadedAt - startedAt),
+      runMs: Math.round(performance.now() - loadedAt),
+    };
+    await write(deps.answer, `${JSON.stringify(line)}\n`);
+    await write(deps.answer, mask);
+    deps.exit(0);
+  } catch (error) {
+    await write(deps.stderr, `${said(error)}\n`).catch(() => {});
+    deps.exit(1);
+  }
+}
