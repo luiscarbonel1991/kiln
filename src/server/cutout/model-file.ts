@@ -11,6 +11,9 @@ import { join } from "node:path";
 // uses only syntax Node can erase (no enum, no parameter property, no path
 // alias); a test holds it to that. Its failures are therefore plain errors
 // with a `code`; where the segmenter is picked they become CutoutFailure.
+//
+// The folder is whatever KILN_MODELS_DIR says, so the build cannot know it:
+// each path made from it tells the bundler not to trace it.
 
 const REPOSITORY = "onnx-community/BiRefNet_lite-ONNX";
 const REVISION = "de15b22ba131738a16dff04aab8bdf8dc32e3ac1";
@@ -74,7 +77,10 @@ export async function modelPresent(
   dir: string,
   model: ModelFile = MODEL,
 ): Promise<boolean> {
-  return (await sizeOf(join(dir, model.name))) === model.bytes;
+  return (
+    (await sizeOf(join(/* turbopackIgnore: true */ dir, model.name))) ===
+    model.bytes
+  );
 }
 
 async function hashOf(path: string): Promise<string> {
@@ -91,8 +97,11 @@ async function fetchModel(
   model: ModelFile,
   deps: ModelDeps,
 ): Promise<string> {
-  const path = join(dir, model.name);
-  const temp = join(dir, `.${model.name}.${randomUUID()}.part`);
+  const path = join(/* turbopackIgnore: true */ dir, model.name);
+  const temp = join(
+    /* turbopackIgnore: true */ dir,
+    `.${model.name}.${randomUUID()}.part`,
+  );
   const limit = new AbortController();
   const timer = setTimeout(
     () => limit.abort(),
@@ -173,7 +182,7 @@ async function checkedOrFetched(
   model: ModelFile,
   deps: ModelDeps,
 ): Promise<string> {
-  const path = join(dir, model.name);
+  const path = join(/* turbopackIgnore: true */ dir, model.name);
   if (
     (await sizeOf(path)) === model.bytes &&
     (await hashOf(path)) === model.sha256
@@ -195,7 +204,7 @@ export function ensureModel(
   deps: ModelDeps = {},
 ): Promise<string> {
   const model = deps.model ?? MODEL;
-  const path = join(dir, model.name);
+  const path = join(/* turbopackIgnore: true */ dir, model.name);
   const running = ensured.get(path);
   if (running) return running;
   const started = checkedOrFetched(dir, model, deps);
