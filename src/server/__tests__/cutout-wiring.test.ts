@@ -275,6 +275,17 @@ describe("the server's cut-out loop and the processes it starts", () => {
     }
   });
 
+  it("restarting the loop on new code adds no listener for the server's end each time", async () => {
+    world.mode = "fake";
+    await ensure();
+    const afterFirst = process.listenerCount("SIGTERM");
+    for (let reload = 0; reload < 4; reload++) {
+      vi.resetModules();
+      expect(await ensure()).not.toBeNull();
+    }
+    expect(process.listenerCount("SIGTERM")).toBe(afterFirst);
+  });
+
   it("with cut-outs off there is no loop and no process is started", async () => {
     world.mode = "off";
     queue = [claimed("a")];

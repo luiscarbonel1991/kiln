@@ -135,16 +135,19 @@ interface Slot {
   // Settles when the last cut-out asked for has let go.
   tail: Promise<void>;
   running: { child: ChildProcess; kill(why: string): void } | null;
+  // Set once the server's way out is wired to this slot, for the life of
+  // the process.
+  stopWired: boolean;
 }
 
 const globalForSlot = globalThis as unknown as { kilnCutoutSlot?: Slot };
 
-// Set once the server's way out is wired to the slot, for the life of the
-// process.
-const STOP_REGISTERED = Symbol.for("kiln.cutout.stop-registered");
-
 function theSlot(): Slot {
-  globalForSlot.kilnCutoutSlot ??= { tail: Promise.resolve(), running: null };
+  globalForSlot.kilnCutoutSlot ??= {
+    tail: Promise.resolve(),
+    running: null,
+    stopWired: false,
+  };
   return globalForSlot.kilnCutoutSlot;
 }
 
@@ -440,11 +443,15 @@ export function stopCutoutChildren(): void {
 // Once per server process, however often the loop restarts: the server's
 // own SIGTERM and its exit take a running cut-out process with them. (A
 // server that dies with no chance to run this closes the child's stdin, and
-// the child ends by itself.)
-export function stopCutoutChildrenWithServer(): void {
-  const flags = globalThis as unknown as Record<symbol, boolean | undefined>;
-  if (flags[STOP_REGISTERED]) return;
-  flags[STOP_REGISTERED] = true;
-  process.once("SIGTERM", stopCutoutChildren);
+// the child ends by itself.) `onSigterm` is what else the caller wants done
+// at the signal; one listener serves both, so a reload adds none.
+export function stopCutoutChildrenWithServer(onSigterm?: () => void): void {
+  const slot = theSlot();
+  if (slot.stopWired) return;
+  slot.stopWired = true;
+  process.once("SIGTERM", () => {
+    onSigterm?.();
+    stopCutoutChildren();
+  });
   process.once("exit", stopCutoutChildren);
 }

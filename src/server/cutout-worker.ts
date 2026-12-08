@@ -303,10 +303,10 @@ export function ensureCutoutWorker(): CutoutLoop | null {
     });
     globalForLoop.kilnCutoutWorker = loop;
     globalForLoop.kilnCutoutWorkerCode = LOOP_CODE;
-    // stop() lets a running cut-out finish (a code reload calls it too);
-    // the server's own way out is what kills a cut-out process.
-    process.once("SIGTERM", () => loop.stop());
-    stopCutoutChildrenWithServer();
+    // Wired once per process: at the server's SIGTERM the loop of that
+    // moment takes no more rows, and a running cut-out process is killed.
+    // (stop() alone lets a running cut-out finish; a code reload calls it.)
+    stopCutoutChildrenWithServer(() => globalForLoop.kilnCutoutWorker?.stop());
     loop.wake();
   }
   return globalForLoop.kilnCutoutWorker;
