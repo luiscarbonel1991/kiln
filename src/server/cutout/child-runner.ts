@@ -28,6 +28,11 @@ const GRACE_MS = 2_000;
 // V8's last line when the JavaScript heap is full, before it aborts.
 const HEAP_FULL = "JavaScript heap out of memory";
 
+// The one flag the child's Node is started with. The entry loads TypeScript
+// modules of a package with no "type", and Node would say so on stderr at
+// every start; stderr is kept for what went wrong.
+const QUIET = "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON";
+
 // All a cut-out process finds in its environment. Never the server's own:
 // no database address, no key, no NODE_OPTIONS.
 export const CHILD_ENV_KEYS = ["PATH", "NODE_ENV", "TMPDIR", "LANG"] as const;
@@ -185,11 +190,11 @@ function startChild(
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
 
-    // No shell, none of the server's flags (spawn hands down no execArgv),
-    // and an environment made for it.
+    // No shell, none of the server's flags (spawn hands down no execArgv;
+    // the one flag is the runner's own), and an environment made for it.
     const child: ChildProcess = spawn(
       options.node ?? process.execPath,
-      [options.entry, request.modelPath],
+      [QUIET, options.entry, request.modelPath],
       {
         // Next's types want NODE_ENV in every environment; this one has it
         // only when the server does.

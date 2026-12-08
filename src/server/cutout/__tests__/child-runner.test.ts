@@ -118,8 +118,12 @@ describe("the runner of the cut-out process", () => {
     ]) {
       expect(said).not.toContain(secret);
     }
-    // Nor the flags the server's own process was started with.
-    expect(report.execArgv).toEqual([]);
+    // Nor the flags the server's own process was started with: the one
+    // flag it has is the runner's own, which keeps Node from warning about
+    // a typeless package on every start.
+    expect(report.execArgv).toEqual([
+      "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+    ]);
   });
 
   it("the environment is made from a list of four names, never copied whole", async () => {

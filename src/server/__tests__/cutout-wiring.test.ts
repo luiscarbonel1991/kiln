@@ -37,6 +37,9 @@ const world = vi.hoisted(() => ({
   }[],
   stored: [] as Uint8Array[],
   photo: new Uint8Array(),
+  // The provider key in reach each time a row's photo is read or its mask
+  // stored.
+  keysInReach: [] as (string | undefined)[],
 }));
 
 vi.mock("node:child_process", async (original) => {
@@ -123,18 +126,39 @@ vi.mock("@/server/cutout/model-file", async (original) => ({
   ...(await original<typeof import("@/server/cutout/model-file")>()),
   ensureModel: async () => world.modelPath,
 }));
-vi.mock("@/providers/asset-bytes", async (original) => ({
-  ...(await original<typeof import("@/providers/asset-bytes")>()),
-  fetchAsset: async () => ({
-    bytes: Buffer.from(world.photo),
-    base64: "",
-    mime: "image/png",
-  }),
-  storeAsset: async (bytes: Uint8Array, _mime: string, prefix: string) => {
-    world.stored.push(new Uint8Array(bytes));
-    return `https://storage.test/${prefix}/${world.stored.length}.png`;
-  },
-}));
+vi.mock("@/providers/asset-bytes", async (original) => {
+  const { currentProviderKeys } = await import("@/providers/keys");
+  return {
+    ...(await original<typeof import("@/providers/asset-bytes")>()),
+    fetchAsset: async () => {
+      world.keysInReach.push(currentProviderKeys().openai);
+      return {
+        bytes: Buffer.from(world.photo),
+        base64: "",
+        mime: "image/png",
+      };
+    },
+    storeAsset: async (bytes: Uint8Array, _mime: string, prefix: string) => {
+      world.keysInReach.push(currentProviderKeys().openai);
+      world.stored.push(new Uint8Array(bytes));
+      return `https://storage.test/${prefix}/${world.stored.length}.png`;
+    },
+  };
+});
+// A studio's saved keys, without a database: each studio has one of its own.
+vi.mock("@/server/provider-keys", async (original) => {
+  const { withProviderKeys } = await import("@/providers/keys");
+  const keysOf = (makerId: string) => ({ openai: `key-of-${makerId}` });
+  return {
+    ...(await original<typeof import("@/server/provider-keys")>()),
+    withMakerKeys: <T>(maker: { id: string }, work: () => Promise<T>) =>
+      withProviderKeys(keysOf(maker.id), work),
+    withStarterKeys: <T>(
+      job: { makerId: string },
+      work: (starter: "here" | "left") => Promise<T>,
+    ) => withProviderKeys(keysOf(job.makerId), () => work("here")),
+  };
+});
 // The real runtime is never loaded in the server's process: a case that
 // reached it would throw.
 const runtime = vi.hoisted(() => ({ loads: 0 }));
@@ -178,6 +202,7 @@ describe("the server's cut-out loop and the processes it starts", () => {
     world.modelPath = work.modelPath;
     world.started = [];
     world.stored = [];
+    world.keysInReach = [];
     world.photo = flatPhoto("120x80", "#C82814");
     runtime.loads = 0;
     children("answers");
@@ -272,8 +297,13 @@ describe("the server's cut-out loop and the processes it starts", () => {
     expect(options.env).not.toBe(process.env);
     const keys = childEnvKeys((options.env ?? {}) as Record<string, unknown>);
     expect(keys.filter((key) => !CHILD_ENV.includes(key))).toEqual([]);
-    // The model's path is its one argument; no flag of Node's, no shell.
-    expect(args).toEqual([work.modelPath]);
+    // The model's path is its one argument; no shell.
+    // One flag of the runner's own (no warning about a typeless package on
+    // every start), and none handed down.
+    expect(args).toEqual([
+      "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+      work.modelPath,
+    ]);
     expect(options.shell ?? false).toBe(false);
     expect(options.execArgv ?? []).toEqual([]);
     // Four pipes: the photo in, the log out twice, the answer on its own.
