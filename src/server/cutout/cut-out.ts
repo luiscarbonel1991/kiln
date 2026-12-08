@@ -13,9 +13,10 @@ export interface CutOut {
 export async function cutOutPhoto(
   bytes: Uint8Array,
   segmenter: Segmenter,
+  options?: { signal?: AbortSignal },
 ): Promise<CutOut> {
   const photo = await readPhoto(bytes);
-  const grey = await segmenter.segment(photo.rgb);
+  const grey = await segmenter.segment(photo.rgb, options);
   return {
     png: await maskPng(grey, photo.width, photo.height),
     width: photo.width,

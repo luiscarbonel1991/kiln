@@ -11,6 +11,7 @@ import {
   type StandIn,
   standIn,
   started,
+  until,
   workDir,
 } from "@/server/cutout/__tests__/stand-ins/harness";
 import type { ClaimedCutout } from "@/server/cutout-repository";
@@ -245,4 +246,50 @@ describe("the cut-out loop and its process", () => {
       second.id,
     ]);
   });
+
+  it("a child that does not answer within the limit is killed, its row fails as took too long, and the next row is cut out at once", async () => {
+    const [first, second] = [claimed("a"), claimed("b")];
+    const d = await loopOn([first, second], ["never-answers", "answers"], {
+      timeoutMs: 400,
+    });
+    const at = Date.now();
+    d.loop.wake();
+    await d.loop.idle();
+
+    expect(d.failCutout.mock.calls).toEqual([
+      [first.id, first.leaseToken, "timeout"],
+    ]);
+    expect(d.completeCutout.mock.calls.map((call) => call[0])).toEqual([
+      second.id,
+    ]);
+    // Nobody waited for the first child to finish by itself: it was killed.
+    const children = started(work.dir);
+    expect(children).toHaveLength(2);
+    expect(children.every((child) => !alive(child.pid))).toBe(true);
+    expect(Date.now() - at).toBeLessThan(4_000);
+  }, 10_000);
+
+  it("when a row's lease is lost its child is killed at once, nothing is written for it, and the next row is cut out", async () => {
+    const [first, second] = [claimed("a"), claimed("b")];
+    const d = await loopOn([first, second], ["never-answers", "answers"], {
+      // Far away: it is the lost lease that ends the child, not the limit.
+      timeoutMs: 60_000,
+      renewMs: 100,
+      // Held until the child is running, then lost.
+      renewCutoutLease: async (id) =>
+        id !== first.id || started(work.dir).length === 0,
+    });
+    d.loop.wake();
+    expect(await until(() => started(work.dir).length >= 1)).toBe(true);
+    const [child] = started(work.dir);
+    expect(await until(() => !alive(child.pid), 3_000)).toBe(true);
+    await d.loop.idle();
+
+    expect(d.failCutout).not.toHaveBeenCalled();
+    expect(d.completeCutout.mock.calls.map((call) => call[0])).toEqual([
+      second.id,
+    ]);
+    expect(d.storeAsset).toHaveBeenCalledOnce();
+    expect(started(work.dir).every((one) => !alive(one.pid))).toBe(true);
+  }, 10_000);
 });

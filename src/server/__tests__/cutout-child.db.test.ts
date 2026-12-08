@@ -21,6 +21,7 @@ import {
   type StandIn,
   standIn,
   started,
+  until,
   workDir,
 } from "@/server/cutout/__tests__/stand-ins/harness";
 
@@ -211,6 +212,7 @@ describe.skipIf(!enabled)(
       ["aborts on a full JavaScript heap", "heap-abort", "memory"],
       ["ends before it reads its photo", "ignores-stdin", "crashed"],
       ["reports that the runtime would not load", "says-runtime", "runtime"],
+      ["never answers within the limit", "never-answers", "timeout"],
     ];
 
     for (const [title, child, code] of ENDINGS) {
@@ -299,6 +301,41 @@ describe.skipIf(!enabled)(
       expect((await rowOf(second.id)).status).toBe("done");
     });
 
+    it("a product deleted while its cut-out's child runs: the child is killed, nothing is written, and the next row is done", async () => {
+      const segmenter = ownSegmenter();
+      const first = await photoProduct(a, "#C82814");
+      const second = await photoProduct(a, "#50A0C8");
+      await queued(
+        segmenter,
+        { maker: a, productId: first.id },
+        { maker: a, productId: second.id },
+      );
+
+      const loop = await loopFor(segmenter, ["never-answers", "answers"], {
+        // Far away: it is the lost lease that ends the child, not the limit.
+        timeoutMs: 60_000,
+        renewMs: 100,
+      });
+      loop.wake();
+      expect(await until(() => started(work.dir).length === 1)).toBe(true);
+      const [child] = started(work.dir);
+      expect(alive(child.pid)).toBe(true);
+
+      // The row goes with its product; the next renewal finds no lease.
+      expect(await products.deleteProduct(a, first.id)).toEqual({
+        deleted: true,
+      });
+      expect(await until(() => !alive(child.pid), 3_000)).toBe(true);
+      await loop.idle();
+
+      expect(
+        await db.photoCutout.count({ where: { productId: first.id } }),
+      ).toBe(0);
+      expect((await rowOf(second.id)).status).toBe("done");
+      // Only the second row's mask was ever stored.
+      expect(storage.stored).toHaveLength(1);
+    }, 15_000);
+
     it("a mask from the cut-out process is stored as the photo's own size in grey, and no process is left when the loop has nothing more", async () => {
       const segmenter = ownSegmenter();
       const product = await photoProduct(a, "#C82814");
@@ -331,6 +368,50 @@ describe.skipIf(!enabled)(
       expect(children).toHaveLength(1);
       expect(alive(children[0].pid)).toBe(false);
     });
+
+    it("a row put back in the queue under the loop: its child is killed, nothing is written by the old lease, and the next row is done", async () => {
+      const segmenter = ownSegmenter();
+      const first = await photoProduct(a, "#C82814");
+      const second = await photoProduct(a, "#50A0C8");
+      await queued(
+        segmenter,
+        { maker: a, productId: first.id },
+        { maker: a, productId: second.id },
+      );
+
+      const loop = await loopFor(segmenter, ["never-answers", "answers"], {
+        timeoutMs: 60_000,
+        renewMs: 100,
+      });
+      loop.wake();
+      expect(await until(() => started(work.dir).length === 1)).toBe(true);
+      const [child] = started(work.dir);
+
+      // As a sweep elsewhere would: this row only, its lease taken away, and
+      // the row kept out of this loop's reach under another segmenter's name.
+      const parked = ownSegmenter();
+      await db.photoCutout.updateMany({
+        where: { productId: first.id, makerId: a.id },
+        data: {
+          status: "queued",
+          leaseToken: null,
+          leaseUntil: null,
+          segmenter: parked,
+        },
+      });
+      expect(await until(() => !alive(child.pid), 3_000)).toBe(true);
+      await loop.idle();
+
+      // Nothing was written for it: not failed, not finished.
+      expect(await rowOf(first.id)).toMatchObject({
+        status: "queued",
+        error: null,
+        maskUrl: null,
+        segmenter: parked,
+      });
+      expect((await rowOf(second.id)).status).toBe("done");
+      expect(storage.stored).toHaveLength(1);
+    }, 15_000);
 
     it("two studios share one queue, oldest first, one child at a time, and each mask lands on its own studio's row", async () => {
       const segmenter = ownSegmenter();

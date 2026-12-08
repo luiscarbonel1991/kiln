@@ -3,6 +3,7 @@ import type { CutoutReason } from "@/lib/cutout-reasons";
 import { hasDatabase } from "@/lib/db";
 import { env } from "@/lib/env";
 import { fetchAsset, storeAsset } from "@/providers/asset-bytes";
+import { CutoutCancelled } from "@/server/cutout/child-runner";
 import { type CutOut, cutOutPhoto } from "@/server/cutout/cut-out";
 import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
 import { modelsDir } from "@/server/cutout/model-file";
@@ -27,8 +28,9 @@ import {
 //
 // A claimed row is run under its lease, renewed on a timer. The photo's
 // address is the claimed row's (written under its studio when it was
-// queued). A failure is final; only an expired lease is put back, by the
-// sweep.
+// queued). A failure is final, a dead cut-out process included; only an
+// expired lease is put back, by the sweep. A cut-out over its limit or
+// without its lease is told to stop, which kills its process.
 
 export interface CutoutLoopDeps {
   // The segmenter this loop claims for.
@@ -55,7 +57,11 @@ export interface CutoutLoopDeps {
   fetchAsset(url: string): Promise<{ bytes: Uint8Array }>;
   storeAsset(bytes: Uint8Array, mime: string, prefix: string): Promise<string>;
   pickSegmenter(): Promise<Segmenter>;
-  cutOutPhoto(bytes: Uint8Array, segmenter: Segmenter): Promise<CutOut>;
+  cutOutPhoto(
+    bytes: Uint8Array,
+    segmenter: Segmenter,
+    options?: { signal?: AbortSignal },
+  ): Promise<CutOut>;
   log(message: string, error?: unknown): void;
 }
 
@@ -77,6 +83,8 @@ async function runCutout(
   // Set once the lease is gone (requeued elsewhere, or the row went with its
   // product): nothing more is written for the row.
   let lost = false;
+  // The loop's word to the segmenter: stop now.
+  const stop = new AbortController();
   const renew = setInterval(() => {
     void deps
       .renewCutoutLease(row.id, row.leaseToken, deps.leaseSec)
@@ -84,6 +92,7 @@ async function runCutout(
         if (!held) {
           lost = true;
           clearInterval(renew);
+          stop.abort();
         }
       })
       .catch((error) => deps.log("a cut-out's lease was not renewed", error));
@@ -103,7 +112,9 @@ async function runCutout(
     const photo = await deps.fetchAsset(row.photoUrl);
     const segmenter = await deps.pickSegmenter();
 
-    const work = deps.cutOutPhoto(photo.bytes, segmenter);
+    const work = deps.cutOutPhoto(photo.bytes, segmenter, {
+      signal: stop.signal,
+    });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<typeof TIMED_OUT>((resolve) => {
       timer = setTimeout(() => resolve(TIMED_OUT), deps.timeoutMs);
@@ -113,9 +124,11 @@ async function runCutout(
     );
     if (made === TIMED_OUT) {
       clearInterval(renew);
+      stop.abort();
       await fail("timeout");
-      // A native run cannot be stopped. The slot is kept until it settles,
-      // so two runs never hold memory at once; what it makes is dropped.
+      // The slot is kept until the run has let go, so two never hold memory
+      // at once: at once for a cut-out process (it was just killed), later
+      // for a segmenter that cannot stop, whose mask is dropped.
       await work.catch(() => {});
       return;
     }
@@ -126,6 +139,10 @@ async function runCutout(
     // false = the row is gone or no longer this loop's: nothing to add.
     await deps.completeCutout(row.id, row.leaseToken, maskUrl);
   } catch (error) {
+    // Stopped on the server's own word (a lost lease, or the server on its
+    // way out): no failure, and nothing is written. A lease nobody holds
+    // expires, and the sweep puts the row back.
+    if (error instanceof CutoutCancelled) return;
     if (error instanceof CutoutFailure) {
       await fail(error.code, error.cause);
     } else {
@@ -260,9 +277,9 @@ export function ensureCutoutWorker(): CutoutLoop | null {
       // What whoever runs this Kiln reads to know how long a photo takes
       // here; on the local model every one starts a process and loads the
       // model again.
-      cutOutPhoto: async (bytes, picked) => {
+      cutOutPhoto: async (bytes, picked, options) => {
         const started = performance.now();
-        const made = await cutOutPhoto(bytes, picked);
+        const made = await cutOutPhoto(bytes, picked, options);
         const seconds = (performance.now() - started) / 1000;
         console.info(
           `[kiln cut-out] a photo of ${made.width} x ${made.height} was cut out in ${seconds.toFixed(1)} s (${picked.id})`,

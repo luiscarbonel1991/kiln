@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CutoutReason } from "@/lib/cutout-reasons";
+import { runnerModule } from "@/server/cutout/__tests__/stand-ins/harness";
 import type { Segmenter } from "@/server/cutout/segmenter";
 import type { ClaimedCutout } from "@/server/cutout-repository";
 import type { CutoutLoopDeps } from "@/server/cutout-worker";
@@ -206,23 +208,40 @@ describe("the cut-out loop", () => {
     expect(d.renewCutoutLease).toHaveBeenCalledTimes(3);
   });
 
-  it("a cut-out that takes longer than two minutes fails as took too long", async () => {
+  it("a cut-out that takes longer than two minutes fails as took too long, and its segmenter is told to stop", async () => {
     vi.useFakeTimers();
     const work = held<{ png: Uint8Array; width: number; height: number }>();
+    const signals: (AbortSignal | undefined)[] = [];
     const d = deps([claimed("a")], {
-      cutOutPhoto: vi.fn(() => work.promise),
+      cutOutPhoto: vi.fn(
+        (
+          _bytes: Uint8Array,
+          _segmenter: Segmenter,
+          options?: { signal?: AbortSignal },
+        ) => {
+          signals.push(options?.signal);
+          return work.promise;
+        },
+      ),
     });
     const loop = start(d);
     loop.wake();
     await vi.advanceTimersByTimeAsync(119_000);
     expect(d.failCutout).not.toHaveBeenCalled();
+    // The cut-out is handed a way to be told to stop, not yet used.
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[0]?.aborted).toBe(false);
 
     await vi.advanceTimersByTimeAsync(1_500);
     expect(d.failCutout.mock.calls).toEqual([["a", "t-a", "timeout"]]);
+    // At the limit it is told to stop (its process is killed), not waited for.
+    expect(signals[0]?.aborted).toBe(true);
     expect(d.completeCutout).not.toHaveBeenCalled();
     expect(d.storeAsset).not.toHaveBeenCalled();
-    work.resolve({ png: PNG, width: 300, height: 200 });
+    work.reject(new Error("told to stop"));
     await settle();
+    expect(d.failCutout).toHaveBeenCalledOnce();
   });
 
   it("the model's first fetch is not held to the two minutes", async () => {
@@ -245,46 +264,64 @@ describe("the cut-out loop", () => {
     ]);
   });
 
-  it("after a cut-out times out, the next one waits until the first has let go", async () => {
+  it("at the limit the segmenter is told to stop, the row fails as took too long, and the next row starts once it has let go", async () => {
     vi.useFakeTimers();
     const first = held<{ png: Uint8Array; width: number; height: number }>();
-    const late = new Uint8Array([9, 9, 9]);
+    const signals: (AbortSignal | undefined)[] = [];
     const cutOutPhoto = vi
-      .fn(async (_bytes: Uint8Array, _segmenter: Segmenter) => ({
-        png: PNG,
-        width: 300,
-        height: 200,
-      }))
-      .mockImplementationOnce(() => first.promise);
+      .fn(
+        async (
+          _bytes: Uint8Array,
+          _segmenter: Segmenter,
+          options?: { signal?: AbortSignal },
+        ) => {
+          signals.push(options?.signal);
+          return { png: PNG, width: 300, height: 200 };
+        },
+      )
+      .mockImplementationOnce((_bytes, _segmenter, options) => {
+        signals.push(options?.signal);
+        return first.promise;
+      });
     const d = deps([claimed("a"), claimed("b")], { cutOutPhoto });
     const loop = start(d);
     loop.wake();
     await vi.advanceTimersByTimeAsync(121_000);
     expect(d.failCutout.mock.calls).toEqual([["a", "t-a", "timeout"]]);
+    expect(signals[0]?.aborted).toBe(true);
 
-    // The model is still at work on the first photo: sweeps and wakes come
-    // and go, and the second is not started beside it.
+    // Its process has been told to go but is not gone yet: the second is
+    // not started beside it.
     loop.wake();
-    await vi.advanceTimersByTimeAsync(180_000);
+    await vi.advanceTimersByTimeAsync(500);
     expect(cutOutPhoto).toHaveBeenCalledOnce();
-    expect(d.completeCutout).not.toHaveBeenCalled();
 
-    first.resolve({ png: late, width: 300, height: 200 });
-    await vi.advanceTimersByTimeAsync(25_000);
+    // Gone (a killed process ends its run at once): the slot is free, with
+    // no sweep to wait for.
+    first.reject(new Error("told to stop"));
+    await vi.advanceTimersByTimeAsync(100);
     expect(cutOutPhoto).toHaveBeenCalledTimes(2);
     expect(d.completeCutout.mock.calls).toEqual([
       ["b", "t-b", "https://storage.test/masks/mask.png"],
     ]);
-    // What the first one made in the end is not kept.
-    expect(d.storeAsset.mock.calls.map((call) => call[0])).toEqual([PNG]);
+    expect(signals[1]?.aborted).toBe(false);
+    // The first row was failed once, as took too long, and nothing more.
     expect(d.failCutout).toHaveBeenCalledOnce();
+    expect(d.storeAsset.mock.calls.map((call) => call[0])).toEqual([PNG]);
   });
 
-  it("a failure the segmenter reports is final: no second attempt", async () => {
-    for (const code of ["photo", "runtime", "model-mismatch"] as const) {
+  it("a failure the loop sees is final, a dead cut-out process included: no second attempt", async () => {
+    for (const code of [
+      "photo",
+      "runtime",
+      "model-mismatch",
+      "memory",
+      "crashed",
+    ]) {
       const d = deps([claimed("a")], {
         cutOutPhoto: vi.fn(async () => {
-          throw new CutoutFailure(code);
+          // The codes of a dead process are the amendment's own.
+          throw new CutoutFailure(code as CutoutReason);
         }),
       });
       const loop = start(d);
@@ -297,6 +334,9 @@ describe("the cut-out loop", () => {
       expect(d.cutOutPhoto).toHaveBeenCalledOnce();
       expect(d.completeCutout).not.toHaveBeenCalled();
       expect(d.storeAsset).not.toHaveBeenCalled();
+      // Nothing is put back by the loop itself: the sweep is the only one
+      // that requeues, and only what expired.
+      expect(d.claimCutouts.mock.calls.length).toBeGreaterThan(1);
     }
   });
 
@@ -339,7 +379,56 @@ describe("the cut-out loop", () => {
     }
   });
 
-  it("when the lease is lost, nothing more is written for that row", async () => {
+  it("when the lease is lost the segmenter is told to stop and nothing is written for the row", async () => {
+    vi.useFakeTimers();
+    const work = held<{ png: Uint8Array; width: number; height: number }>();
+    const signals: (AbortSignal | undefined)[] = [];
+    const cutOutPhoto = vi
+      .fn(
+        async (
+          _bytes: Uint8Array,
+          _segmenter: Segmenter,
+          options?: { signal?: AbortSignal },
+        ) => {
+          signals.push(options?.signal);
+          return { png: PNG, width: 300, height: 200 };
+        },
+      )
+      .mockImplementationOnce((_bytes, _segmenter, options) => {
+        signals.push(options?.signal);
+        // As a killed process does: its run ends when it is told to stop.
+        options?.signal?.addEventListener("abort", () =>
+          work.reject(new Error("told to stop")),
+        );
+        return work.promise;
+      });
+    const d = deps([claimed("a"), claimed("b")], {
+      cutOutPhoto,
+      renewCutoutLease: vi.fn(async (id: string) => id !== "a"),
+    });
+    const loop = start(d);
+    loop.wake();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(signals[0]?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(d.renewCutoutLease).toHaveBeenCalledOnce();
+    // Long before the two-minute limit: the lost lease stopped it.
+    expect(signals[0]?.aborted).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(d.failCutout).not.toHaveBeenCalled();
+    expect(d.storeAsset.mock.calls).toHaveLength(1);
+    // The slot is free: the next row was cut out.
+    expect(d.completeCutout.mock.calls.map((call) => call[0])).toEqual(["b"]);
+    // And it stops asking for a lease it no longer holds.
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(
+      d.renewCutoutLease.mock.calls.filter((call) => call[0] === "a"),
+    ).toHaveLength(1);
+  });
+
+  it("a lease lost while a segmenter that cannot stop runs on: what it makes in the end is not kept", async () => {
     vi.useFakeTimers();
     const work = held<{ png: Uint8Array; width: number; height: number }>();
     const d = deps([claimed("a")], {
@@ -355,9 +444,59 @@ describe("the cut-out loop", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(d.completeCutout).not.toHaveBeenCalled();
     expect(d.failCutout).not.toHaveBeenCalled();
-    // And it stops asking for a lease it no longer holds.
-    await vi.advanceTimersByTimeAsync(90_000);
-    expect(d.renewCutoutLease).toHaveBeenCalledOnce();
+    expect(d.storeAsset).not.toHaveBeenCalled();
+  });
+
+  it("a cut-out the loop stopped is not failed a second time", async () => {
+    vi.useFakeTimers();
+    const { CutoutCancelled } = await runnerModule();
+    const d = deps([claimed("a"), claimed("b")], {
+      cutOutPhoto: vi
+        .fn(
+          async (
+            _bytes: Uint8Array,
+            _segmenter: Segmenter,
+            _options?: { signal?: AbortSignal },
+          ) => ({ png: PNG, width: 300, height: 200 }),
+        )
+        .mockImplementationOnce(
+          (_bytes, _segmenter, options) =>
+            new Promise((_resolve, reject) => {
+              // As the runner does: killed on the loop's word, it says it
+              // was cancelled, which is no failure.
+              options?.signal?.addEventListener("abort", () =>
+                reject(new CutoutCancelled()),
+              );
+            }),
+        ),
+    });
+    const loop = start(d);
+    loop.wake();
+    await vi.advanceTimersByTimeAsync(121_000);
+
+    expect(d.failCutout.mock.calls).toEqual([["a", "t-a", "timeout"]]);
+    expect(d.completeCutout.mock.calls.map((call) => call[0])).toEqual(["b"]);
+    // Being stopped is nothing to tell whoever runs this Kiln about.
+    expect(d.log).not.toHaveBeenCalled();
+  });
+
+  it("a cut-out cancelled because the server is stopping writes nothing: its lease is left to expire", async () => {
+    const { CutoutCancelled } = await runnerModule();
+    const d = deps([claimed("a")], {
+      // Nobody in the loop said stop: the runner killed it on the server's
+      // own way out.
+      cutOutPhoto: vi.fn(async () => {
+        throw new CutoutCancelled();
+      }),
+    });
+    const loop = start(d);
+    loop.wake();
+    await loop.idle();
+
+    expect(d.cutOutPhoto).toHaveBeenCalledOnce();
+    expect(d.failCutout).not.toHaveBeenCalled();
+    expect(d.completeCutout).not.toHaveBeenCalled();
+    expect(d.storeAsset).not.toHaveBeenCalled();
   });
 
   it("a row gone by the time its mask lands is not then failed", async () => {

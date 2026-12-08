@@ -8,7 +8,13 @@ export const SIDE = 1024;
 export interface Segmenter {
   // What a row records as having made its mask.
   id: string;
-  segment(rgb: Uint8Array): Promise<Uint8Array>;
+  // The signal is the loop's way to say stop (its limit, a lost lease). A
+  // segmenter that can stop does so at once; one that cannot runs on, and
+  // what it makes is dropped.
+  segment(
+    rgb: Uint8Array,
+    options?: { signal?: AbortSignal },
+  ): Promise<Uint8Array>;
 }
 
 // A cut-out that failed for a reason Kiln can name. The code is what the row
