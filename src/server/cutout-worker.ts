@@ -20,6 +20,7 @@ import {
   renewCutoutLease,
   requeueExpiredCutouts,
 } from "@/server/cutout-repository";
+import { withMakerKeys } from "@/server/provider-keys";
 
 // The loop that cuts product photos out, in the server's process, beside
 // the paid queue's worker and apart from it: it reads only PhotoCutout rows,
@@ -38,6 +39,10 @@ import {
 export interface CutoutLoopDeps {
   // The segmenter this loop claims for.
   segmenter: string;
+  // Runs a claimed row as its own studio, whoever's request woke the loop:
+  // a row never runs within another studio's keys. Without it a row runs
+  // in whatever scope the loop was woken in.
+  asMaker?<T>(row: ClaimedCutout, work: () => Promise<T>): Promise<T>;
   leaseSec: number;
   renewMs: number;
   sweepMs: number;
@@ -184,7 +189,8 @@ export function createCutoutLoop(deps: CutoutLoopDeps): CutoutLoop {
         const [row] = await deps.claimCutouts(deps.segmenter, 1, deps.leaseSec);
         if (!row) break;
         busy = true;
-        void runCutout(deps, row)
+        const run = () => runCutout(deps, row);
+        void (deps.asMaker ? deps.asMaker(row, run) : run())
           .catch((error) => deps.log("a cut-out could not be closed", error))
           .finally(() => {
             busy = false;
@@ -254,6 +260,9 @@ export function ensureCutoutWorker(): CutoutLoop | null {
       renewMs: 30_000,
       sweepMs: 20_000,
       timeoutMs: 120_000,
+      // A cut-out asks no provider and needs no key; this only makes sure
+      // the keys in reach while it runs are never another studio's.
+      asMaker: (row, work) => withMakerKeys({ id: row.makerId }, work),
       claimCutouts,
       renewCutoutLease,
       completeCutout,

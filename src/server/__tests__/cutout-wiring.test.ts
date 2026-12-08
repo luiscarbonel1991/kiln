@@ -240,6 +240,41 @@ describe("the server's cut-out loop and the processes it starts", () => {
     expect(runtime.loads).toBe(0);
   });
 
+  it("a row woken from inside another studio's request never runs within that studio's keys", async () => {
+    const { withProviderKeys } = await import("@/providers/keys");
+    world.mode = "fake";
+    const [first, second] = [claimed("a"), claimed("b")];
+    // The loop is up and has found nothing to do.
+    const loop = await ensure();
+    expect(
+      await until(() => repository.claimCutouts.mock.calls.length > 0),
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Someone of another studio asks for a cut-out: the action reaches for
+    // the loop and wakes it inside their request, with their keys in reach.
+    const theirs = "key-of-the-studio-that-asked";
+    queue = [first, second];
+    await withProviderKeys({ openai: theirs }, async () => {
+      expect(await ensure()).toBe(loop);
+      loop?.wake();
+    });
+    expect(await until(() => closed() === 2)).toBe(true);
+
+    expect(repository.failCutout).not.toHaveBeenCalled();
+    // Each row's photo was read and its mask stored.
+    expect(world.keysInReach).toHaveLength(4);
+    expect(world.keysInReach).not.toContain(theirs);
+    // A key in reach, if any, is the row's own studio's.
+    const [a1, a2, b1, b2] = world.keysInReach;
+    for (const key of [a1, a2]) {
+      expect([undefined, `key-of-${first.makerId}`]).toContain(key);
+    }
+    for (const key of [b1, b2]) {
+      expect([undefined, `key-of-${second.makerId}`]).toContain(key);
+    }
+  });
+
   it("with cut-outs off there is no loop and no process is started", async () => {
     world.mode = "off";
     queue = [claimed("a")];

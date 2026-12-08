@@ -649,15 +649,17 @@ describe("ensureCutoutWorker", () => {
     expect(repository.requeueExpiredCutouts).toHaveBeenCalledOnce();
   });
 
-  it("the loop's module reaches no provider, no key scope and nothing of the paid queue", async () => {
+  it("the loop's module reaches no provider and nothing of the paid queue", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const source = readFileSync(
       join(process.cwd(), "src/server/cutout-worker.ts"),
       "utf8",
     );
+    // It may set whose keys a row runs within (its own studio's, or none);
+    // it never asks for a provider or a key, and queues nothing paid.
     expect(source).not.toMatch(
-      /@\/providers\/(registry|keys)|@\/server\/provider-keys|@\/server\/generation-|withStarterKeys|withMakerKeys|markCallStarted/,
+      /@\/providers\/registry|@\/server\/generation-|markCallStarted|providerKey\(|providerReach|withKey\(/,
     );
   });
 });
