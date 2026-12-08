@@ -1,7 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import type { IncomingMessage } from "node:http";
+import { get as httpsGet } from "node:https";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 
 // The cut-out model's file on this machine: fetched once from one pinned
 // address, checked by size and sha256, and kept under its own name.
@@ -11,6 +14,11 @@ import { join } from "node:path";
 // uses only syntax Node can erase (no enum, no parameter property, no path
 // alias); a test holds it to that. Its failures are therefore plain errors
 // with a `code`; where the segmenter is picked they become CutoutFailure.
+//
+// The file is asked for with Node's own https, never the global fetch: inside
+// the server that one is Next's, which may keep a whole answer in memory for
+// its caches (in development it does, for every fetch made under a request),
+// and this answer is 224 MB.
 //
 // The folder is whatever KILN_MODELS_DIR says, so the build cannot know it:
 // each path made from it tells the bundler not to trace it.
@@ -34,13 +42,18 @@ export type ModelFile = typeof MODEL;
 export type ModelFailureCode = "model-unreachable" | "model-mismatch";
 
 export interface ModelDeps {
+  // A stand-in for the whole request (the tests answer through it). Left
+  // out, the file is asked for through `get`.
   fetch?: typeof fetch;
+  // Node's https.get, or a stand-in for it.
+  get?: typeof httpsGet;
   model?: ModelFile;
   // How long the whole fetch may take.
   timeoutMs?: number;
 }
 
 const FETCH_LIMIT_MS = 15 * 60_000;
+const MAX_REDIRECTS = 5;
 
 function failure(
   code: ModelFailureCode,
@@ -89,6 +102,44 @@ async function hashOf(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
+// The answer of one address as a stream that is read only as fast as it is
+// written to disk. The pinned address sends the file from another host, so
+// redirects are followed, a few and only to https.
+async function streamed(
+  get: typeof httpsGet,
+  address: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  let url = new URL(address);
+  for (let hop = 0; ; hop += 1) {
+    if (url.protocol !== "https:") {
+      throw new Error(`refused an address that is not https (${url.protocol})`);
+    }
+    const asked = url;
+    const answer = await new Promise<IncomingMessage>((resolve, reject) => {
+      get(asked, { signal, headers: { "user-agent": "node" } }, resolve).once(
+        "error",
+        reject,
+      );
+    });
+    const status = answer.statusCode ?? 0;
+    const location = answer.headers.location;
+    if (status >= 300 && status < 400 && location) {
+      answer.resume();
+      if (hop >= MAX_REDIRECTS) throw new Error("too many redirects");
+      url = new URL(location, asked);
+      continue;
+    }
+    if (status !== 200) {
+      answer.destroy();
+      return new Response(null, {
+        status: status >= 200 && status <= 599 ? status : 502,
+      });
+    }
+    return new Response(Readable.toWeb(answer) as ReadableStream<Uint8Array>);
+  }
+}
+
 // Fetched to a temporary name in the same folder, hashed while it is
 // written, and renamed only when size and hash are the pinned ones; the
 // temporary file never outlives the call.
@@ -117,10 +168,12 @@ async function fetchModel(
     await mkdir(dir, { recursive: true });
     let response: Response;
     try {
-      response = await (deps.fetch ?? fetch)(model.url, {
-        signal: limit.signal,
-        redirect: "follow",
-      });
+      response = deps.fetch
+        ? await deps.fetch(model.url, {
+            signal: limit.signal,
+            redirect: "follow",
+          })
+        : await streamed(deps.get ?? httpsGet, model.url, limit.signal);
     } catch (error) {
       throw unreachable(
         limit.signal.aborted ? "it took too long" : "no answer",

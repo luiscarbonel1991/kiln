@@ -9,6 +9,9 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, get as httpGet, type Server } from "node:http";
+import type { get as httpsGet } from "node:https";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -364,5 +367,116 @@ describe("the cut-out model's file", () => {
     expect(script).toContain("src/server/cutout/model-file.ts");
     expect(script).toContain("runModelCommand");
     expect(script).not.toMatch(/huggingface|createHash/);
+  });
+});
+
+// Inside the server the global fetch is Next's, which may keep a whole
+// answer in memory for its caches; 224 MB held that way ended the process.
+// So the model is asked for with Node's own https. Here a server on this
+// machine stands in for the pinned host and for the one it redirects to.
+describe("the cut-out model's own request", () => {
+  const PINNED_PATH =
+    "/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model.onnx";
+  let server: Server;
+  let asked: string[] = [];
+  // Where the pinned address sends the request on.
+  let sendsTo = "https://files.example.test/the-file";
+  const globalFetch = vi.fn(async () => {
+    throw new Error("the global fetch was asked for the model");
+  });
+
+  // https.get, answered by the local server whatever host was asked.
+  const get = ((url: URL, options: object, onAnswer: () => void) => {
+    asked.push(url.href);
+    const { port } = server.address() as AddressInfo;
+    return httpGet(
+      `http://127.0.0.1:${port}${url.pathname}`,
+      options,
+      onAnswer,
+    );
+  }) as unknown as typeof httpsGet;
+
+  beforeEach(async () => {
+    asked = [];
+    sendsTo = "https://files.example.test/the-file";
+    globalFetch.mockClear();
+    vi.stubGlobal("fetch", globalFetch);
+    server = createServer((request, response) => {
+      if (request.url === PINNED_PATH) {
+        response.writeHead(302, { location: sendsTo }).end();
+      } else if (request.url === "/the-file") {
+        response.writeHead(200).end(Buffer.from(BYTES));
+      } else if (request.url === "/round") {
+        response.writeHead(302, { location: "/round" }).end();
+      } else {
+        response.writeHead(404).end("no");
+      }
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("the file comes through Node's https, redirect followed, and the global fetch is never asked", async () => {
+    const path = await file.ensureModel(dir, { get, model: small });
+    expect(sha256(readFileSync(path))).toBe(small.sha256);
+    expect(asked).toEqual([
+      `https://huggingface.co${PINNED_PATH}`,
+      "https://files.example.test/the-file",
+    ]);
+    expect(globalFetch).not.toHaveBeenCalled();
+    expect(listing()).toEqual(["birefnet-lite-de15b22.onnx"]);
+  });
+
+  it("the module never calls the global fetch", () => {
+    const source = readFileSync(MODULE, "utf8");
+    const calls = [...source.matchAll(/(\S*)\bfetch\s*\(/g)].map(
+      (match) => match[1],
+    );
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter((before) => !before.endsWith("deps."))).toEqual([]);
+    expect(source).not.toMatch(/globalThis/);
+  });
+
+  it("a redirect to an address that is not https is not followed", async () => {
+    sendsTo = "http://files.example.test/the-file";
+    await expect(
+      file.ensureModel(dir, { get, model: small }),
+    ).rejects.toMatchObject({ code: "model-unreachable" });
+    expect(asked).toEqual([`https://huggingface.co${PINNED_PATH}`]);
+    expect(listing()).toEqual([]);
+  });
+
+  it("redirects that never end are given up on", async () => {
+    sendsTo = "/round";
+    await expect(
+      file.ensureModel(dir, { get, model: small }),
+    ).rejects.toMatchObject({ code: "model-unreachable" });
+    expect(asked.length).toBeLessThan(10);
+    expect(listing()).toEqual([]);
+  });
+
+  it("an answer that is not the file is could not fetch", async () => {
+    sendsTo = "/nothing-here";
+    await expect(
+      file.ensureModel(dir, { get, model: small }),
+    ).rejects.toMatchObject({ code: "model-unreachable" });
+    expect(listing()).toEqual([]);
+  });
+
+  it("a host that cannot be reached is could not fetch", async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await expect(
+      file.ensureModel(dir, { get, model: small }),
+    ).rejects.toMatchObject({ code: "model-unreachable" });
+    expect(listing()).toEqual([]);
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
   });
 });
