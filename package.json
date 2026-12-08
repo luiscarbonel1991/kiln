@@ -35,6 +35,7 @@
     "db:status": "prisma migrate status",
     "db:studio": "prisma studio",
     "db:mock:setup": "node scripts/mock-db.mjs",
+    "cutout:model": "node scripts/cutout-model.mjs",
     "postinstall": "prisma generate",
     "brief": "node scripts/brief.mjs",
     "kiln": "node packages/cli/dist/kiln.js",
