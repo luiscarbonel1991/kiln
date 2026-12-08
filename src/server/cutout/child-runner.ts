@@ -134,6 +134,10 @@ interface Slot {
 
 const globalForSlot = globalThis as unknown as { kilnCutoutSlot?: Slot };
 
+// Set once the server's way out is wired to the slot, for the life of the
+// process.
+const STOP_REGISTERED = Symbol.for("kiln.cutout.stop-registered");
+
 function theSlot(): Slot {
   globalForSlot.kilnCutoutSlot ??= { tail: Promise.resolve(), running: null };
   return globalForSlot.kilnCutoutSlot;
@@ -426,4 +430,16 @@ export function cutoutRunner(): CutoutRunner {
 // written for its row; its lease expires and the sweep puts it back once.
 export function stopCutoutChildren(): void {
   theSlot().running?.kill("the server is stopping");
+}
+
+// Once per server process, however often the loop restarts: the server's
+// own SIGTERM and its exit take a running cut-out process with them. (A
+// server that dies with no chance to run this closes the child's stdin, and
+// the child ends by itself.)
+export function stopCutoutChildrenWithServer(): void {
+  const flags = globalThis as unknown as Record<symbol, boolean | undefined>;
+  if (flags[STOP_REGISTERED]) return;
+  flags[STOP_REGISTERED] = true;
+  process.once("SIGTERM", stopCutoutChildren);
+  process.once("exit", stopCutoutChildren);
 }

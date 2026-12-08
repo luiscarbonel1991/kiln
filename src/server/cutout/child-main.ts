@@ -8,6 +8,8 @@ import { resourceUsage } from "node:process";
 // In: the model file's path as the one argument, the photo's bytes on stdin.
 // Out, on file descriptor 3: one line of JSON, then the mask's bytes; or a
 // line that names why there is none. stdout and stderr are for the log.
+// stdin stays open after the photo: its end means the server is gone, and
+// the process ends at once rather than run on holding the model.
 //
 // Node loads this file as it is, from a plain script: it imports only Node's
 // own modules and uses nothing a type stripper cannot erase.
@@ -54,6 +56,8 @@ function readPhoto(stdin: NodeJS.ReadableStream): Promise<Uint8Array> {
       got += chunk.length;
       if (got < PHOTO_BYTES) return;
       stdin.off("data", onData);
+      // Still read, so that its end is seen.
+      stdin.resume();
       resolve(new Uint8Array(Buffer.concat(chunks).subarray(0, PHOTO_BYTES)));
     };
     stdin.on("data", onData);
@@ -80,6 +84,18 @@ export async function runChild(deps: ChildDeps): Promise<void> {
     return;
   }
 
+  let ended = false;
+  const end = (code: number) => {
+    if (ended) return;
+    ended = true;
+    deps.exit(code);
+  };
+  // The server stopped or crashed: nobody is left to answer.
+  const parentGone = () => end(3);
+  deps.stdin.on("end", parentGone);
+  deps.stdin.on("close", parentGone);
+  deps.stdin.on("error", parentGone);
+
   try {
     const rgb = await readPhoto(deps.stdin);
     const startedAt = performance.now();
@@ -90,13 +106,15 @@ export async function runChild(deps: ChildDeps): Promise<void> {
         loadedAt = performance.now();
       });
     } catch (error) {
+      if (ended) return;
       const failed = namedFailure(error);
       if (!failed) throw error;
       await write(deps.stderr, `${said(error)}\n`);
       await write(deps.answer, `${JSON.stringify({ failed })}\n`);
-      deps.exit(0);
+      end(0);
       return;
     }
+    if (ended) return;
     if (mask.length !== MASK_BYTES) {
       throw new Error(
         `a mask of ${mask.length} bytes is not ${SIDE} x ${SIDE}`,
@@ -111,9 +129,9 @@ export async function runChild(deps: ChildDeps): Promise<void> {
     };
     await write(deps.answer, `${JSON.stringify(line)}\n`);
     await write(deps.answer, mask);
-    deps.exit(0);
+    end(0);
   } catch (error) {
     await write(deps.stderr, `${said(error)}\n`).catch(() => {});
-    deps.exit(1);
+    end(1);
   }
 }

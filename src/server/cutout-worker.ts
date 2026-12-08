@@ -3,7 +3,10 @@ import type { CutoutReason } from "@/lib/cutout-reasons";
 import { hasDatabase } from "@/lib/db";
 import { env } from "@/lib/env";
 import { fetchAsset, storeAsset } from "@/providers/asset-bytes";
-import { CutoutCancelled } from "@/server/cutout/child-runner";
+import {
+  CutoutCancelled,
+  stopCutoutChildrenWithServer,
+} from "@/server/cutout/child-runner";
 import { type CutOut, cutOutPhoto } from "@/server/cutout/cut-out";
 import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
 import { modelsDir } from "@/server/cutout/model-file";
@@ -291,7 +294,10 @@ export function ensureCutoutWorker(): CutoutLoop | null {
     });
     globalForLoop.kilnCutoutWorker = loop;
     globalForLoop.kilnCutoutWorkerCode = LOOP_CODE;
+    // stop() lets a running cut-out finish (a code reload calls it too);
+    // the server's own way out is what kills a cut-out process.
     process.once("SIGTERM", () => loop.stop());
+    stopCutoutChildrenWithServer();
     loop.wake();
   }
   return globalForLoop.kilnCutoutWorker;

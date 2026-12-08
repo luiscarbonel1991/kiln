@@ -76,4 +76,24 @@ describe("the cut-out process's entry file", () => {
       work.remove();
     }
   });
+
+  it("the real entry ends within 5 seconds once its parent's end of the line closes", async () => {
+    expect(existsSync(ENTRY)).toBe(true);
+    const work = workDir();
+    try {
+      const child = startEntry(work.modelPath);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(exited(child)).toBe(false);
+
+      // The server stopped, or crashed: nobody is left to answer.
+      child.stdin?.end();
+      expect(await until(() => exited(child), 5_000)).toBe(true);
+      expect(child.pid !== undefined && alive(child.pid)).toBe(false);
+      // It ended by itself, not on an answer and not on a signal.
+      expect(child.signalCode).toBeNull();
+      expect(child.exitCode).not.toBe(0);
+    } finally {
+      work.remove();
+    }
+  }, 10_000);
 });

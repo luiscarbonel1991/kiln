@@ -229,6 +229,38 @@ describe("the cut-out process's side of the line", () => {
     expect(c.answer.bytes()).toHaveLength(0);
   });
 
+  it("the line closing before the photo has arrived ends the process, and nothing is loaded", async () => {
+    const c = child();
+    send(c.stdin, picture(1, 2, 3), 1_000_000);
+    c.stdin.end();
+    expect(await c.ended).toBe(3);
+    expect(c.deps.segmentOnce).not.toHaveBeenCalled();
+    expect(c.answer.bytes()).toHaveLength(0);
+  });
+
+  it("the line closing while the segmenter runs ends the process without an answer", async () => {
+    let release: (mask: Uint8Array) => void = () => {};
+    const c = child({
+      segmentOnce: vi.fn(
+        () =>
+          new Promise<Uint8Array>((resolve) => {
+            release = resolve;
+          }),
+      ),
+    });
+    send(c.stdin, picture(1, 2, 3));
+    await vi.waitFor(() => expect(c.deps.segmentOnce).toHaveBeenCalled());
+    expect(c.exits).toEqual([]);
+
+    // The server stopped, or crashed: nobody is left to answer.
+    c.stdin.end();
+    expect(await c.ended).toBe(3);
+    expect(c.exits[0]).toBe(3);
+    release(new Uint8Array(AREA));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(c.answer.bytes()).toHaveLength(0);
+  });
+
   it("the module imports only Node's own modules, so the entry can load it unbuilt", () => {
     const source = readFileSync(MODULE, "utf8");
     const imported = [
