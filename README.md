@@ -53,7 +53,9 @@ plays the paid parts with stubs, in a database of its own. To stop Kiln:
 `docker compose --profile app down` (your work stays in Docker's volumes). To update:
 `git pull`, then the first command again.
 
-The image carries Tesseract for the take check, plus ImageMagick and ffmpeg (see [System dependencies](#system-dependencies-vectorize-deliver-stills-in-motion-take-checks)).
+The image carries Tesseract for the take check, plus ImageMagick, ffmpeg and the
+cut-out's runtime; the cut-out's model is fetched on the first cut-out (see
+[System dependencies](#system-dependencies-vectorize-deliver-stills-in-motion-take-checks-cut-out)).
 
 ## Development
 
@@ -1005,7 +1007,7 @@ An approved scene is made once and reused in every size:
   for free: in a Launch, Instagram's "in place" and "detail" are Etsy's in-use and
   material detail (slots of the same `role`). It is approved with its source.
 
-## System dependencies (vectorize, Deliver, stills in motion, take checks)
+## System dependencies (vectorize, Deliver, stills in motion, take checks, cut-out)
 
 The line-art **Centerline** trace — a single path per drawn stroke — shells out to two
 native binaries, **Deliver** upscales scenes with one of them, and **stills in motion**
@@ -1032,6 +1034,61 @@ Apple Vision stays the more accurate reader on a Mac.
 The **Outline** trace (and everything else) is pure-npm via `@neplex/vectorizer` and needs
 nothing extra; if the binaries are missing, only the Centerline button fails (it's caught,
 so the card stays usable).
+
+### Cut-out
+
+"Cut out the product" on a photo product's page lifts the product off its background
+with a model that runs on this machine's CPU: free, with no key, and nothing is sent
+to a provider.
+
+- **The runtime** is `onnxruntime-node`, installed with the other packages: about
+  300 MB in `node_modules` (1.31.1 carries builds for Linux and Windows on x64 and
+  arm64 and for Apple silicon; there is no Intel Mac build, so an Intel Mac cannot cut
+  out). To see whether a machine can load it:
+
+  ```bash
+  node scripts/cutout-child.mjs --check
+  docker compose exec app node scripts/cutout-child.mjs --check
+  ```
+
+- **The model** is BiRefNet lite, from `onnx-community/BiRefNet_lite-ONNX` on Hugging
+  Face at revision `de15b22ba131738a16dff04aab8bdf8dc32e3ac1`, under the MIT licence:
+  one file of 224 MB. Kiln fetches it on the first cut-out, from that pinned address
+  only, checks its size and sha256 and keeps it; a file that does not match is deleted.
+- **Where it is kept:** `KILN_MODELS_DIR`, by default `.kiln/models` under the folder
+  Kiln runs in. Docker keeps it in the `kiln-models` volume, so it survives a rebuild
+  and never enters the image.
+- **A host with no network later** fetches it ahead, while it has one:
+
+  ```bash
+  pnpm cutout:model
+  docker compose exec app pnpm cutout:model
+  ```
+
+  Or copy the file into the folder from another machine; the command prints the
+  folder and the address.
+- **The switch:** `KILN_CUTOUT` is `local` (the model on this machine), `fake` (a
+  stand-in mask, nothing fetched) or `off`. Unset, it is `fake` on mock providers
+  (`KILN_PROVIDERS=mock`) and `local` otherwise.
+- **Memory:** allow about 8 GB of free memory while a cut-out runs. Each cut-out runs
+  in a process of its own that ends when the cut-out is done, which gives the memory
+  back. If the machine runs out of memory, only that cut-out fails, with the reason on
+  the product's page, and the server stays up.
+- **One cut-out at a time** for the whole server. The queue is shared by all the
+  studios on this Kiln, oldest first, so a studio's photo waits behind the ones asked
+  for before it. A cut-out that takes over two minutes is stopped and says so.
+- **Storage:** the page reads the mask from storage, which is another address than
+  Kiln's. The MinIO that comes with Kiln answers every address; an S3 or R2 bucket
+  needs a CORS rule that allows GET from the address people open Kiln at. Without it
+  the photo shows uncut, with a sentence that says why.
+
+Measured by hand on one machine (Apple M2 Max, 32 GB, 2026-12-08, `onnxruntime-node`
+1.31.1, the model already on disk): a cut-out takes 7.6 to 8.7 s per photo, whatever
+the photo's size. Of that, the cut-out process answers in 7.1 to 8.3 s: about 1.5 s to
+load the model and 5.6 to 6.5 s to run it. Over six cut-outs that process peaked at 4.2
+to 5.6 GB of memory; earlier probes that ran the model inside one long-lived process
+peaked at 7.4 to 8.4 GB, which is where the 8 GB comes from. No other machine was
+measured, so nothing here promises what another one takes or needs.
 
 ## Hosting
 
