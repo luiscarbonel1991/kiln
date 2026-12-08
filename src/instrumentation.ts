@@ -7,4 +7,7 @@ export async function register() {
   if (process.env.NEXT_PHASE === "phase-production-build") return;
   const { ensureGenerationWorker } = await import("@/server/generation-queue");
   ensureGenerationWorker();
+  // The cut-out loop, beside it: free and local, a queue of its own.
+  const { ensureCutoutWorker } = await import("@/server/cutout-worker");
+  ensureCutoutWorker();
 }
