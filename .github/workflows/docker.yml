@@ -13,6 +13,7 @@ on:
       - scripts/cutout-child.mjs
       - src/server/cutout/birefnet.ts
       - src/server/cutout/child-main.ts
+      - src/server/cutout/child-watch.mjs
       - .github/workflows/docker.yml
   push:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - scripts/cutout-child.mjs
       - src/server/cutout/birefnet.ts
       - src/server/cutout/child-main.ts
+      - src/server/cutout/child-watch.mjs
       - .github/workflows/docker.yml
 
 permissions:
