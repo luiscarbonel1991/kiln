@@ -43,3 +43,9 @@ jobs:
           docker run --rm kiln:ci sh -c
           "node --version && pnpm --version && magick -version | head -1
           && tesseract --version | head -1 && ffmpeg -version | head -1"
+      # Its install script is skipped (pnpm-workspace.yaml): the binary that
+      # ships in the package must load here on its own.
+      - name: The cut-out's runtime loads
+        run: >-
+          docker run --rm kiln:ci
+          node -e "require('onnxruntime-node'); console.log('the cut-out runtime loads')"

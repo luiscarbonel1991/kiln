@@ -56,6 +56,10 @@ out/
 # compiled local OCR helper (src/server/qc/ocr.ts builds it on first use)
 scripts/ocr/.bin/
 
+# Kiln's own local state: the secret key it makes for itself and the cut-out
+# model it fetches (224 MB), never in git
+/.kiln/
+
 # development material: kept on the maker's machine, never in git
 /docs/
 /CLAUDE.md

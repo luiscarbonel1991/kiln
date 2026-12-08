@@ -73,6 +73,9 @@ services:
       - "127.0.0.1:${KILN_PORT:-3000}:3000"
     volumes:
       - kiln-secrets:/app/.kiln
+      # The cut-out model (224 MB, fetched once): kept across rebuilds, and
+      # apart from the volume that holds the secret key.
+      - kiln-models:/app/.kiln/models
     depends_on:
       db:
         condition: service_healthy
@@ -86,3 +89,5 @@ volumes:
     name: kiln-minio
   kiln-secrets:
     name: kiln-secrets
+  kiln-models:
+    name: kiln-models
