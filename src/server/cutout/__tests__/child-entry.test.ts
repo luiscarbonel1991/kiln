@@ -5,6 +5,7 @@ import {
   alive,
   CHILD_ENV,
   ENTRY,
+  ENTRY_PATH,
   until,
   workDir,
 } from "@/server/cutout/__tests__/stand-ins/harness";
@@ -49,6 +50,31 @@ afterEach(() => {
 });
 
 describe("the cut-out process's entry file", () => {
+  it("it is a plain script that wires the BiRefNet module and the child's side of the line, and nothing else", () => {
+    expect(ENTRY_PATH).toBe("scripts/cutout-child.mjs");
+    expect(existsSync(ENTRY)).toBe(true);
+    const source = readFileSync(ENTRY, "utf8");
+    expect(source).toContain("src/server/cutout/birefnet.ts");
+    expect(source).toContain("src/server/cutout/child-main.ts");
+    expect(source).toContain("runChild");
+    // The check mode is handed the way to load the runtime.
+    expect(source).toContain("loadRuntime");
+    // It reads no .env and names no secret: it is handed none.
+    expect(source).not.toMatch(
+      /dotenv|DATABASE_URL|KILN_SECRET_KEY|BETTER_AUTH_SECRET|API_KEY/,
+    );
+    // Nothing of the app's is loaded but those two modules.
+    const others = [...source.matchAll(/src\/[\w/.-]+\.(ts|mjs|js)/g)]
+      .map((match) => match[0])
+      .filter(
+        (path) =>
+          path !== "src/server/cutout/birefnet.ts" &&
+          path !== "src/server/cutout/child-main.ts",
+      );
+    expect(others).toEqual([]);
+    expect(source).not.toMatch(/["']@\//);
+  });
+
   it("the real entry loads under plain node with the runner's environment: with no model path it says so and ends with 2", () => {
     expect(existsSync(ENTRY)).toBe(true);
     const ended = spawnSync(process.execPath, [ENTRY], {

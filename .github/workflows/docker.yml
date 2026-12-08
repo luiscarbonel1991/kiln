@@ -10,6 +10,9 @@ on:
       - package.json
       - pnpm-lock.yaml
       - scripts/docker-start.sh
+      - scripts/cutout-child.mjs
+      - src/server/cutout/birefnet.ts
+      - src/server/cutout/child-main.ts
       - .github/workflows/docker.yml
   push:
     branches: [main]
@@ -19,6 +22,9 @@ on:
       - package.json
       - pnpm-lock.yaml
       - scripts/docker-start.sh
+      - scripts/cutout-child.mjs
+      - src/server/cutout/birefnet.ts
+      - src/server/cutout/child-main.ts
       - .github/workflows/docker.yml
 
 permissions:
@@ -43,9 +49,9 @@ jobs:
           docker run --rm kiln:ci sh -c
           "node --version && pnpm --version && magick -version | head -1
           && tesseract --version | head -1 && ffmpeg -version | head -1"
-      # Its install script is skipped (pnpm-workspace.yaml): the binary that
-      # ships in the package must load here on its own.
+      # The cut-out runs in a process of its own, started from this entry. Its
+      # check loads the runtime as that process does: the entry and the
+      # modules it wires must be in the image, and the runtime's binary (its
+      # install script is skipped, pnpm-workspace.yaml) must load on its own.
       - name: The cut-out's runtime loads
-        run: >-
-          docker run --rm kiln:ci
-          node -e "require('onnxruntime-node'); console.log('the cut-out runtime loads')"
+        run: docker run --rm kiln:ci node scripts/cutout-child.mjs --check

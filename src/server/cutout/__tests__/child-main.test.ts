@@ -303,6 +303,31 @@ describe("the cut-out process's side of the line", () => {
     }
   });
 
+  it("asked to check, it loads the runtime, says so and ends with 0 without reading a photo", async () => {
+    const c = child({ argv: ["--check"] });
+    expect(await c.ended).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(c.deps.loadRuntime).toHaveBeenCalledOnce();
+    expect(c.deps.segmentOnce).not.toHaveBeenCalled();
+    expect(c.stdout.text().trim().split("\n")).toHaveLength(1);
+    expect(c.stdout.text().trim()).not.toBe("");
+    expect(c.answer.bytes()).toHaveLength(0);
+  });
+
+  it("a runtime that will not load ends the check with 1 and its reason", async () => {
+    const c = child({
+      argv: ["--check"],
+      loadRuntime: vi.fn(async () => {
+        throw new Error("no binary for darwin/x64");
+      }),
+    });
+    expect(await c.ended).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(c.stdout.text() + c.stderr.text()).toContain(
+      "no binary for darwin/x64",
+    );
+  });
+
   it("the module imports only Node's own modules, so the entry can load it unbuilt", () => {
     const source = readFileSync(MODULE, "utf8");
     const imported = [

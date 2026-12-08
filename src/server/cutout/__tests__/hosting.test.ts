@@ -79,4 +79,91 @@ describe("hosting the cut-out model", () => {
         .replace(/ /g, "-"),
     );
   });
+
+  // The cut-out's own part of the README's System dependencies section,
+  // wherever its lines wrap.
+  function readmeCutout(): string {
+    const readme = read("README.md");
+    const from = readme.search(/^## System dependencies/m);
+    expect(from).toBeGreaterThan(0);
+    const rest = readme.slice(from + 3);
+    const section = rest.slice(0, rest.search(/^## /m)).replace(/\s+/g, " ");
+    const at = section.search(/\*\*Cut-out\*\*|#{3,4} Cut-out/);
+    expect(at).toBeGreaterThanOrEqual(0);
+    return section.slice(at);
+  }
+
+  it("the README says a cut-out needs about 8 GB, runs in a process of its own and shares one queue between studios", () => {
+    const cutout = readmeCutout();
+    // Each fact, in whatever words: the memory a cut-out needs while it runs,
+    expect(cutout).toMatch(/\b8 ?GB\b/);
+    expect(cutout).toMatch(/memory/i);
+    // that it runs in a process apart from the server's,
+    expect(cutout).toMatch(/process/i);
+    expect(cutout).toMatch(/\b(own|separate|apart|child)\b/i);
+    // one at a time,
+    expect(cutout).toMatch(/\bone\b[^.]*\bat a time\b|\bone by one\b/i);
+    // and from one queue for every studio, oldest first.
+    expect(cutout).toMatch(/queue/i);
+    expect(cutout).toMatch(/\b(shared?|shares|all|every)\b/i);
+    expect(cutout).toMatch(/studio/i);
+    expect(cutout).toMatch(/oldest/i);
+  });
+
+  it("the README names the check command", () => {
+    expect(readmeCutout()).toContain("node scripts/cutout-child.mjs --check");
+  });
+
+  it("the image check runs the cut-out process's entry, not a bare require", () => {
+    const workflow = read(".github/workflows/docker.yml");
+    // The step that proves the cut-out works in the image.
+    const at = workflow.search(/- name: [^\n]*cut-out/i);
+    expect(at).toBeGreaterThan(0);
+    const after = workflow.slice(at + 1);
+    const next = after.search(/\n\s*(#[^\n]*\n\s*)*- (name|run|uses):/);
+    const step = (next < 0 ? after : after.slice(0, next)).replace(/\s+/g, " ");
+    expect(step).toContain(
+      "docker run --rm kiln:ci node scripts/cutout-child.mjs --check",
+    );
+    expect(workflow).not.toMatch(/require\(\s*['"]onnxruntime-node['"]\s*\)/);
+  });
+
+  it("the workflow runs again when the entry or the child's modules change", () => {
+    const workflow = read(".github/workflows/docker.yml");
+    // Both lists of paths: a pull request's and a push to main's.
+    const lists = workflow.split(/\n\s+paths:\n/).slice(1);
+    expect(lists).toHaveLength(2);
+    for (const list of lists) {
+      const paths = list
+        .split("\n")
+        .map((line) => /^\s+- (\S+)\s*$/.exec(line)?.[1])
+        .slice(
+          0,
+          list.split("\n").findIndex((line) => !/^\s+- \S+\s*$/.test(line)),
+        );
+      for (const file of [
+        "scripts/cutout-child.mjs",
+        "src/server/cutout/birefnet.ts",
+        "src/server/cutout/child-main.ts",
+      ]) {
+        expect(paths, file).toContain(file);
+      }
+      // What was watched before still is.
+      expect(paths).toContain("Dockerfile");
+      expect(paths).toContain("scripts/docker-start.sh");
+    }
+  });
+
+  it("the entry is not kept out of the image", () => {
+    const ignored = lines(".dockerignore").filter(
+      (line) => line !== "" && !line.startsWith("#"),
+    );
+    for (const line of ignored) {
+      expect(line, line).not.toMatch(
+        /^!?\/?(scripts|src)(\/(\*\*?|cutout-child\.mjs|server(\/.*)?))?\/?$/,
+      );
+      expect(line, line).not.toMatch(/^\/?\*\.(mjs|ts)$/);
+    }
+    expect(read("Dockerfile")).toMatch(/^COPY \. \.$/m);
+  });
 });

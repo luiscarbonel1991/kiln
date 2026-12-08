@@ -11,6 +11,10 @@ import { resourceUsage } from "node:process";
 // stdin stays open after the photo: its end means the server is gone, and
 // the process ends at once rather than run on holding the model.
 //
+// Started with --check in place of a model file, it only loads the runtime
+// and says so: what an image's build, or whoever runs this Kiln, asks to
+// know whether this machine can cut out at all.
+//
 // Node loads this file as it is, from a plain script: it imports only Node's
 // own modules and uses nothing a type stripper cannot erase.
 
@@ -21,12 +25,15 @@ export const PHOTO_BYTES = SIDE * SIDE * 3;
 export const MASK_BYTES = SIDE * SIDE;
 
 export interface ChildDeps {
-  // The arguments after the script's own.
+  // The arguments after the script's own: the model's path, or --check.
   argv: string[];
   stdin: NodeJS.ReadableStream;
   // File descriptor 3: the answer and nothing else.
   answer: NodeJS.WritableStream;
+  stdout: NodeJS.WritableStream;
   stderr: NodeJS.WritableStream;
+  // Loads the runtime and nothing else.
+  loadRuntime(): Promise<unknown>;
   // One session, one run. `loaded` is called once the model is ready, so
   // the answer can say how long each half took.
   segmentOnce(
@@ -81,9 +88,26 @@ export async function runChild(deps: ChildDeps): Promise<void> {
   if (modelPath === undefined) {
     await write(
       deps.stderr,
-      "The cut-out process is started by Kiln's server: node scripts/cutout-child.mjs <model file>, with the photo on stdin and the answer on file descriptor 3.\n",
+      "The cut-out process is started by Kiln's server: node scripts/cutout-child.mjs <model file>, with the photo on stdin and the answer on file descriptor 3. To see whether this machine can load the runtime: node scripts/cutout-child.mjs --check\n",
     );
     deps.exit(2);
+    return;
+  }
+
+  // The check reads no photo and answers nothing on descriptor 3.
+  if (modelPath === "--check") {
+    try {
+      await deps.loadRuntime();
+    } catch (error) {
+      await write(
+        deps.stderr,
+        `This machine cannot load Kiln's cut-out runtime: ${said(error)}\n`,
+      );
+      deps.exit(1);
+      return;
+    }
+    await write(deps.stdout, "Kiln's cut-out runtime loads on this machine.\n");
+    deps.exit(0);
     return;
   }
 
