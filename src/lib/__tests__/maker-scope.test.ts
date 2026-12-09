@@ -1150,6 +1150,28 @@ describe("every repository function names the maker", {
       "src/server/generation-repository.ts requeueExpired",
       "the worker requeues expired leases of every maker",
     ],
+    // The cut-out loop and its leases, as the worker's above. Each write is
+    // on the claimed row's id, its lease token and status "running".
+    [
+      "src/server/cutout-repository.ts claimCutouts",
+      "the cut-out loop claims queued cut-outs of every maker, for its segmenter",
+    ],
+    [
+      "src/server/cutout-repository.ts renewCutoutLease",
+      "keyed by a claimed cut-out's id and lease token",
+    ],
+    [
+      "src/server/cutout-repository.ts completeCutout",
+      "keyed by a claimed cut-out's id and lease token",
+    ],
+    [
+      "src/server/cutout-repository.ts failCutout",
+      "keyed by a claimed cut-out's id and lease token",
+    ],
+    [
+      "src/server/cutout-repository.ts requeueExpiredCutouts",
+      "the cut-out loop requeues expired leases of every maker, for its segmenter",
+    ],
     [
       "src/server/generation-repository.ts markDirectCall",
       "keyed by the direct call the caller just reserved",

@@ -9,6 +9,7 @@ import {
 import { ProviderId } from "@/domain/model-defaults";
 import type { RanOn } from "@/domain/model-routing";
 import { Hex, type Product } from "@/domain/product";
+import { CUTOUTS_FULL, CUTOUTS_OFF, type CutoutView } from "@/lib/cutout-words";
 import {
   editLimits,
   FORM_LIMITS,
@@ -26,6 +27,10 @@ import {
 } from "@/lib/product-review";
 import { assertAllowedAssetUrl } from "@/providers/asset-bytes";
 import type { ProductDraft } from "@/providers/text-prompts";
+import { currentSegmenterId } from "@/server/cutout/mode";
+import { queueCutout } from "@/server/cutout-repository";
+import { productCutout } from "@/server/cutout-view";
+import { ensureCutoutWorker } from "@/server/cutout-worker";
 import { makerAction } from "@/server/guarded";
 import {
   correctSample,
@@ -337,5 +342,32 @@ export const deleteProductAction = makerAction(
     } catch (error) {
       return { error: (error as Error).message };
     }
+  },
+);
+
+// Ask for the cut-out of a product's saved photo (also "Try again"). It only
+// queues a row and wakes the loop: the photo is cut out there, never in this
+// request. All it takes from the caller is the product's id; the photo's
+// address is the stored product's and the segmenter is the one this Kiln
+// runs. Free and local, so an owner and a member may both ask.
+export const cutOutPhotoAction = makerAction(
+  async (maker, input: unknown): Promise<CutoutView | { error: string }> => {
+    const gone = { error: "That product no longer exists." };
+    const id = z.string().min(1).safeParse(input);
+    if (!id.success) return gone;
+    const segmenter = currentSegmenterId();
+    if (!segmenter) return { error: CUTOUTS_OFF };
+    const queued = await queueCutout(maker, id.data, segmenter);
+    if (!queued) return gone;
+    if ("refused" in queued) {
+      return {
+        error:
+          queued.refused === "full"
+            ? CUTOUTS_FULL
+            : "This product has no photo to cut out.",
+      };
+    }
+    ensureCutoutWorker()?.wake();
+    return (await productCutout(maker, id.data)) ?? gone;
   },
 );

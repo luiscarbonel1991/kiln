@@ -54,6 +54,17 @@ const EnvSchema = z.object({
     z.enum(["vision", "tesseract", "none"]).optional(),
   ),
 
+  // The cut-out of a product's photo: "local" (the model on this machine),
+  // "fake" (a stand-in mask, nothing fetched) or "off"; default: the stand-in
+  // on mock providers, the local model otherwise (src/server/cutout/mode.ts).
+  KILN_CUTOUT: z.preprocess(
+    unsetIfBlank,
+    z.enum(["local", "fake", "off"]).optional(),
+  ),
+  // Where Kiln keeps the cut-out model it fetches; default: .kiln/models
+  // under the folder it runs in.
+  KILN_MODELS_DIR: z.preprocess(unsetIfBlank, z.string().min(1).optional()),
+
   // Object storage — selectable provider (LocalStack S3 for local dev). Optional
   // with local defaults; the storage adapter asserts what it needs at runtime.
   STORAGE_PROVIDER: z.enum(["s3"]).default("s3"),

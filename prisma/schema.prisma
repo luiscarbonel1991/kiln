@@ -466,8 +466,39 @@ model Product {
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
   projects  ProjectProduct[]
+  cutouts   PhotoCutout[]
 
   @@unique([makerId, sku])
+}
+
+// The mask that separates a product from the background of its own photo:
+// one row per product and photo, queued by a person and run by the cut-out
+// loop under a lease (as GenerationJob's). Free and local: never a
+// GenerationJob, never counted as spend. segmenter is what made (or will
+// make) the mask; error is a reason code, the words are made from it.
+model PhotoCutout {
+  id         String    @id @default(cuid())
+  makerId    String
+  productId  String
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  photoUrl   String
+  maskUrl    String?
+  status     String
+  segmenter  String
+  error      String?
+  attempt    Int       @default(0)
+  leaseUntil DateTime? @db.Timestamptz(3)
+  leaseToken String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  // When it last joined the queue: at creation and at every "Try again".
+  // The claim takes the oldest first.
+  queuedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  startedAt  DateTime? @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+
+  @@unique([productId, photoUrl])
+  @@index([makerId])
+  @@index([status, queuedAt])
 }
 
 // The products a project uses, in order. A product in use cannot be deleted.
