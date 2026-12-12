@@ -11,6 +11,9 @@ import {
   type ImageQuality,
   type ImageSize,
   modelEntry,
+  modelLabel,
+  PROVIDER_LABELS,
+  ProviderId,
   type VideoResolution,
 } from "@/domain/model-defaults";
 
@@ -478,6 +481,24 @@ export function videoCost(
   const perSecond = VIDEO_PER_SECOND[key(model)]?.[resolution];
   if (perSecond === undefined) return null;
   return round(perSecond * seconds + (VIDEO_PER_CLIP[key(model)] ?? 0));
+}
+
+// The line kept with a clip its provider answered with another model that
+// Kiln cannot cost: one priced by the second at other resolutions only, or
+// one with no price at all. Such a clip counts at its estimate.
+export function unpricedClipNote(
+  asked: { provider: string; model: string },
+  ran: { provider: string; model: string; resolution?: VideoResolution },
+): string {
+  const resolution = ran.resolution ?? DEFAULT_VIDEO_RESOLUTION;
+  const provider = ProviderId.safeParse(asked.provider);
+  const who = provider.success
+    ? PROVIDER_LABELS[provider.data]
+    : asked.provider;
+  const why = VIDEO_PER_SECOND[key(ran)]
+    ? `which has no price at ${resolution} in Kiln`
+    : "which Kiln has no price for";
+  return `${who} answered ${modelLabel(asked)} with ${modelLabel(ran)}, ${why}: this clip counts at its estimate.`;
 }
 
 // What one video of this length costs, before it is made: null when the model

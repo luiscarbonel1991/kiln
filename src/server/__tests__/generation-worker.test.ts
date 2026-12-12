@@ -907,6 +907,57 @@ describe("video jobs", () => {
     expect(noteOf(d)).toEqual(expect.stringContaining("estimate"));
   });
 
+  it("a clip answered by a model priced, but not at the clip's resolution, says it has no price at that resolution", async () => {
+    // Asked for 1.2 at 1080p, answered by 1.1 with no usage: 1.1 is priced
+    // only at 720p, so the clip counts at its estimate.
+    const { d } = videoDeps(async (options) => {
+      await options.beforeCall?.();
+      return { ...clip, model: "gemini-omni-1.1-flash", seconds: 5 };
+    });
+    await runJob(d, {
+      ...videoJob(),
+      request: {
+        ...omni12,
+        model: { ...omni12.model, resolution: "1080p" },
+      },
+    });
+    expect(d.recordCost).toHaveBeenCalledWith(
+      "v",
+      {
+        seconds: 5,
+        resolution: "1080p",
+        answered: "gemini-omni-1.1-flash",
+      },
+      null,
+    );
+    expect(d.completeJob).toHaveBeenCalledTimes(1);
+    const note = noteOf(d);
+    expect(note).toEqual(
+      expect.stringContaining(
+        "Google answered Gemini Omni 1.2 Flash with Gemini Omni 1.1 Flash",
+      ),
+    );
+    expect(note).toEqual(expect.stringMatching(/no price at 1080p/));
+    expect(note).not.toEqual(expect.stringContaining("no price for"));
+  });
+
+  it("a clip answered by a model Kiln does not price at all keeps saying it has no price for it", async () => {
+    const { d } = videoDeps(async (options) => {
+      await options.beforeCall?.();
+      return { ...clip, model: "gemini-omni-1.3-flash", seconds: 5 };
+    });
+    await runJob(d, {
+      ...videoJob(),
+      request: {
+        ...omni12,
+        model: { ...omni12.model, resolution: "1080p" },
+      },
+    });
+    const note = noteOf(d);
+    expect(note).toEqual(expect.stringContaining("no price for"));
+    expect(note).not.toEqual(expect.stringMatching(/no price at /));
+  });
+
   it("a job still asking for Omni 1.1 Flash is refused before its call, with what Google answers it with", async () => {
     const { googleVideoProvider } = await import("@/providers/google/video");
     const { d } = deps({

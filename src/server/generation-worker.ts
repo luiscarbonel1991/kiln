@@ -2,6 +2,7 @@ import {
   costFromUsage,
   sceneLookEstimate,
   toMicros,
+  unpricedClipNote,
   videoCost,
 } from "@/domain/generation-cost";
 import {
@@ -9,11 +10,7 @@ import {
   type ImageGenerationRequest,
   type VideoGenerationRequest,
 } from "@/domain/generation-request";
-import {
-  modelLabel,
-  PROVIDER_LABELS,
-  type ProviderId,
-} from "@/domain/model-defaults";
+import { PROVIDER_LABELS, type ProviderId } from "@/domain/model-defaults";
 import {
   fallbackAfter,
   pickNext,
@@ -391,10 +388,7 @@ async function callVideo(
     usd,
   );
   return answered && usd === null
-    ? {
-        ...clip,
-        note: `${PROVIDER_LABELS[request.model.provider]} answered ${modelLabel(request.model)} with ${modelLabel(ran)}, which Kiln has no price for: this clip counts at its estimate.`,
-      }
+    ? { ...clip, note: unpricedClipNote(request.model, ran) }
     : clip;
 }
 
