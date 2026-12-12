@@ -26,7 +26,8 @@ import {
 //   billed as output; text checked again 2026-10-31, with the prices Google
 //   has dated (Gemini 4 Argon from 2026-12-01, the Flash models from
 //   2027-01-01). Checked again 2026-10-31 for Gemini Omni Flash (video tokens)
-//   and Gemini Nano Banana 2.1.
+//   and Gemini Nano Banana 2.1, and again 2026-12-11 for Gemini Nano Banana 3
+//   and Gemini Omni 1.2 Flash.
 // - OpenAI, checked 2026-10-04 (images) and 2026-10-31 (text): the output cost
 //   per image by quality and size from the image generation guide's cost table
 //   (https://developers.openai.com/api/docs/guides/image-generation,
@@ -84,6 +85,12 @@ const TOKEN_PRICES: Record<string, TokenPrices> = {
     imageOut: 8,
   },
   "google/gemini-nano-banana-2.1": {
+    textIn: 1.5,
+    imageIn: 1.5,
+    textOut: 7.5,
+    imageOut: 30,
+  },
+  "google/gemini-nano-banana-3": {
     textIn: 1.5,
     imageIn: 1.5,
     textOut: 7.5,
@@ -231,10 +238,11 @@ const OPENAI_SIZE_TOKENS: Record<
   ),
 };
 
-// $ per 2K image: 1,680 output tokens on Nano Banana 2.1 and 3.1 Flash Image;
-// Gemini 3 Pro Image bills 1,120 at 1K and 2K alike.
+// $ per 2K image: 1,680 output tokens on Nano Banana 2.1 and 3 and 3.1 Flash
+// Image; Gemini 3 Pro Image bills 1,120 at 1K and 2K alike.
 const GOOGLE_PER_IMAGE_2K: Record<string, number> = {
   "gemini-nano-banana-2.1": 0.0504,
+  "gemini-nano-banana-3": 0.0504,
   "gemini-3.1-flash-image": 0.101,
   "gemini-3-pro-image": 0.134,
 };
@@ -242,6 +250,7 @@ const GOOGLE_PER_IMAGE_2K: Record<string, number> = {
 // $ per 1K image (1,120 output tokens at the image rate).
 const GOOGLE_PER_IMAGE: Record<string, number> = {
   "gemini-nano-banana-2.1": 0.0336,
+  "gemini-nano-banana-3": 0.0336,
   "gemini-3.1-flash-image": 0.067,
   "gemini-3.1-flash-lite-image": 0.0336,
   "gemini-3-pro-image": 0.134,

@@ -18,6 +18,14 @@ describe("priceHint", () => {
     ).toBeNull();
   });
 
+  it("shows Nano Banana 3 at ≈ $0.044 an image, and ≈ $0.061 at 2K", () => {
+    const nb3 = { provider: "google", model: "gemini-nano-banana-3" };
+    expect(priceHint(nb3, "image")).toBe("≈ $0.044/image");
+    expect(priceHint(nb3, "image", { aspect: "4:5", size: "2k" })).toBe(
+      "≈ $0.061/image at 2K",
+    );
+  });
+
   it("prices an image at a portrait 1K, or at a frame's aspect and size", () => {
     const gpt2 = { provider: "openai", model: "gpt-image-2" };
     // A 4:5 at 1024x1280 (DOGFOOD #78).

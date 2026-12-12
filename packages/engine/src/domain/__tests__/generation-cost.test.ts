@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canAfford,
@@ -6,6 +7,7 @@ import {
   estimateScenes,
   estimateVideo,
   imagePrice,
+  modelPriced,
   textEstimate,
   toMicros,
   videoCost,
@@ -342,6 +344,33 @@ describe("actual cost and the monthly cap", () => {
     ).toBeCloseTo((1400 * 0.5 + 1120 * 60 + 200 * 3) / 1e6, 9);
   });
 
+  it("prices Nano Banana 3 as Google lists it: 0.0438 typical and 0.0561 at most at 1K, 0.0606 and 0.0729 at 2K", () => {
+    const nb3 = { provider: "google", model: "gemini-nano-banana-3" };
+    // $0.0336 a 1K image, $0.0504 a 2K one, plus the edit's input ($1.50
+    // per 1M) and what it thinks beside the image ($7.50 per 1M).
+    expect(imagePrice(nb3)?.output).toEqual({
+      square: 0.0336,
+      nonSquare: 0.0336,
+    });
+    expect(estimateGeneration(nb3, "4:5")).toEqual({
+      typical: 0.0438,
+      max: 0.0561,
+    });
+    expect(estimateGeneration({ ...nb3, size: "2k" }, "4:5")).toEqual({
+      typical: 0.0606,
+      max: 0.0729,
+    });
+    expect(
+      costFromUsage(nb3, {
+        inputTextTokens: 300,
+        inputImageTokens: 1100,
+        outputTokens: 1120,
+        outputTextTokens: 200,
+      }),
+    ).toBeCloseTo((300 * 1.5 + 1100 * 1.5 + 1120 * 30 + 200 * 7.5) / 1e6, 9);
+    expect(modelPriced(nb3, "image")).toBe(true);
+  });
+
   it("prices Nano Banana 2.1 from Google's page (2026-10-31): $0.0336 a 1K image", () => {
     const nb21 = { provider: "google", model: "gemini-nano-banana-2.1" };
     expect(imagePrice(nb21)?.output).toEqual({
@@ -428,5 +457,24 @@ describe("actual cost and the monthly cap", () => {
         capMicros: cap,
       }),
     ).toBe(false);
+  });
+});
+
+describe("the prices' sources", () => {
+  // The comment block at the head of generation-cost.ts, its lines joined.
+  const sources = () => {
+    const text = readFileSync(
+      new URL("../generation-cost.ts", import.meta.url),
+      "utf8",
+    );
+    const head = text.slice(0, text.indexOf("export interface ImagePrice"));
+    return head.replace(/\s*\n\s*\/\/\s*/g, " ");
+  };
+
+  it("names the day Google's page was read for Nano Banana 3 and Omni 1.2", () => {
+    const head = sources();
+    expect(head).toContain("2026-12-11");
+    expect(head).toContain("Nano Banana 3");
+    expect(head).toContain("Omni 1.2 Flash");
   });
 });

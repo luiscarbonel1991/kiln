@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { modelPriced } from "@/domain/generation-cost";
+import {
+  estimateGeneration,
+  imagePrice,
+  modelPriced,
+} from "@/domain/generation-cost";
 import {
   assertModel,
   catalogFor,
@@ -54,6 +58,31 @@ describe("model catalog", () => {
     ).toBe("Veo 3.1 (retired)");
   });
 
+  it("offers Nano Banana 3 at 1K and 2K beside Nano Banana 2.1", () => {
+    expect(
+      MODEL_CATALOG.find((m) => m.id === "gemini-nano-banana-3"),
+    ).toMatchObject({
+      kind: "image",
+      provider: "google",
+      id: "gemini-nano-banana-3",
+      label: "Gemini Nano Banana 3",
+      sizes: ["1k", "2k"],
+    });
+    const images = catalogFor("image").map((m) => m.id);
+    expect(images.indexOf("gemini-nano-banana-3")).toBe(
+      images.indexOf("gemini-nano-banana-2.1") + 1,
+    );
+    expect(
+      checkModel(
+        { provider: "google", model: "gemini-nano-banana-3" },
+        "image",
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      modelLabel({ provider: "google", model: "gemini-nano-banana-3" }),
+    ).toBe("Gemini Nano Banana 3");
+  });
+
   it("offers Nano Banana 2.1; Nano Banana 2 is deprecated, still offered and run", () => {
     const images = catalogFor("image");
     expect(images.some((m) => m.id === "gemini-nano-banana-2.1")).toBe(true);
@@ -68,6 +97,26 @@ describe("model catalog", () => {
     expect(
       modelLabel({ provider: "google", model: "gemini-3.1-flash-image" }),
     ).toBe("Gemini 3.1 Flash Image");
+  });
+
+  it("leaves Gemini 3.1 Flash Image deprecated, offered and priced as before", () => {
+    const nb2 = MODEL_CATALOG.find((m) => m.id === "gemini-3.1-flash-image");
+    expect(nb2).toMatchObject({
+      deprecated: "2026-10-06",
+      sizes: ["1k", "2k"],
+    });
+    expect(nb2?.retired).toBeUndefined();
+    expect(nb2?.replacedBy).toBeUndefined();
+    expect(
+      imagePrice({ provider: "google", model: "gemini-3.1-flash-image" })
+        ?.output,
+    ).toEqual({ square: 0.067, nonSquare: 0.067 });
+    expect(
+      estimateGeneration(
+        { provider: "google", model: "gemini-3.1-flash-image", size: "2k" },
+        "1:1",
+      ),
+    ).toEqual({ typical: 0.1049, max: 0.1095 });
   });
 
   it("names the offered models a provider's list no longer has; retired always wins", () => {

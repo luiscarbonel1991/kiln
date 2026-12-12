@@ -120,6 +120,15 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     label: "Gemini Nano Banana 2.1",
     sizes: UP_TO_2K,
   },
+  // Nano Banana 3, verified 2026-12-11 (GET v1beta/models): released
+  // 2026-12-08, at Nano Banana 2.1's prices.
+  {
+    kind: "image",
+    provider: "google",
+    id: "gemini-nano-banana-3",
+    label: "Gemini Nano Banana 3",
+    sizes: UP_TO_2K,
+  },
   {
     kind: "image",
     provider: "google",
