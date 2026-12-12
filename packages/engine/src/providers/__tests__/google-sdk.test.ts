@@ -1,16 +1,16 @@
-import { GoogleGenAI } from "@google/genai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The real @google/genai client against a stubbed fetch: the requests Kiln's
-// paid Gemini calls make, counted, without the network. The other Google tests
-// mock the client, so they cannot see what the SDK adds or refuses.
-const genai = new GoogleGenAI({ apiKey: "test-key" });
-
+// Kiln's real @google/genai client (getGenAI) against a stubbed fetch: the
+// requests Kiln's paid Gemini calls make, counted, without the network. The
+// other Google tests mock the client, so they cannot see what the SDK adds or
+// refuses.
+vi.mock("@/providers/keys", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  providerKey: () => "test-key",
+}));
 vi.mock("@/providers/google/client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   hasGoogleKey: () => true,
-  googleApiKey: () => "test-key",
-  getGenAI: () => genai,
 }));
 vi.mock("@/providers/asset-bytes", () => ({
   fetchAsset: async () => ({
@@ -91,6 +91,7 @@ describe("the real Gemini SDK, one request per paid call", () => {
     expect(Buffer.from(result?.bytes ?? []).toString()).toBe("image");
     expect(sent).toHaveLength(1);
     expect(sent[0].url).toContain(":generateContent");
+    expect(sent[0].url).toContain("/v1beta/models/");
   });
 
   it("a text call likewise", async () => {
@@ -136,6 +137,9 @@ describe("the real Gemini SDK, one request per paid call", () => {
     expect(Buffer.from(clip?.bytes ?? []).toString()).toBe("mp4");
     const creates = sent.filter((r) => r.method === "POST");
     expect(creates).toHaveLength(1);
+    // Omni is served only on v1beta; v1 answers 404 for the model.
+    expect(creates[0].url).toContain("/v1beta/interactions");
+    for (const req of sent) expect(req.url).toContain("/v1beta/");
     expect(await creates[0].json()).toMatchObject({ background: true });
 
     sent.length = 0;
@@ -239,7 +243,10 @@ describe("the real Gemini SDK, the background a scene is asked for", () => {
   it("a Nano Banana 3 scene asks Google for an opaque background on the wire", async () => {
     await scene("gemini-nano-banana-3", "4:5");
     expect(sent).toHaveLength(1);
-    expect(sent[0].url).toContain("gemini-nano-banana-3:generateContent");
+    // v1 refuses imageConfig.background as an unknown field.
+    expect(sent[0].url).toContain(
+      "/v1beta/models/gemini-nano-banana-3:generateContent",
+    );
     expect((await body()).generationConfig?.imageConfig).toEqual({
       aspectRatio: "3:4",
       background: "OPAQUE",

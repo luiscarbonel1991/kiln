@@ -23,10 +23,15 @@ export function googleApiKey(): string {
 // No retryOptions: the SDK then makes a single request (checked on
 // @google/genai 2.32.0), so a paid call is never repeated behind the queue's
 // back; the queue and the direct-spend row own retries.
+// v1beta, not SDK 3's default v1: Omni and Nano Banana 3's image background
+// are served only there. The Interactions client inherits it.
 export function getGenAI(): GoogleGenAI {
   const key = googleApiKey();
   if (client?.key !== key) {
-    client = { key, sdk: new GoogleGenAI({ apiKey: key }) };
+    client = {
+      key,
+      sdk: new GoogleGenAI({ apiKey: key, apiVersion: "v1beta" }),
+    };
   }
   return client.sdk;
 }
