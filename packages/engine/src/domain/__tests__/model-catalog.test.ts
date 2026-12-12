@@ -83,6 +83,11 @@ describe("model catalog", () => {
     ).toBe("Gemini Nano Banana 3");
   });
 
+  it("marks Nano Banana 3 alone as able to answer with a transparent image", () => {
+    const alpha = MODEL_CATALOG.filter((m) => m.alpha).map((m) => m.id);
+    expect(alpha).toEqual(["gemini-nano-banana-3"]);
+  });
+
   it("offers Nano Banana 2.1; Nano Banana 2 is deprecated, still offered and run", () => {
     const images = catalogFor("image");
     expect(images.some((m) => m.id === "gemini-nano-banana-2.1")).toBe(true);

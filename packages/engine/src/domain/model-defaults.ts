@@ -50,6 +50,9 @@ export interface ModelEntry {
   // Image: takes any size whose sides are multiples of 16, so each aspect is
   // asked exactly instead of the nearest standard size (image-size.ts).
   exactAspects?: boolean;
+  // Image: can answer with a transparent image, so it is asked for an opaque
+  // one (a scene needs its background); other models refuse the field.
+  alpha?: boolean;
   // Video: the lengths it renders at each resolution it offers.
   seconds?: Partial<Record<VideoResolution, readonly number[]>>;
   // Text: the effort levels it offers (domain/effort.ts), the most it writes
@@ -128,6 +131,7 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     id: "gemini-nano-banana-3",
     label: "Gemini Nano Banana 3",
     sizes: UP_TO_2K,
+    alpha: true,
   },
   {
     kind: "image",

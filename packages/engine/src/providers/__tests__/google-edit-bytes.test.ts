@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { costFromUsage } from "@/domain/generation-cost";
 
 const generateContent = vi.fn();
 const storeAsset = vi.fn(async () => "https://store/x.png");
@@ -150,6 +151,100 @@ describe("google editBytes (the queue's edit)", () => {
       ),
     ).rejects.toMatchObject({ name: "ModelRefused" });
     expect(generateContent).not.toHaveBeenCalled();
+  });
+});
+
+describe("google editBytes on Nano Banana 3", () => {
+  const nb3 = {
+    ...input,
+    model: { ...input.model, model: "gemini-nano-banana-3" },
+  };
+  const OPAQUE = {
+    generationConfig: { imageConfig: { background: "OPAQUE" } },
+  };
+
+  it("a Nano Banana 3 edit runs on its own id, asks 2K only for a 2K frame, and is costed at its prices from the usage Gemini reports", async () => {
+    generateContent.mockResolvedValue(
+      answer([
+        { inlineData: { data: Buffer.from("image").toString("base64") } },
+      ]),
+    );
+    const result = await googleImageProvider.editBytes?.(nb3, {
+      timeoutMs: 180_000,
+    });
+    const first = generateContent.mock.calls[0][0];
+    expect(first.model).toBe("gemini-nano-banana-3");
+    expect(first.config.imageConfig).toEqual({ aspectRatio: "3:4" });
+    // Asked for an opaque scene, beside the timeout, in the one request.
+    expect(first.config.httpOptions).toEqual({
+      timeout: 180_000,
+      extraBody: OPAQUE,
+    });
+    expect(first.config.automaticContinuation).toBe(false);
+    expect(result?.model).toBe("gemini-nano-banana-3");
+    expect(result?.usage).toEqual({
+      inputTextTokens: 300,
+      inputImageTokens: 1100,
+      outputTokens: 1120,
+      outputTextTokens: 80,
+    });
+    // $1.50 in, $30 image out, $7.50 text and thinking out per 1M.
+    expect(
+      costFromUsage(
+        { provider: "google", model: "gemini-nano-banana-3" },
+        result?.usage ?? {
+          inputTextTokens: 0,
+          inputImageTokens: 0,
+          outputTokens: 0,
+        },
+      ),
+    ).toBeCloseTo((1400 * 1.5 + 1120 * 30 + 80 * 7.5) / 1e6, 9);
+
+    await googleImageProvider.editBytes?.(
+      { ...nb3, model: { ...nb3.model, size: "2k" as const } },
+      { timeoutMs: 180_000 },
+    );
+    const big = generateContent.mock.calls[1][0];
+    expect(big.model).toBe("gemini-nano-banana-3");
+    expect(big.config.imageConfig).toEqual({
+      aspectRatio: "3:4",
+      imageSize: "2K",
+    });
+    expect(big.config.httpOptions).toEqual({
+      timeout: 180_000,
+      extraBody: OPAQUE,
+    });
+  });
+
+  it("a JPEG answer is kept as image/jpeg", async () => {
+    generateContent.mockResolvedValue(
+      answer([
+        {
+          inlineData: {
+            mimeType: "image/jpeg",
+            data: Buffer.from("jpeg").toString("base64"),
+          },
+        },
+      ]),
+    );
+    const result = await googleImageProvider.editBytes?.(nb3, {
+      timeoutMs: 180_000,
+    });
+    expect(result?.mime).toBe("image/jpeg");
+    expect(Buffer.from(result?.bytes ?? []).toString()).toBe("jpeg");
+  });
+
+  it("no other Gemini image model is asked for a background", async () => {
+    generateContent.mockResolvedValue(
+      answer([{ inlineData: { data: "aW1n" } }]),
+    );
+    await googleImageProvider.editBytes?.(
+      { ...input, model: { ...input.model, model: "gemini-nano-banana-2.1" } },
+      { timeoutMs: 180_000 },
+    );
+    expect(generateContent.mock.calls[0][0].config.httpOptions).toEqual({
+      timeout: 180_000,
+    });
   });
 });
 

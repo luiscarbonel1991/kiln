@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { Modality, type Part } from "@google/genai";
 import { sizeOn } from "@/domain/image-size";
-import { assertModel, type ImageSize } from "@/domain/model-defaults";
+import {
+  assertModel,
+  type ImageSize,
+  type ModelEntry,
+} from "@/domain/model-defaults";
 import {
   type FetchedAsset,
   fetchAsset,
@@ -81,7 +85,7 @@ export function aspectFor(aspect: string): string {
 
 // The model a request runs: refused (never swapped) when Kiln does not offer it.
 const modelOf = (input: { model: { model: string } }) =>
-  assertModel({ provider: "google", model: input.model.model }, "image").id;
+  assertModel({ provider: "google", model: input.model.model }, "image");
 
 // The frame a request asks for: its aspect, and 2K where the model offers it.
 interface Frame {
@@ -102,17 +106,23 @@ interface GeminiImage {
   refusal?: string;
 }
 
+// Google's default background (AUTO) may answer a reference with an alpha
+// channel with a transparent scene. @google/genai 3.6.1 drops a typed
+// `imageConfig.background`, so it goes as a raw body field until the SDK
+// carries it.
+const OPAQUE = { generationConfig: { imageConfig: { background: "OPAQUE" } } };
+
 // One paid generateContent call; the first returned image as bytes. An answer
 // without an image (a safety block) keeps its usage and says why.
 async function callGemini(
   contents: string | Part[],
-  model: string,
+  model: ModelEntry,
   { aspect, size }: Frame,
   options: { timeoutMs: number; beforeCall?: () => Promise<void> },
 ): Promise<GeminiImage> {
   await options.beforeCall?.();
   const res = await getGenAI().models.generateContent({
-    model,
+    model: model.id,
     contents,
     config: {
       responseModalities: [Modality.TEXT, Modality.IMAGE],
@@ -124,7 +134,10 @@ async function callGemini(
             },
           }
         : {}),
-      httpOptions: { timeout: options.timeoutMs },
+      httpOptions: {
+        timeout: options.timeoutMs,
+        ...(model.alpha ? { extraBody: OPAQUE } : {}),
+      },
       ...ONE_REQUEST,
     },
   });
@@ -189,12 +202,13 @@ export const googleImageProvider: ImageProvider = {
   capabilities: GOOGLE_CAPS,
   async generate(input: ImageGenInput, options?: DirectCallOptions) {
     assertCapability(this, "generate");
-    const model = modelOf(input);
+    const entry = modelOf(input);
+    const model = entry.id;
     if (!hasGoogleKey()) {
       await mockDelay();
       return mockResult("generate", model);
     }
-    const image = await callGemini(input.prompt, model, frameOf(input), {
+    const image = await callGemini(input.prompt, entry, frameOf(input), {
       timeoutMs: DIRECT_TIMEOUT_MS,
       beforeCall: options?.beforeCall,
     });
@@ -202,7 +216,8 @@ export const googleImageProvider: ImageProvider = {
   },
   async edit(input: ImageEditInput, options?: DirectCallOptions) {
     assertCapability(this, "edit", input.imageInputs.length);
-    const model = modelOf(input);
+    const entry = modelOf(input);
+    const model = entry.id;
     if (!hasGoogleKey()) {
       await mockDelay();
       return providerMode() === "mock"
@@ -213,7 +228,7 @@ export const googleImageProvider: ImageProvider = {
     const refs = await Promise.all(input.imageInputs.map((u) => fetchAsset(u)));
     const image = await callGemini(
       editContents(input, master, refs),
-      model,
+      entry,
       frameOf(input),
       { timeoutMs: DIRECT_TIMEOUT_MS, beforeCall: options?.beforeCall },
     );
@@ -226,7 +241,8 @@ export const googleImageProvider: ImageProvider = {
     options: { timeoutMs: number; beforeCall?: () => Promise<void> },
   ): Promise<EditBytesResult> {
     assertCapability(this, "edit", input.imageInputs.length);
-    const model = modelOf(input);
+    const entry = modelOf(input);
+    const model = entry.id;
     const master = await fetchAsset(input.masterAssetUrl);
     if (!hasGoogleKey()) {
       // The stub returns the reference itself, like OpenAI's: only a mock run
@@ -244,7 +260,7 @@ export const googleImageProvider: ImageProvider = {
     const refs = await Promise.all(input.imageInputs.map((u) => fetchAsset(u)));
     const image = await callGemini(
       editContents(input, master, refs),
-      model,
+      entry,
       frameOf(input),
       options,
     );
@@ -252,7 +268,8 @@ export const googleImageProvider: ImageProvider = {
   },
   async compose(input: ImageComposeInput, options?: DirectCallOptions) {
     assertCapability(this, "compose", input.imageInputs.length);
-    const model = modelOf(input);
+    const entry = modelOf(input);
+    const model = entry.id;
     if (!hasGoogleKey()) {
       await mockDelay();
       return mockResult("compose", model);
@@ -264,7 +281,7 @@ export const googleImageProvider: ImageProvider = {
         inlineData: { mimeType: i.mime, data: i.base64 },
       })),
     ];
-    const image = await callGemini(contents, model, frameOf(input), {
+    const image = await callGemini(contents, entry, frameOf(input), {
       timeoutMs: DIRECT_TIMEOUT_MS,
       beforeCall: options?.beforeCall,
     });
