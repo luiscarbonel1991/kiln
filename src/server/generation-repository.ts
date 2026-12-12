@@ -965,7 +965,10 @@ export async function projectGenerationState(
         {
           status: j.status,
           attempt: j.attempt,
-          ...(j.error ? { error: failure(j.error, j.provider) } : {}),
+          // Only a failed job's error is a failure; a finished one's is a note.
+          ...(j.error && j.status === "failed"
+            ? { error: failure(j.error, j.provider) }
+            : {}),
           ...withRanOn(j.route),
           // Its take is a test take (low quality, never approved).
           ...(j.test && j.status === "done" ? { test: true } : {}),

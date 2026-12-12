@@ -1063,6 +1063,61 @@ describe.skipIf(!enabled)(
       }
     });
 
+    it("the polled state sends a job's error only when it failed, not a finished job's note", async () => {
+      const batch = await db.generationBatch.create({
+        data: {
+          makerId,
+          projectId,
+          mode: "mock",
+          count: 2,
+          estimateMicros: 1_132_000,
+          model: "gemini-omni-1.2-flash",
+        },
+      });
+      const note =
+        "Google answered Gemini Omni 1.2 Flash with gemini-omni-1.3-flash, which Kiln has no price for: this clip counts at its estimate.";
+      const ended = (
+        cardId: string,
+        status: "done" | "failed",
+        error: string,
+      ) =>
+        db.generationJob.create({
+          data: {
+            batchId: batch.id,
+            makerId,
+            projectId,
+            cardId,
+            mode: "mock",
+            status,
+            attempt: 1,
+            maxAttempts: 2,
+            estimateMicros: 566_000,
+            finishedAt: new Date(),
+            ...(status === "done"
+              ? { outputUrl: `https://x/${cardId}.mp4` }
+              : {}),
+            request: omniRequest,
+            error,
+          },
+        });
+      await ended("q.state-noted", "done", note);
+      await ended(
+        "q.state-failed",
+        "failed",
+        "Gemini Omni could not render the video (failed).",
+      );
+      const state = await repo.projectGenerationState(
+        { id: makerId },
+        projectId,
+      );
+      expect(state.jobs["q.state-noted"]).toMatchObject({ status: "done" });
+      expect(state.jobs["q.state-noted"]).not.toHaveProperty("error");
+      expect(state.jobs["q.state-failed"]).toMatchObject({
+        status: "failed",
+        error: expect.stringContaining("could not render the video"),
+      });
+    });
+
     it("deleting the project keeps the month's spend", async () => {
       const spentBefore = (await repo.budget(makerId)).spentMicros;
       expect(spentBefore).toBeGreaterThan(0);
