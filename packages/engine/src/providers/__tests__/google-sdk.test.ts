@@ -128,7 +128,7 @@ describe("the real Gemini SDK, one request per paid call", () => {
       durationSec: 5,
       model: {
         provider: "google",
-        model: "gemini-omni-1.1-flash",
+        model: "gemini-omni-1.2-flash",
         aspect: "9:16",
         resolution: "720p",
       },
@@ -148,13 +148,48 @@ describe("the real Gemini SDK, one request per paid call", () => {
         durationSec: 5,
         model: {
           provider: "google",
-          model: "gemini-omni-1.1-flash",
+          model: "gemini-omni-1.2-flash",
           aspect: "9:16",
           resolution: "720p",
         },
       }),
     ).rejects.toThrow();
     expect(sent).toHaveLength(1);
+  });
+
+  it("the Omni 1.2 create the SDK sends carries the resolution and the length asked", async () => {
+    answer = (req) =>
+      req.method === "DELETE"
+        ? json({})
+        : json({
+            id: "i-2",
+            status: "completed",
+            model: "gemini-omni-1.2-flash",
+            output_video: { type: "video", data: "bXA0" },
+          });
+    await googleVideoProvider.animateBytes?.({
+      startFrameAssetId: "https://store/scene.png",
+      prompt: "Product video.",
+      motion: "a slow push-in",
+      durationSec: 15,
+      model: {
+        provider: "google",
+        model: "gemini-omni-1.2-flash",
+        aspect: "16:9",
+        resolution: "1080p",
+      },
+    });
+    const creates = sent.filter((r) => r.method === "POST");
+    expect(creates).toHaveLength(1);
+    expect(await creates[0].json()).toMatchObject({
+      model: "gemini-omni-1.2-flash",
+      response_format: {
+        type: "video",
+        aspect_ratio: "16:9",
+        resolution: "1080p",
+        duration: "15s",
+      },
+    });
   });
 });
 
