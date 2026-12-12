@@ -507,6 +507,7 @@ export async function runJob(
       parsed.kind === "image"
         ? await lookLanding(deps, job, parsed, url, read)
         : read;
+    // A note goes only when there is one: tests match completeJob's arguments exactly.
     await (result.note
       ? deps.completeJob(job.id, job.leaseToken, url, check, result.note)
       : deps.completeJob(job.id, job.leaseToken, url, check));
