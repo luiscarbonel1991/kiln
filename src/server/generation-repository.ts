@@ -3,7 +3,12 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { canAfford } from "@/domain/generation-cost";
 import { GenerationRequest } from "@/domain/generation-request";
-import { modelEntry, modelLabel, ProviderId } from "@/domain/model-defaults";
+import {
+  AnsweredModelId,
+  modelEntry,
+  modelLabel,
+  ProviderId,
+} from "@/domain/model-defaults";
 import {
   type JobRoute,
   type RouteEntry,
@@ -1120,8 +1125,9 @@ export async function sessionSpend(
 }
 
 // The model a provider answered with, when it named another than the one
-// asked for (a clip's usage, generation-worker.ts).
-const Answered = z.object({ answered: z.string().min(1) });
+// asked for (a clip's usage, generation-worker.ts). A stored name that is not
+// a model id reads as the model asked for.
+const Answered = z.object({ answered: AnsweredModelId });
 
 // What produced each of these outputs: the queue job that finished with it
 // (its prompt, model and measured cost), for a delivery's manifest.

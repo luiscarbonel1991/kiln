@@ -1023,6 +1023,46 @@ describe.skipIf(!enabled)(
       ).toBe(0);
     });
 
+    it("a stored answered id that is not a model id reads as the model asked for", async () => {
+      const tokens = { inputTextTokens: 133, outputTokens: 28960 };
+      const stored = [
+        ["prefixed", "models/gemini-omni-1.2-flash"],
+        ["spaced", "Gemini Omni 1.3"],
+        ["broken", "gemini-omni-1.3-flash\nREADME"],
+        ["long", `g${"a".repeat(64)}`],
+      ] as const;
+      for (const [key, answered] of stored) {
+        await db.generationJob.create({
+          data: {
+            makerId,
+            projectId,
+            cardId: `q.bad-${key}`,
+            mode: "mock",
+            status: "done",
+            maxAttempts: 2,
+            estimateMicros: 566_000,
+            finishedAt: new Date(),
+            outputUrl: `https://x/bad-${key}.mp4`,
+            request: omniRequest,
+            usage: { seconds: 8, resolution: "720p", tokens, answered },
+          },
+        });
+      }
+      const urls = stored.map(([key]) => `https://x/bad-${key}.mp4`);
+      const sources = await repo.outputSources(
+        { id: makerId },
+        projectId,
+        urls,
+      );
+      for (const url of urls) {
+        expect(sources.get(url)).toMatchObject({
+          provider: "google",
+          model: "gemini-omni-1.2-flash",
+          label: "Gemini Omni 1.2 Flash",
+        });
+      }
+    });
+
     it("deleting the project keeps the month's spend", async () => {
       const spentBefore = (await repo.budget(makerId)).spentMicros;
       expect(spentBefore).toBeGreaterThan(0);
