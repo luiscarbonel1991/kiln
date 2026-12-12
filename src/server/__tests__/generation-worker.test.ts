@@ -825,6 +825,88 @@ describe("video jobs", () => {
     );
   });
 
+  const usage = {
+    inputTextTokens: 133,
+    inputImageTokens: 1100,
+    outputTokens: 28960,
+    outputTextTokens: 352,
+  };
+  const omni12 = {
+    ...videoRequest,
+    durationSec: 5,
+    model: { ...videoRequest.model, model: "gemini-omni-1.2-flash" },
+  };
+  // The note a job was completed with (none when it was given none).
+  const noteOf = (d: WorkerDeps) =>
+    (vi.mocked(d.completeJob).mock.calls[0] as unknown[] | undefined)?.[4];
+
+  it("a clip answered by the model asked records no note", async () => {
+    const { d } = videoDeps(async (options) => {
+      await options.beforeCall?.();
+      return { ...clip, model: "gemini-omni-1.2-flash", seconds: 5, usage };
+    });
+    await runJob(d, { ...videoJob(), request: omni12 });
+    // 1,233 in at $1.50, 28,960 video at $12 and 352 thinking at $9 per 1M.
+    expect(d.recordCost).toHaveBeenCalledWith(
+      "v",
+      { seconds: 5, resolution: "720p", tokens: usage },
+      352_538,
+    );
+    expect(d.completeJob).toHaveBeenCalledTimes(1);
+    expect(noteOf(d)).toBeUndefined();
+  });
+
+  it("a clip answered by another priced model is costed at that model's prices and records it", async () => {
+    const { d } = videoDeps(async (options) => {
+      await options.beforeCall?.();
+      return { ...clip, model: "gemini-omni-1.1-flash", seconds: 5, usage };
+    });
+    await runJob(d, { ...videoJob(), request: omni12 });
+    // Asked for 1.2, answered by 1.1: costed at 1.1's $17.50 per 1M video.
+    expect(d.recordCost).toHaveBeenCalledWith(
+      "v",
+      {
+        seconds: 5,
+        resolution: "720p",
+        tokens: usage,
+        answered: "gemini-omni-1.1-flash",
+      },
+      511_818,
+    );
+    expect(d.completeJob).toHaveBeenCalledTimes(1);
+    expect(noteOf(d)).toBeUndefined();
+  });
+
+  it("a clip answered by a model Kiln has no price for counts at its estimate and says so", async () => {
+    const { d } = videoDeps(async (options) => {
+      await options.beforeCall?.();
+      return { ...clip, model: "gemini-omni-1.3-flash", seconds: 5, usage };
+    });
+    await runJob(d, { ...videoJob(), request: omni12 });
+    // No cost recorded: the job keeps its call mark and counts at its estimate.
+    expect(d.recordCost).toHaveBeenCalledWith(
+      "v",
+      {
+        seconds: 5,
+        resolution: "720p",
+        tokens: usage,
+        answered: "gemini-omni-1.3-flash",
+      },
+      null,
+    );
+    expect(d.failJob).not.toHaveBeenCalled();
+    expect(d.completeJob).toHaveBeenCalledWith(
+      "v",
+      "t-v",
+      "https://storage/out.png",
+      null,
+      expect.stringContaining(
+        "Google answered Gemini Omni 1.2 Flash with gemini-omni-1.3-flash",
+      ),
+    );
+    expect(noteOf(d)).toEqual(expect.stringContaining("estimate"));
+  });
+
   it("a render that fails after its call is final: never a second paid render", async () => {
     const { d, animateBytes } = videoDeps(async (options) => {
       await options.beforeCall?.();

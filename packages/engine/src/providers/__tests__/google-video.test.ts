@@ -247,6 +247,22 @@ describe("Gemini Omni animateBytes (the queue's video)", () => {
     });
   });
 
+  it("a clip records the model Google answered with, not the one asked for", async () => {
+    create.mockResolvedValue({ ...completed, model: "gemini-omni-1.3-flash" });
+    const clip = await settled(googleVideoProvider.animateBytes?.(input));
+    expect(clip).toMatchObject({
+      model: "gemini-omni-1.3-flash",
+      usage: { outputTokens: 28960 },
+    });
+    expect(create.mock.calls[0]?.[0].model).toBe("gemini-omni-1.2-flash");
+  });
+
+  it("with no model in the answer, the clip names the model asked for", async () => {
+    create.mockResolvedValue(completed);
+    const clip = await settled(googleVideoProvider.animateBytes?.(input));
+    expect(clip).toMatchObject({ model: "gemini-omni-1.2-flash" });
+  });
+
   it("a finished render with no video and nothing rendered is a refusal with a status", async () => {
     create.mockResolvedValue({
       id: "i-2",
@@ -348,6 +364,15 @@ describe("Gemini Omni animate (the studio's video)", () => {
       provider: "google",
       model: "gemini-omni-1.2-flash",
       usage: { outputTokens: 28960 },
+    });
+  });
+
+  it("names the model Google answered with", async () => {
+    create.mockResolvedValue({ ...completed, model: "gemini-omni-1.3-flash" });
+    const result = await settled(googleVideoProvider.animate(input));
+    expect(result).toMatchObject({
+      provider: "google",
+      model: "gemini-omni-1.3-flash",
     });
   });
 });

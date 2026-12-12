@@ -70,7 +70,7 @@ const { ProviderKeyMissing } = await import("@/providers/errors");
 
 const OMNI = {
   provider: "google" as const,
-  model: "gemini-omni-1.1-flash",
+  model: "gemini-omni-1.2-flash",
 };
 
 const video: GenerationResult = {
@@ -103,12 +103,12 @@ describe("direct spend", () => {
       makerId: "maker-1",
       provider: "google",
       model: OMNI.model,
-      estimateMicros: 821_200,
+      estimateMicros: 566_000,
       memberId: null,
     });
     expect(closeDirectCall).toHaveBeenCalledWith("row-1", {
       usage: undefined,
-      actualMicros: 821_200,
+      actualMicros: 566_000,
     });
   });
 
@@ -129,6 +129,31 @@ describe("direct spend", () => {
     );
     expect(closeDirectCall).toHaveBeenCalledWith("row-1", {
       usage,
+      actualMicros: 352_538,
+    });
+  });
+
+  it("a studio video is costed at the model Google answered with", async () => {
+    const usage = {
+      inputTextTokens: 133,
+      inputImageTokens: 1100,
+      outputTokens: 28960,
+      outputTextTokens: 352,
+    };
+    await withDirectSpend(
+      { id: "maker-1" },
+      videoCall(OMNI, 5),
+      async (beforeCall) => {
+        await beforeCall();
+        return { ...video, model: "gemini-omni-1.1-flash", usage };
+      },
+    );
+    // Reserved at 1.2's 5 s price; costed at 1.1's, which answered.
+    expect(reserveDirectCall).toHaveBeenCalledWith(
+      expect.objectContaining({ estimateMicros: 357_500 }),
+    );
+    expect(closeDirectCall).toHaveBeenCalledWith("row-1", {
+      usage,
       actualMicros: 511_818,
     });
   });
@@ -143,7 +168,7 @@ describe("direct spend", () => {
     ).rejects.toMatchObject({
       name: "CapabilityError",
       message:
-        "Google no longer offers Gemini Omni Flash (its model list, checked 2026-10-31) — pick another model.",
+        "Google no longer offers Gemini Omni 1.2 Flash (its model list, checked 2026-10-31) — pick another model.",
     });
     expect(reserveDirectCall).not.toHaveBeenCalled();
     expect(call).not.toHaveBeenCalled();
@@ -153,7 +178,7 @@ describe("direct spend", () => {
   it("a length the model does not render has no price, so nothing is reserved", async () => {
     const call = vi.fn();
     await expect(
-      withDirectSpend({ id: "maker-1" }, videoCall(OMNI, 12), call),
+      withDirectSpend({ id: "maker-1" }, videoCall(OMNI, 16), call),
     ).rejects.toThrow("No pinned price");
     expect(reserveDirectCall).not.toHaveBeenCalled();
     expect(call).not.toHaveBeenCalled();
@@ -243,7 +268,7 @@ describe("direct spend", () => {
       makerId: "maker-1",
       provider: "google",
       model: OMNI.model,
-      estimateMicros: 821_200,
+      estimateMicros: 566_000,
       memberId: "m1",
     });
     vi.clearAllMocks();

@@ -902,6 +902,127 @@ describe.skipIf(!enabled)(
       }
     });
 
+    // A clip Google answered with another model than the one asked: the job
+    // records the answered id in its usage, and a line when it had no price.
+    const omniRequest = {
+      kind: "video" as const,
+      startFrameUrl: "https://stub.local/in-use.png",
+      prompt: "animate the start frame",
+      motion: "a still camera with a light change",
+      durationSec: 8,
+      negative: "",
+      model: {
+        provider: "google" as const,
+        model: "gemini-omni-1.2-flash",
+        aspect: "9:16",
+        resolution: "720p" as const,
+        guidance: 7.5,
+        strength: 0.65,
+      },
+    };
+
+    it("a finished job keeps the line it was completed with", async () => {
+      const running = (cardId: string, error: string | null = null) =>
+        db.generationJob.create({
+          data: {
+            makerId,
+            projectId,
+            cardId,
+            mode: "mock",
+            status: "running",
+            attempt: 1,
+            maxAttempts: 2,
+            estimateMicros: 566_000,
+            leaseToken: `tok-${cardId}`,
+            leaseUntil: new Date(Date.now() + 60_000),
+            startedAt: new Date(),
+            request: omniRequest,
+            error,
+          },
+        });
+      const note =
+        "Google answered Gemini Omni 1.2 Flash with gemini-omni-1.3-flash, which Kiln has no price for: this clip counts at its estimate.";
+      const noted = await running("noted");
+      expect(
+        await repo.completeJob(
+          noted.id,
+          "tok-noted",
+          "https://x/noted.mp4",
+          null,
+          note,
+        ),
+      ).toBe(true);
+      expect(
+        await db.generationJob.findUniqueOrThrow({ where: { id: noted.id } }),
+      ).toMatchObject({ status: "done", error: note });
+      // Without a line, completing clears what an earlier attempt said.
+      const plain = await running("plain", "503 busy");
+      expect(
+        await repo.completeJob(plain.id, "tok-plain", "https://x/plain.mp4"),
+      ).toBe(true);
+      expect(
+        await db.generationJob.findUniqueOrThrow({ where: { id: plain.id } }),
+      ).toMatchObject({ status: "done", error: null });
+    });
+
+    it("a take's source names the model that answered, when it differs", async () => {
+      const done = (
+        cardId: string,
+        usage: {
+          seconds: number;
+          resolution: string;
+          tokens: { inputTextTokens: number; outputTokens: number };
+          answered?: string;
+        },
+      ) =>
+        db.generationJob.create({
+          data: {
+            makerId,
+            projectId,
+            cardId,
+            mode: "mock",
+            status: "done",
+            maxAttempts: 2,
+            estimateMicros: 566_000,
+            finishedAt: new Date(),
+            outputUrl: `https://x/${cardId}.mp4`,
+            request: omniRequest,
+            usage,
+          },
+        });
+      const tokens = { inputTextTokens: 133, outputTokens: 28960 };
+      await done("answered", {
+        seconds: 8,
+        resolution: "720p",
+        tokens,
+        answered: "gemini-omni-1.3-flash",
+      });
+      await done("asked", { seconds: 8, resolution: "720p", tokens });
+      const sources = await repo.outputSources({ id: makerId }, projectId, [
+        "https://x/answered.mp4",
+        "https://x/asked.mp4",
+      ]);
+      expect(sources.get("https://x/answered.mp4")).toMatchObject({
+        provider: "google",
+        model: "gemini-omni-1.3-flash",
+        label: "gemini-omni-1.3-flash",
+        seconds: 8,
+        resolution: "720p",
+      });
+      expect(sources.get("https://x/asked.mp4")).toMatchObject({
+        model: "gemini-omni-1.2-flash",
+        label: "Gemini Omni 1.2 Flash",
+      });
+      // Another studio reads none of it.
+      expect(
+        (
+          await repo.outputSources({ id: "someone-else" }, projectId, [
+            "https://x/answered.mp4",
+          ])
+        ).size,
+      ).toBe(0);
+    });
+
     it("deleting the project keeps the month's spend", async () => {
       const spentBefore = (await repo.budget(makerId)).spentMicros;
       expect(spentBefore).toBeGreaterThan(0);

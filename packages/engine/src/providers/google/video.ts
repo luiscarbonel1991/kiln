@@ -278,10 +278,12 @@ async function animateBytes(
   } finally {
     await forget(it.id, video.uri);
   }
+  // The model that answered, which Google may name differently from the one
+  // asked for (it answered Omni 1.1 with 1.2 from 2026-12-10).
   return {
     bytes,
     mime: video.mime_type ?? "video/mp4",
-    model: entry.id,
+    model: it.model ?? entry.id,
     seconds,
     ...(usage ? { usage } : {}),
   };

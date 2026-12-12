@@ -9,7 +9,11 @@ import {
   type ImageGenerationRequest,
   type VideoGenerationRequest,
 } from "@/domain/generation-request";
-import { PROVIDER_LABELS, type ProviderId } from "@/domain/model-defaults";
+import {
+  modelLabel,
+  PROVIDER_LABELS,
+  type ProviderId,
+} from "@/domain/model-defaults";
 import {
   fallbackAfter,
   pickNext,
@@ -87,6 +91,7 @@ export interface WorkerDeps {
     token: string,
     outputUrl: string,
     check?: TakeCheck | null,
+    note?: string,
   ): Promise<boolean>;
   failJob(
     id: string,
@@ -284,8 +289,14 @@ async function recordPaidCost(
   }
 }
 
-// One paid call, marked right before it goes out; its output's bytes.
-type Paid = { bytes: Uint8Array | null; mime: string; refusal?: string };
+// One paid call, marked right before it goes out; its output's bytes, and a
+// line the finished job keeps.
+type Paid = {
+  bytes: Uint8Array | null;
+  mime: string;
+  refusal?: string;
+  note?: string;
+};
 
 async function callImage(
   deps: WorkerDeps,
@@ -330,7 +341,9 @@ async function callImage(
 }
 
 // A video: the approved start frame animated; costed from the usage the
-// provider reports, else by the seconds rendered.
+// provider reports, else by the seconds rendered, at the prices of the model
+// that answered. One Kiln has no price for leaves the job at its estimate, and
+// the job says so.
 async function callVideo(
   deps: WorkerDeps,
   job: ClaimedJob,
@@ -362,6 +375,10 @@ async function callVideo(
     model: clip.model,
     resolution: request.model.resolution,
   };
+  const answered = clip.model !== request.model.model;
+  const usd =
+    (clip.usage ? costFromUsage(ran, clip.usage) : null) ??
+    videoCost(ran, clip.seconds);
   await recordPaidCost(
     deps,
     job,
@@ -369,11 +386,16 @@ async function callVideo(
       seconds: clip.seconds,
       resolution: request.model.resolution,
       ...(clip.usage ? { tokens: clip.usage } : {}),
+      ...(answered ? { answered: clip.model } : {}),
     },
-    (clip.usage ? costFromUsage(ran, clip.usage) : null) ??
-      videoCost(ran, clip.seconds),
+    usd,
   );
-  return clip;
+  return answered && usd === null
+    ? {
+        ...clip,
+        note: `${PROVIDER_LABELS[request.model.provider]} answered ${modelLabel(request.model)} with ${modelLabel(ran)}, which Kiln has no price for: this clip counts at its estimate.`,
+      }
+    : clip;
 }
 
 // The key a live call of this provider goes out on; none in mock mode.
@@ -491,7 +513,9 @@ export async function runJob(
       parsed.kind === "image"
         ? await lookLanding(deps, job, parsed, url, read)
         : read;
-    await deps.completeJob(job.id, job.leaseToken, url, check);
+    await (result.note
+      ? deps.completeJob(job.id, job.leaseToken, url, check, result.note)
+      : deps.completeJob(job.id, job.leaseToken, url, check));
   } catch (error) {
     const unanswered = callStarted && !paid && !hadResponse(error);
     const mayBeCharged = paid || unanswered;

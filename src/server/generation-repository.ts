@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { canAfford } from "@/domain/generation-cost";
 import { GenerationRequest } from "@/domain/generation-request";
 import { modelEntry, modelLabel, ProviderId } from "@/domain/model-defaults";
@@ -427,6 +428,8 @@ export async function completeJob(
   token: string,
   outputUrl: string,
   check?: TakeCheck | null,
+  // A line kept with a finished job (a clip counted at its estimate, and why).
+  note?: string,
 ): Promise<boolean> {
   const batchId = await db.$transaction(async (tx) => {
     const done = await tx.generationJob.updateMany({
@@ -434,7 +437,7 @@ export async function completeJob(
       data: {
         status: "done",
         outputUrl,
-        error: null,
+        error: note ?? null,
         finishedAt: new Date(),
         leaseToken: null,
         leaseUntil: null,
@@ -1118,6 +1121,10 @@ export async function sessionSpend(
 
 // What produced each of these outputs: the queue job that finished with it
 // (its prompt, model and measured cost), for a delivery's manifest.
+// The model a provider answered with, when it named another than the one
+// asked for (a clip's usage, generation-worker.ts).
+const Answered = z.object({ answered: z.string().min(1) });
+
 export async function outputSources(
   maker: MakerRef,
   projectId: string,
@@ -1139,6 +1146,7 @@ export async function outputSources(
       actualMicros: true,
       finishedAt: true,
       takeCheck: true,
+      usage: true,
     },
   });
   const sources = new Map<string, OutputSource>();
@@ -1147,14 +1155,21 @@ export async function outputSources(
     if (!job.outputUrl || !request.success) continue;
     const moved = ranOn(readJobRoute(job.route));
     const check = readTakeCheck(job.takeCheck);
+    const answered = Answered.safeParse(job.usage);
+    const ran = {
+      provider: request.data.model.provider,
+      model: answered.success
+        ? answered.data.answered
+        : request.data.model.model,
+    };
     sources.set(job.outputUrl, {
       ...(moved
         ? { fallback: { from: moved.from, reason: moved.reason } }
         : {}),
       prompt: request.data.prompt,
-      provider: request.data.model.provider,
-      model: request.data.model.model,
-      label: modelLabel(request.data.model),
+      provider: ran.provider,
+      model: ran.model,
+      label: modelLabel(ran),
       costMicros: job.actualMicros,
       generatedAt: job.finishedAt?.toISOString() ?? null,
       ...(request.data.kind === "video"
