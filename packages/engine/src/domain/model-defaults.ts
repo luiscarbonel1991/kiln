@@ -325,6 +325,19 @@ export function unlistedModels(
   ).map((m) => m.id);
 }
 
+// A model id as a provider's answer names one: lower case letters, digits,
+// dots and dashes, 64 characters at most. Anything else in an answer is not
+// taken as a model, so it never reaches a record, a note or a manifest.
+export const AnsweredModelId = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/);
+
+// The model an answer names, without the `models/` prefix Google may put on
+// it; undefined when what it names is not a model id.
+export function answeredModelId(named: string | undefined): string | undefined {
+  if (named === undefined) return undefined;
+  const id = AnsweredModelId.safeParse(named.replace(/^models\//, ""));
+  return id.success ? id.data : undefined;
+}
+
 export function modelLabel(model: { provider: string; model: string }): string {
   const entry = modelEntry(model);
   if (!entry) return model.model;

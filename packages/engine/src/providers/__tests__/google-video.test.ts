@@ -281,6 +281,41 @@ describe("Gemini Omni animateBytes (the queue's video)", () => {
     expect(clip).toMatchObject({ model: "gemini-omni-1.2-flash" });
   });
 
+  it("an answer naming the model asked for with a models/ prefix is that model, not a switch", async () => {
+    create.mockResolvedValue({
+      ...completed,
+      model: "models/gemini-omni-1.2-flash",
+    });
+    const clip = await settled(googleVideoProvider.animateBytes?.(input));
+    expect(clip).toMatchObject({ model: "gemini-omni-1.2-flash" });
+  });
+
+  it("an answer naming another model with a models/ prefix records that model without it", async () => {
+    create.mockResolvedValue({
+      ...completed,
+      model: "models/gemini-omni-1.3-flash",
+    });
+    const clip = await settled(googleVideoProvider.animateBytes?.(input));
+    expect(clip).toMatchObject({ model: "gemini-omni-1.3-flash" });
+  });
+
+  it.each([
+    ["an empty id", ""],
+    ["a bare prefix", "models/"],
+    ["capitals and a space", "Gemini Omni 1.3"],
+    ["a line break", "gemini-omni-1.3-flash\nREADME"],
+    ["a path", "gemini/../omni"],
+    ["an id longer than 64 characters", `g${"a".repeat(64)}`],
+    ["a leading dot", ".gemini-omni"],
+  ])(
+    "an answered id that is not a model id (%s) is ignored, and the clip names the model asked for",
+    async (_case, model) => {
+      create.mockResolvedValue({ ...completed, model });
+      const clip = await settled(googleVideoProvider.animateBytes?.(input));
+      expect(clip).toMatchObject({ model: "gemini-omni-1.2-flash" });
+    },
+  );
+
   it("a finished render with no video and nothing rendered is a refusal with a status", async () => {
     create.mockResolvedValue({
       id: "i-2",
@@ -391,6 +426,20 @@ describe("Gemini Omni animate (the studio's video)", () => {
     expect(result).toMatchObject({
       provider: "google",
       model: "gemini-omni-1.3-flash",
+    });
+  });
+
+  it("names the model asked for when the answer adds a models/ prefix or is not a model id", async () => {
+    create.mockResolvedValue({
+      ...completed,
+      model: "models/gemini-omni-1.2-flash",
+    });
+    expect(await settled(googleVideoProvider.animate(input))).toMatchObject({
+      model: "gemini-omni-1.2-flash",
+    });
+    create.mockResolvedValue({ ...completed, model: "Omni <b>1.3</b>" });
+    expect(await settled(googleVideoProvider.animate(input))).toMatchObject({
+      model: "gemini-omni-1.2-flash",
     });
   });
 });

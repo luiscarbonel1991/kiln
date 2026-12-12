@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Interactions } from "@google/genai";
 import type { GenerationUsage } from "@/domain/generation-cost";
 import {
+  answeredModelId,
   assertModel,
   DEFAULT_VIDEO_RESOLUTION,
   ModelRefused,
@@ -279,11 +280,12 @@ async function animateBytes(
     await forget(it.id, video.uri);
   }
   // The model that answered, which Google may name differently from the one
-  // asked for (it answered Omni 1.1 with 1.2 from 2026-12-10).
+  // asked for (it answered Omni 1.1 with 1.2 from 2026-12-10). A name that is
+  // not a model id is not a switch: the clip names the model asked for.
   return {
     bytes,
     mime: video.mime_type ?? "video/mp4",
-    model: it.model ?? entry.id,
+    model: answeredModelId(it.model) ?? entry.id,
     seconds,
     ...(usage ? { usage } : {}),
   };
