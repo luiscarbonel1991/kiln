@@ -53,6 +53,8 @@ const input = {
   },
 };
 const at1080 = { ...input.model, resolution: "1080p" as const };
+const RETIRED =
+  "Gemini Omni 1.1 Flash was retired on 2026-12-10: Google answers it with Gemini Omni 1.2 Flash — pick that or another video model.";
 
 const FILE =
   "https://generativelanguage.googleapis.com/v1beta/files/yqjinyacwobk:download?alt=media";
@@ -245,6 +247,22 @@ describe("Gemini Omni animateBytes (the queue's video)", () => {
       resolution: "1080p",
       duration: "3s",
     });
+  });
+
+  it("refuses Omni 1.1 Flash before any call, in words, instead of swapping it", async () => {
+    const marked = vi.fn(async () => {});
+    const omni11 = { ...input.model, model: "gemini-omni-1.1-flash" };
+    await expect(
+      googleVideoProvider.animateBytes?.(
+        { ...input, model: omni11 },
+        { beforeCall: marked },
+      ),
+    ).rejects.toThrow(RETIRED);
+    await expect(
+      googleVideoProvider.animate({ ...input, model: omni11 }),
+    ).rejects.toThrow(RETIRED);
+    expect(marked).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("a clip records the model Google answered with, not the one asked for", async () => {

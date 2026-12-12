@@ -305,10 +305,11 @@ const DRAFT: Pair = {
   openai: { provider: "openai", model: "gpt-image-2", quality: "low" },
   google: { provider: "google", model: "gemini-3.1-flash-lite-image" },
 };
-// The one video model that runs (Veo shut down on 2026-10-22, Sora retired).
+// The one video model that runs, at its default resolution (Veo shut down on
+// 2026-10-22, Omni 1.1 on 2026-12-10, Sora retired).
 const VIDEO = {
   provider: "google",
-  model: "gemini-omni-1.1-flash",
+  model: "gemini-omni-1.2-flash",
   resolution: "720p",
 } as const satisfies RouteEntry;
 

@@ -25,6 +25,46 @@ function options(html: string, testId: string) {
   );
 }
 
+const OMNI_12: ModelValue = {
+  provider: "google",
+  model: "gemini-omni-1.2-flash",
+  resolution: "720p",
+};
+
+describe("the video model picker", () => {
+  it("offers Gemini Omni 1.2 Flash alone, priced at 720p, with 720p and 1080p", () => {
+    const html = markup("video", OMNI_12);
+    expect(options(html, "model-video")).toEqual([
+      { text: "Gemini Omni 1.2 Flash · $0.07/s · 8 s $0.57", disabled: false },
+    ]);
+    expect(options(html, "model-video-resolution")).toEqual([
+      { text: "720p", disabled: false },
+      { text: "1080p", disabled: false },
+    ]);
+  });
+
+  it("prices it at 1080p when 1080p is chosen", () => {
+    const html = markup("video", { ...OMNI_12, resolution: "1080p" });
+    expect(options(html, "model-video")).toEqual([
+      { text: "Gemini Omni 1.2 Flash · $0.10/s · 8 s $0.84", disabled: false },
+    ]);
+  });
+
+  it("shows a value still on Omni 1.1 as the disabled retired option, until another is picked", () => {
+    const html = markup("video", {
+      provider: "google",
+      model: "gemini-omni-1.1-flash",
+      resolution: "720p",
+    });
+    expect(options(html, "model-video")).toEqual([
+      { text: "Gemini Omni 1.2 Flash · $0.07/s · 8 s $0.57", disabled: false },
+      { text: "Gemini Omni 1.1 Flash (retired)", disabled: true },
+    ]);
+    // No resolution to pick for a model that is not offered.
+    expect(options(html, "model-video-resolution")).toBeNull();
+  });
+});
+
 describe("the image model picker", () => {
   it("lists Nano Banana 3 under Google with its price, at 2K on a 2K frame", () => {
     const value: ModelValue = {

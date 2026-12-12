@@ -58,7 +58,7 @@ export const GenerationRequest = z.discriminatedUnion("kind", [
 export type GenerationRequest = z.infer<typeof GenerationRequest>;
 
 // A request's model as the maker reads it before spending: "GPT Image 2
-// medium 2K", "Gemini Omni Flash 720p".
+// medium 2K", "Gemini Omni 1.2 Flash 720p".
 export function requestModelLabel(request: GenerationRequest): string {
   const detail =
     request.kind === "video"

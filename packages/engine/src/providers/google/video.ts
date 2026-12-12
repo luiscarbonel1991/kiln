@@ -27,8 +27,8 @@ import type {
 import { mockDelay, mockOutage, providerMode } from "@/providers/mode";
 import { GenerationResult } from "@/providers/types";
 
-// Gemini Omni Flash (image to video) through the Interactions API, under the
-// same money rules as the other paid calls. The create is the paid request:
+// Gemini Omni 1.2 Flash (image to video) through the Interactions API, under
+// the same money rules as the other paid calls. The create is the paid request:
 // marked by `beforeCall` right before it, bounded, never retried (the
 // Interactions client retries twice unless told not to; a retry after a
 // timeout could start a second render). It runs in the background, which

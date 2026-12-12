@@ -615,7 +615,7 @@ describe.skipIf(!enabled)("project repository (database)", async () => {
             model: {
               ...card("x", []).model,
               provider: "google" as const,
-              model: "gemini-omni-1.1-flash",
+              model: "gemini-omni-1.2-flash",
               resolution: "720p" as const,
               aspect: "9:16",
             },
@@ -641,22 +641,22 @@ describe.skipIf(!enabled)("project repository (database)", async () => {
     const { cards, model } = await estimateProjectCards(maker, id, [
       "etsy.video",
     ]);
-    // Gemini Omni Flash at 720p: $0.1014 a second, plus $0.01 a clip.
+    // Gemini Omni 1.2 Flash at 720p: $0.0695 a second, plus $0.01 a clip.
     expect(cards[0]).toMatchObject({
-      typicalMicros: 821_200,
-      maxMicros: 821_200,
+      typicalMicros: 566_000,
+      maxMicros: 566_000,
       request: {
         kind: "video",
         startFrameUrl: "https://stub.local/in-use.png",
         durationSec: 8,
         model: {
           provider: "google",
-          model: "gemini-omni-1.1-flash",
+          model: "gemini-omni-1.2-flash",
           aspect: "9:16",
         },
       },
     });
-    expect(model).toBe("google gemini-omni-1.1-flash 720p ×1");
+    expect(model).toBe("google gemini-omni-1.2-flash 720p ×1");
     // Its provider without a key: refused before anything is queued.
     keys.present = false;
     try {
@@ -665,7 +665,7 @@ describe.skipIf(!enabled)("project repository (database)", async () => {
       ).rejects.toMatchObject({
         reason: "provider",
         message:
-          "etsy.video uses Gemini Omni Flash, but Google has no API key: add one in Settings → Providers.",
+          "etsy.video uses Gemini Omni 1.2 Flash, but Google has no API key: add one in Settings → Providers.",
       });
     } finally {
       keys.present = true;
@@ -704,6 +704,71 @@ describe.skipIf(!enabled)("project repository (database)", async () => {
         })),
       }),
     ).rejects.toMatchObject({ reason: "not-in-plan" });
+  });
+
+  it("a video card still on Omni 1.1 is refused before anything is queued, with what Google answers it with", async () => {
+    const { estimateProjectCards } = await import("@/server/generation-queue");
+    const [saved] = await upsertProducts(maker, [product]);
+    const id = await repo.createProject(maker, {
+      type: "launch",
+      product: saved,
+      plan: {
+        destinations: [
+          {
+            ...plan.destinations[0],
+            slots: [
+              ...plan.destinations[0].slots,
+              {
+                key: "video",
+                label: "Listing video",
+                purpose: "In motion.",
+                aspect: "9:16",
+                fill: "video" as const,
+              },
+            ],
+          },
+        ],
+      },
+      editor: {
+        ...editor,
+        cards: [
+          ...editor.cards,
+          {
+            ...card("etsy.video", []),
+            type: "video" as const,
+            status: "draft" as const,
+            model: {
+              ...card("x", []).model,
+              provider: "google" as const,
+              model: "gemini-omni-1.1-flash",
+              resolution: "720p" as const,
+              aspect: "9:16",
+            },
+            video: {
+              durationSec: 8,
+              motion: "push-in",
+              startFrameAssetId: null,
+            },
+          },
+        ],
+      },
+    });
+    created.push(id);
+    await repo.setSlotApproval(
+      maker,
+      id,
+      { destinationId: "etsy", slotKey: "in-use" },
+      true,
+    );
+    const refusal = {
+      reason: "model",
+      message:
+        "etsy.video: Gemini Omni 1.1 Flash was retired on 2026-12-10: Google answers it with Gemini Omni 1.2 Flash — pick that or another video model.",
+    };
+    await expect(
+      estimateProjectCards(maker, id, ["etsy.video"]),
+    ).rejects.toMatchObject(refusal);
+    expect(await db.generationJob.count({ where: { projectId: id } })).toBe(0);
   });
 
   it("a project made before video gets its video slot and card, once; its choices persist", async () => {

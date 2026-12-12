@@ -137,8 +137,8 @@ export interface DeliveredFile {
   takes?: number;
 }
 
-// A clip's pixel size by resolution and orientation (Gemini Omni renders 720p;
-// Veo also rendered 1080p).
+// A clip's pixel size by resolution and orientation (Gemini Omni 1.2 renders
+// 720p and 1080p).
 const VIDEO_SIZE: Record<
   string,
   Record<"portrait" | "landscape", { width: number; height: number }>

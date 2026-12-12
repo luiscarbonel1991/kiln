@@ -357,7 +357,7 @@ export const useProject = create<ProjectState>((set, get) => ({
         aspect: "9:16",
       },
       video: {
-        durationSec: 8, // Etsy accepts 5-15 s; Gemini Omni renders 3 to 10
+        durationSec: 8, // Etsy accepts 5-15 s; Gemini Omni 1.2 renders 3 to 15
         // A still camera keeps the product exact; the light moves.
         motion: VIDEO_MOTIONS.light.text,
         startFrameAssetId:

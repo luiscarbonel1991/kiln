@@ -992,7 +992,7 @@ export interface OutputSource {
   prompt: string;
   provider: string;
   model: string;
-  // "Gemini Omni Flash", "Veo 3.1 Fast (retired)".
+  // "Gemini Omni 1.2 Flash", "Veo 3.1 Fast (retired)".
   label: string;
   costMicros: number | null;
   generatedAt: string | null;

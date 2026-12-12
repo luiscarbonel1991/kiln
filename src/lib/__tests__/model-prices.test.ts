@@ -7,12 +7,12 @@ describe("priceHint", () => {
       priceHint(
         {
           provider: "google",
-          model: "gemini-omni-1.1-flash",
+          model: "gemini-omni-1.2-flash",
           resolution: "720p",
         },
         "video",
       ),
-    ).toBe("$0.10/s · 8 s $0.82");
+    ).toBe("$0.07/s · 8 s $0.57");
     expect(
       priceHint({ provider: "google", model: "veo-9" }, "video"),
     ).toBeNull();

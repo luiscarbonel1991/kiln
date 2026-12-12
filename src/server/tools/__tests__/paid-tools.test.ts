@@ -93,7 +93,7 @@ vi.mock("@/server/generation-queue", () => ({
             kind: "video",
             model: {
               provider: "google",
-              model: "gemini-omni-1.1-flash",
+              model: "gemini-omni-1.2-flash",
               quality: "medium",
               resolution: "720p",
             },
@@ -252,7 +252,7 @@ describe("quote", () => {
     });
     expect(answer).toMatchObject({
       ok: true,
-      output: { data: { lines: [{ model: "Gemini Omni Flash 720p" }] } },
+      output: { data: { lines: [{ model: "Gemini Omni 1.2 Flash 720p" }] } },
     });
   });
 

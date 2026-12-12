@@ -71,8 +71,8 @@ const UP_TO_2K: readonly ImageSize[] = ["1k", "2k"];
 // Veo 3.1 (all three, shut down by Google on 2026-10-22): 4, 6 or 8 s at
 // 720p; 1080p only at 8 s (ai.google.dev/gemini-api/docs/veo, 2026-10-06).
 const VEO_SECONDS = { "720p": [4, 6, 8], "1080p": [8] } as const;
-// Gemini Omni Flash: 3 to 10 s. Only 720p, the one resolution Google prices
-// (1080p and 4K are upscaled from it, unpriced).
+// Gemini Omni 1.1 Flash (retired): 3 to 10 s, at 720p alone, the one
+// resolution Google priced on it. Kept so an old clip still reads and prices.
 const OMNI_SECONDS = { "720p": [3, 4, 5, 6, 7, 8, 9, 10] } as const;
 // Gemini Omni 1.2 Flash: any whole second from 3 to 15 from one image (the
 // 3-10 s limit is for a first and a last frame, which Kiln does not send);
@@ -171,13 +171,15 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     label: "Gemini Omni 1.2 Flash",
     seconds: OMNI_12_SECONDS,
   },
-  // Gemini Omni Flash, verified 2026-10-31 (GET v1beta/models, and one render
-  // through the Interactions API): 24 fps, 9:16 or 16:9, with sound.
+  // Retired by Google on 2026-12-10: its requests are answered by Omni 1.2
+  // Flash, at 1.2's rates (the deprecations page).
   {
     kind: "video",
     provider: "google",
     id: "gemini-omni-1.1-flash",
-    label: "Gemini Omni Flash",
+    label: "Gemini Omni 1.1 Flash",
+    retired: "2026-12-10",
+    replacedBy: "gemini-omni-1.2-flash",
     seconds: OMNI_SECONDS,
   },
   {
@@ -400,12 +402,13 @@ export const MakerModels = z.object({
 export type MakerModels = z.infer<typeof MakerModels>;
 
 // Images on gpt-image-2 medium (proven on the first maker's launch); video on
-// Veo 3.1 Fast 720p (Sora is gone); text on gpt-6.1-sol (Luis, 2026-10-06).
+// Gemini Omni 1.2 Flash 720p (Veo and Omni 1.1 are retired); text on
+// gpt-6.1-sol (Luis, 2026-10-06).
 export const DEFAULT_MAKER_MODELS: MakerModels = {
   image: { provider: "openai", model: "gpt-image-2", quality: "medium" },
   video: {
     provider: "google",
-    model: "gemini-omni-1.1-flash",
+    model: "gemini-omni-1.2-flash",
     resolution: "720p",
   },
   text: { provider: "openai", model: "gpt-6.1-sol" },

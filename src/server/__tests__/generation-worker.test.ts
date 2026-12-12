@@ -907,6 +907,32 @@ describe("video jobs", () => {
     expect(noteOf(d)).toEqual(expect.stringContaining("estimate"));
   });
 
+  it("a job still asking for Omni 1.1 Flash is refused before its call, with what Google answers it with", async () => {
+    const { googleVideoProvider } = await import("@/providers/google/video");
+    const { d } = deps({
+      mode: "mock",
+      videoProvider: () => googleVideoProvider,
+    });
+    await runJob(d, {
+      ...videoJob(),
+      request: {
+        ...videoRequest,
+        startFrameUrl: "https://stub.local/in-use.png",
+        model: { ...videoRequest.model, model: "gemini-omni-1.1-flash" },
+      },
+    });
+    expect(d.markCallStarted).not.toHaveBeenCalled();
+    expect(d.recordCost).not.toHaveBeenCalled();
+    expect(d.storeAsset).not.toHaveBeenCalled();
+    expect(d.completeJob).not.toHaveBeenCalled();
+    expect(d.failJob).toHaveBeenCalledWith(
+      "v",
+      "t-v",
+      "Gemini Omni 1.1 Flash was retired on 2026-12-10: Google answers it with Gemini Omni 1.2 Flash — pick that or another video model.",
+      { retry: false, mayBeCharged: false },
+    );
+  });
+
   it("a render that fails after its call is final: never a second paid render", async () => {
     const { d, animateBytes } = videoDeps(async (options) => {
       await options.beforeCall?.();

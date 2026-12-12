@@ -6,7 +6,7 @@ const ASPECTS = ["1:1", "4:5", "5:4", "3:2", "2:3", "16:9", "9:16"].map(
   (a) => ({ value: a, label: a }),
 );
 // A video renders vertical or landscape only, and takes no guidance or
-// strength (Gemini Omni Flash).
+// strength (Gemini Omni 1.2 Flash).
 const VIDEO_ASPECTS = [
   { value: "9:16", label: "Vertical 9:16" },
   { value: "16:9", label: "Landscape 16:9" },
