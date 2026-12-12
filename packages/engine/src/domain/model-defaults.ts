@@ -50,6 +50,9 @@ export interface ModelEntry {
   // Image: takes any size whose sides are multiples of 16, so each aspect is
   // asked exactly instead of the nearest standard size (image-size.ts).
   exactAspects?: boolean;
+  // Image: can answer with a transparent image, so it is asked for an opaque
+  // one (a scene needs its background); other models refuse the field.
+  alpha?: boolean;
   // Video: the lengths it renders at each resolution it offers.
   seconds?: Partial<Record<VideoResolution, readonly number[]>>;
   // Text: the effort levels it offers (domain/effort.ts), the most it writes
@@ -68,9 +71,17 @@ const UP_TO_2K: readonly ImageSize[] = ["1k", "2k"];
 // Veo 3.1 (all three, shut down by Google on 2026-10-22): 4, 6 or 8 s at
 // 720p; 1080p only at 8 s (ai.google.dev/gemini-api/docs/veo, 2026-10-06).
 const VEO_SECONDS = { "720p": [4, 6, 8], "1080p": [8] } as const;
-// Gemini Omni Flash: 3 to 10 s. Only 720p, the one resolution Google prices
-// (1080p and 4K are upscaled from it, unpriced).
+// Gemini Omni 1.1 Flash (retired): 3 to 10 s, at 720p alone, the one
+// resolution Google priced on it. Kept so an old clip still reads and prices.
 const OMNI_SECONDS = { "720p": [3, 4, 5, 6, 7, 8, 9, 10] } as const;
+// Gemini Omni 1.2 Flash: any whole second from 3 to 15 from one image (the
+// 3-10 s limit is for a first and a last frame, which Kiln does not send);
+// 1080p is upsampled from 720p and priced since 2026-12-11.
+const OMNI_12_LENGTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as const;
+const OMNI_12_SECONDS = {
+  "720p": OMNI_12_LENGTHS,
+  "1080p": OMNI_12_LENGTHS,
+} as const;
 // Text, from each model's page (2026-10-31): OpenAI's reasoning effort takes
 // every level, up to 128,000 output tokens; Gemini thinks at low, medium or
 // high, up to 65,536. Every one reads images.
@@ -120,6 +131,16 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     label: "Gemini Nano Banana 2.1",
     sizes: UP_TO_2K,
   },
+  // Nano Banana 3, verified 2026-12-11 (GET v1beta/models): released
+  // 2026-12-08, at Nano Banana 2.1's prices.
+  {
+    kind: "image",
+    provider: "google",
+    id: "gemini-nano-banana-3",
+    label: "Gemini Nano Banana 3",
+    sizes: UP_TO_2K,
+    alpha: true,
+  },
   {
     kind: "image",
     provider: "google",
@@ -141,13 +162,24 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     id: "gemini-3.1-flash-lite-image",
     label: "Gemini 3.1 Flash-Lite Image",
   },
-  // Video. Gemini Omni Flash, verified 2026-10-31 (GET v1beta/models, and one
-  // render through the Interactions API): 24 fps, 9:16 or 16:9, with sound.
+  // Video. Gemini Omni 1.2 Flash, verified 2026-12-11 (GET v1beta/models):
+  // the same Interactions request as 1.1, 9:16 or 16:9, with sound.
+  {
+    kind: "video",
+    provider: "google",
+    id: "gemini-omni-1.2-flash",
+    label: "Gemini Omni 1.2 Flash",
+    seconds: OMNI_12_SECONDS,
+  },
+  // Retired by Google on 2026-12-10: its requests are answered by Omni 1.2
+  // Flash, at 1.2's rates (the deprecations page).
   {
     kind: "video",
     provider: "google",
     id: "gemini-omni-1.1-flash",
-    label: "Gemini Omni Flash",
+    label: "Gemini Omni 1.1 Flash",
+    retired: "2026-12-10",
+    replacedBy: "gemini-omni-1.2-flash",
     seconds: OMNI_SECONDS,
   },
   {
@@ -293,6 +325,19 @@ export function unlistedModels(
   ).map((m) => m.id);
 }
 
+// A model id as a provider's answer names one: lower case letters, digits,
+// dots and dashes, 64 characters at most. Anything else in an answer is not
+// taken as a model, so it never reaches a record, a note or a manifest.
+export const AnsweredModelId = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/);
+
+// The model an answer names, without the `models/` prefix Google may put on
+// it; undefined when what it names is not a model id.
+export function answeredModelId(named: string | undefined): string | undefined {
+  if (named === undefined) return undefined;
+  const id = AnsweredModelId.safeParse(named.replace(/^models\//, ""));
+  return id.success ? id.data : undefined;
+}
+
 export function modelLabel(model: { provider: string; model: string }): string {
   const entry = modelEntry(model);
   if (!entry) return model.model;
@@ -370,12 +415,13 @@ export const MakerModels = z.object({
 export type MakerModels = z.infer<typeof MakerModels>;
 
 // Images on gpt-image-2 medium (proven on the first maker's launch); video on
-// Veo 3.1 Fast 720p (Sora is gone); text on gpt-6.1-sol (Luis, 2026-10-06).
+// Gemini Omni 1.2 Flash 720p (Veo and Omni 1.1 are retired); text on
+// gpt-6.1-sol (Luis, 2026-10-06).
 export const DEFAULT_MAKER_MODELS: MakerModels = {
   image: { provider: "openai", model: "gpt-image-2", quality: "medium" },
   video: {
     provider: "google",
-    model: "gemini-omni-1.1-flash",
+    model: "gemini-omni-1.2-flash",
     resolution: "720p",
   },
   text: { provider: "openai", model: "gpt-6.1-sol" },

@@ -16,8 +16,10 @@ vi.mock("../../env", () => ({
 const { getGenAI } = await import("@/providers/google/client");
 
 describe("google client", () => {
-  it("sets no retryOptions, so the SDK never repeats a paid request", () => {
+  // No retryOptions, so the SDK never repeats a paid request; v1beta, where
+  // Omni and Nano Banana 3's background are served (SDK 3 defaults to v1).
+  it("sets no retryOptions and calls the Gemini API's v1beta", () => {
     getGenAI();
-    expect(constructed).toEqual([{ apiKey: "k" }]);
+    expect(constructed).toEqual([{ apiKey: "k", apiVersion: "v1beta" }]);
   });
 });

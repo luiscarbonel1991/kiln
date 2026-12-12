@@ -4,7 +4,11 @@ import type {
   ImageGenerationRequest,
   VideoGenerationRequest,
 } from "@/domain/generation-request";
-import { DEFAULT_MAKER_MODELS } from "@/domain/model-defaults";
+import {
+  checkModel,
+  DEFAULT_MAKER_MODELS,
+  modelEntry,
+} from "@/domain/model-defaults";
 import {
   AgentRoutes,
   canRunRequest,
@@ -12,6 +16,7 @@ import {
   MakerRoutes,
   pickNext,
   proposeRoutes,
+  ROLE_KIND,
   type RouteEntry,
   ranOn,
   readAgentRoutes,
@@ -63,6 +68,17 @@ const image: ImageGenerationRequest = {
 
 const BOTH = { openai: true, google: true };
 
+const OMNI_11: RouteEntry = {
+  provider: "google",
+  model: "gemini-omni-1.1-flash",
+  resolution: "720p",
+};
+const OMNI_12: RouteEntry = {
+  provider: "google",
+  model: "gemini-omni-1.2-flash",
+  resolution: "720p",
+};
+
 describe("proposeRoutes", () => {
   it("heads each route with the maker's default and adds the other provider", () => {
     const routes = proposeRoutes(DEFAULT_MAKER_MODELS, BOTH);
@@ -83,9 +99,9 @@ describe("proposeRoutes", () => {
       { provider: "openai", model: "gpt-image-2", quality: "low" },
       { provider: "google", model: "gemini-3.1-flash-lite-image" },
     ]);
-    // Gemini Omni Flash is the one video model that runs.
+    // Gemini Omni 1.2 Flash is the one video model that runs.
     expect(routes.video.models.map((m) => m.model)).toEqual([
-      "gemini-omni-1.1-flash",
+      "gemini-omni-1.2-flash",
     ]);
     expect(MakerRoutes.safeParse(routes).success).toBe(true);
   });
@@ -112,8 +128,42 @@ describe("proposeRoutes", () => {
     // The video head is the maker's default even without its key: the
     // proposal never switches the model a task runs on first.
     expect(routes.video.models.map((m) => m.model)).toEqual([
-      "gemini-omni-1.1-flash",
+      "gemini-omni-1.2-flash",
     ]);
+  });
+
+  it("the proposed video route is Omni 1.2 Flash 720p", () => {
+    expect(proposeRoutes(DEFAULT_MAKER_MODELS, BOTH).video).toEqual({
+      models: [OMNI_12],
+      fallback: false,
+    });
+    // Behind a stale head (a default saved before the retirement, read
+    // unchecked), the route still offers Omni 1.2 Flash 720p.
+    const stale = proposeRoutes(
+      { ...DEFAULT_MAKER_MODELS, video: OMNI_11 },
+      BOTH,
+    );
+    expect(stale.video.models.at(-1)).toEqual(OMNI_12);
+  });
+
+  it("no default and no proposed route names a retired model, whichever keys are present", () => {
+    for (const kind of ["image", "video", "text"] as const) {
+      expect(modelEntry(DEFAULT_MAKER_MODELS[kind])?.retired).toBeUndefined();
+    }
+    for (const openai of [true, false]) {
+      for (const google of [true, false]) {
+        const routes = proposeRoutes(DEFAULT_MAKER_MODELS, { openai, google });
+        for (const role of Object.keys(routes) as (keyof typeof routes)[]) {
+          for (const entry of routes[role].models) {
+            expect(
+              checkModel(entry, ROLE_KIND[role]).ok,
+              `${role} ${entry.model} (openai ${openai}, google ${google})`,
+            ).toBe(true);
+          }
+        }
+        expect(MakerRoutes.safeParse(routes).success).toBe(true);
+      }
+    }
   });
 
   it("leads fast and draft with the provider of the maker's defaults", () => {
@@ -223,15 +273,42 @@ describe("MakerRoutes and readRoutes", () => {
     );
     expect(read?.final).toEqual({ models: [FLASH_IMAGE], fallback: true });
     expect(read?.video).toEqual({
-      models: [
-        {
-          provider: "google",
-          model: "gemini-omni-1.1-flash",
-          resolution: "720p",
-        },
-      ],
+      models: [OMNI_12],
       fallback: false,
     });
+  });
+
+  it("a saved video route on Omni 1.1 alone reads as Omni 1.2 720p without fallback", () => {
+    const saved = {
+      ...routes,
+      video: { models: [OMNI_11], fallback: true },
+    };
+    const before = structuredClone(saved);
+    expect(readRoutes(saved, DEFAULT_MAKER_MODELS)?.video).toEqual({
+      models: [OMNI_12],
+      fallback: false,
+    });
+    // A maker whose saved default and route both name 1.1 reads 1.2 720p.
+    const stored = {
+      ...DEFAULT_MAKER_MODELS,
+      video: OMNI_11,
+      routes: saved,
+    };
+    const read = readMakerModels(stored);
+    expect(read.models.video).toEqual(OMNI_12);
+    expect(read.routes?.video).toEqual({ models: [OMNI_12], fallback: false });
+    // Nothing is written back until the maker saves.
+    expect(saved).toEqual(before);
+    expect(stored.video).toEqual(OMNI_11);
+  });
+
+  it("a saved video route of Omni 1.1 then Omni 1.2 1080p reads as Omni 1.2 1080p and keeps its fallback", () => {
+    const at1080 = { ...OMNI_12, resolution: "1080p" as const };
+    const read = readRoutes(
+      { ...routes, video: { models: [OMNI_11, at1080], fallback: true } },
+      DEFAULT_MAKER_MODELS,
+    );
+    expect(read?.video).toEqual({ models: [at1080], fallback: true });
   });
 
   it("makes the route heads the defaults", () => {
@@ -618,6 +695,11 @@ describe("takeEstimate and videoTakeEstimate", () => {
     };
     const full = { ...fast, model: "veo-3.1-generate-preview" };
     expect(videoTakeEstimate(fast, 8, null)).toBe(estimateVideo(fast, 8));
+    // Omni 1.2 at the length and resolution chosen.
+    expect(videoTakeEstimate(OMNI_12, 8, null)).toBe(0.566);
+    expect(
+      videoTakeEstimate({ ...OMNI_12, resolution: "1080p" }, 15, null),
+    ).toBe(1.5745);
     expect(
       videoTakeEstimate(fast, 8, { models: [fast, full], fallback: true }),
     ).toBe(estimateVideo(full, 8));

@@ -47,11 +47,14 @@ const input = {
   negative: "text, people, speech, music",
   model: {
     provider: "google" as const,
-    model: "gemini-omni-1.1-flash",
+    model: "gemini-omni-1.2-flash",
     aspect: "9:16",
     resolution: "720p" as const,
   },
 };
+const at1080 = { ...input.model, resolution: "1080p" as const };
+const RETIRED =
+  "Gemini Omni 1.1 Flash was retired on 2026-12-10: Google answers it with Gemini Omni 1.2 Flash — pick that or another video model.";
 
 const FILE =
   "https://generativelanguage.googleapis.com/v1beta/files/yqjinyacwobk:download?alt=media";
@@ -118,7 +121,7 @@ describe("Gemini Omni animateBytes (the queue's video)", () => {
     const [request, options] = create.mock.calls[0];
     expect(options).toEqual({ maxRetries: 0, timeout: 120_000 });
     expect(request).toMatchObject({
-      model: "gemini-omni-1.1-flash",
+      model: "gemini-omni-1.2-flash",
       response_modalities: ["video"],
       response_format: {
         type: "video",
@@ -150,7 +153,7 @@ describe("Gemini Omni animateBytes (the queue's video)", () => {
       redirect: "follow",
     });
     expect(clip).toMatchObject({
-      model: "gemini-omni-1.1-flash",
+      model: "gemini-omni-1.2-flash",
       seconds: 5,
       mime: "video/mp4",
       usage: {
@@ -165,7 +168,7 @@ describe("Gemini Omni animateBytes (the queue's video)", () => {
     expect(storeAsset).not.toHaveBeenCalled();
   });
 
-  it("16:9 crops the frame landscape; a length or resolution it does not render is refused before any call", async () => {
+  it("16:9 crops the frame landscape; a length it does not render is refused before any call, nothing marked", async () => {
     create.mockResolvedValue(completed);
     await settled(
       googleVideoProvider.animateBytes?.({
@@ -176,19 +179,142 @@ describe("Gemini Omni animateBytes (the queue's video)", () => {
     expect(frameSizedTo).toHaveBeenCalledWith(expect.anything(), 1280, 720);
     expect(create.mock.calls[0][0].response_format.aspect_ratio).toBe("16:9");
     create.mockClear();
+    const marked = vi.fn(async () => {});
     await expect(
-      googleVideoProvider.animateBytes?.({ ...input, durationSec: 11 }),
+      googleVideoProvider.animateBytes?.(
+        { ...input, durationSec: 16 },
+        { beforeCall: marked },
+      ),
     ).rejects.toThrow(
-      "Gemini Omni Flash renders 3, 4, 5, 6, 7, 8, 9, 10 s at 720p, not 11 s.",
+      "Gemini Omni 1.2 Flash renders 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 s at 720p, not 16 s.",
     );
     await expect(
-      googleVideoProvider.animateBytes?.({
-        ...input,
-        model: { ...input.model, resolution: "1080p" },
-      }),
-    ).rejects.toThrow("Gemini Omni Flash does not render 1080p.");
+      googleVideoProvider.animateBytes?.(
+        { ...input, model: at1080, durationSec: 2 },
+        { beforeCall: marked },
+      ),
+    ).rejects.toThrow(
+      "Gemini Omni 1.2 Flash renders 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 s at 1080p, not 2 s.",
+    );
+    expect(marked).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
+
+  it("asks Omni 1.2 for 1080p and 15 s with a 1080x1920 start frame, once, never retried", async () => {
+    const order: string[] = [];
+    create.mockImplementationOnce(async () => {
+      order.push("create");
+      return completed;
+    });
+    await settled(
+      googleVideoProvider.animateBytes?.(
+        { ...input, model: at1080, durationSec: 15 },
+        {
+          beforeCall: async () => {
+            order.push("mark");
+          },
+        },
+      ),
+    );
+    expect(order).toEqual(["mark", "create"]);
+    expect(frameSizedTo).toHaveBeenCalledWith(expect.anything(), 1080, 1920);
+    expect(create).toHaveBeenCalledTimes(1);
+    const [request, options] = create.mock.calls[0];
+    expect(options).toEqual({ maxRetries: 0, timeout: 120_000 });
+    expect(request).toMatchObject({
+      model: "gemini-omni-1.2-flash",
+      response_format: {
+        type: "video",
+        aspect_ratio: "9:16",
+        resolution: "1080p",
+        duration: "15s",
+      },
+    });
+  });
+
+  it("a landscape 1080p frame is 1920x1080", async () => {
+    create.mockResolvedValue(completed);
+    await settled(
+      googleVideoProvider.animateBytes?.({
+        ...input,
+        model: { ...at1080, aspect: "16:9" },
+        durationSec: 3,
+      }),
+    );
+    expect(frameSizedTo).toHaveBeenCalledWith(expect.anything(), 1920, 1080);
+    expect(create.mock.calls[0][0].response_format).toMatchObject({
+      aspect_ratio: "16:9",
+      resolution: "1080p",
+      duration: "3s",
+    });
+  });
+
+  it("refuses Omni 1.1 Flash before any call, in words, instead of swapping it", async () => {
+    const marked = vi.fn(async () => {});
+    const omni11 = { ...input.model, model: "gemini-omni-1.1-flash" };
+    await expect(
+      googleVideoProvider.animateBytes?.(
+        { ...input, model: omni11 },
+        { beforeCall: marked },
+      ),
+    ).rejects.toThrow(RETIRED);
+    await expect(
+      googleVideoProvider.animate({ ...input, model: omni11 }),
+    ).rejects.toThrow(RETIRED);
+    expect(marked).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("a clip records the model Google answered with, not the one asked for", async () => {
+    create.mockResolvedValue({ ...completed, model: "gemini-omni-1.3-flash" });
+    const clip = await settled(googleVideoProvider.animateBytes?.(input));
+    expect(clip).toMatchObject({
+      model: "gemini-omni-1.3-flash",
+      usage: { outputTokens: 28960 },
+    });
+    expect(create.mock.calls[0]?.[0].model).toBe("gemini-omni-1.2-flash");
+  });
+
+  it("with no model in the answer, the clip names the model asked for", async () => {
+    create.mockResolvedValue(completed);
+    const clip = await settled(googleVideoProvider.animateBytes?.(input));
+    expect(clip).toMatchObject({ model: "gemini-omni-1.2-flash" });
+  });
+
+  it("an answer naming the model asked for with a models/ prefix is that model, not a switch", async () => {
+    create.mockResolvedValue({
+      ...completed,
+      model: "models/gemini-omni-1.2-flash",
+    });
+    const clip = await settled(googleVideoProvider.animateBytes?.(input));
+    expect(clip).toMatchObject({ model: "gemini-omni-1.2-flash" });
+  });
+
+  it("an answer naming another model with a models/ prefix records that model without it", async () => {
+    create.mockResolvedValue({
+      ...completed,
+      model: "models/gemini-omni-1.3-flash",
+    });
+    const clip = await settled(googleVideoProvider.animateBytes?.(input));
+    expect(clip).toMatchObject({ model: "gemini-omni-1.3-flash" });
+  });
+
+  it.each([
+    ["an empty id", ""],
+    ["a bare prefix", "models/"],
+    ["capitals and a space", "Gemini Omni 1.3"],
+    ["a line break", "gemini-omni-1.3-flash\nREADME"],
+    ["a path", "gemini/../omni"],
+    ["an id longer than 64 characters", `g${"a".repeat(64)}`],
+    ["a leading dot", ".gemini-omni"],
+  ])(
+    "an answered id that is not a model id (%s) is ignored, and the clip names the model asked for",
+    async (_case, model) => {
+      create.mockResolvedValue({ ...completed, model });
+      const clip = await settled(googleVideoProvider.animateBytes?.(input));
+      expect(clip).toMatchObject({ model: "gemini-omni-1.2-flash" });
+    },
+  );
 
   it("a finished render with no video and nothing rendered is a refusal with a status", async () => {
     create.mockResolvedValue({
@@ -289,8 +415,31 @@ describe("Gemini Omni animate (the studio's video)", () => {
     );
     expect(result).toMatchObject({
       provider: "google",
-      model: "gemini-omni-1.1-flash",
+      model: "gemini-omni-1.2-flash",
       usage: { outputTokens: 28960 },
+    });
+  });
+
+  it("names the model Google answered with", async () => {
+    create.mockResolvedValue({ ...completed, model: "gemini-omni-1.3-flash" });
+    const result = await settled(googleVideoProvider.animate(input));
+    expect(result).toMatchObject({
+      provider: "google",
+      model: "gemini-omni-1.3-flash",
+    });
+  });
+
+  it("names the model asked for when the answer adds a models/ prefix or is not a model id", async () => {
+    create.mockResolvedValue({
+      ...completed,
+      model: "models/gemini-omni-1.2-flash",
+    });
+    expect(await settled(googleVideoProvider.animate(input))).toMatchObject({
+      model: "gemini-omni-1.2-flash",
+    });
+    create.mockResolvedValue({ ...completed, model: "Omni <b>1.3</b>" });
+    expect(await settled(googleVideoProvider.animate(input))).toMatchObject({
+      model: "gemini-omni-1.2-flash",
     });
   });
 });

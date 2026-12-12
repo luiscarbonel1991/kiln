@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Interactions } from "@google/genai";
 import type { GenerationUsage } from "@/domain/generation-cost";
 import {
+  answeredModelId,
   assertModel,
   DEFAULT_VIDEO_RESOLUTION,
   ModelRefused,
@@ -27,8 +28,8 @@ import type {
 import { mockDelay, mockOutage, providerMode } from "@/providers/mode";
 import { GenerationResult } from "@/providers/types";
 
-// Gemini Omni Flash (image to video) through the Interactions API, under the
-// same money rules as the other paid calls. The create is the paid request:
+// Gemini Omni 1.2 Flash (image to video) through the Interactions API, under
+// the same money rules as the other paid calls. The create is the paid request:
 // marked by `beforeCall` right before it, bounded, never retried (the
 // Interactions client retries twice unless told not to; a retry after a
 // timeout could start a second render). It runs in the background, which
@@ -278,10 +279,13 @@ async function animateBytes(
   } finally {
     await forget(it.id, video.uri);
   }
+  // The model that answered, which Google may name differently from the one
+  // asked for (it answered Omni 1.1 with 1.2 from 2026-12-10). A name that is
+  // not a model id is not a switch: the clip names the model asked for.
   return {
     bytes,
     mime: video.mime_type ?? "video/mp4",
-    model: entry.id,
+    model: answeredModelId(it.model) ?? entry.id,
     seconds,
     ...(usage ? { usage } : {}),
   };

@@ -72,7 +72,7 @@ export function stillsSecondsFor(rules?: {
 export const isStillsVideo = (url: string) => /\/stills\/[^/]+\.mp4$/.test(url);
 
 // The lengths the model renders at its resolution that the destination
-// accepts (Gemini Omni on Etsy, 5-15 s: 5 to 10). When none fits, the
+// accepts (Gemini Omni 1.2 on Etsy, 5-15 s: 5 to 15). When none fits, the
 // model's length nearest to the destination's range.
 export function videoSecondsFor(
   rules?: { minSec: number; maxSec: number },

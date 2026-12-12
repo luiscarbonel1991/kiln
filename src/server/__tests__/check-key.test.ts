@@ -151,12 +151,12 @@ describe("checking one key", () => {
   it("names the offered models the provider no longer lists", async () => {
     on();
     listed.models = offered("google").filter(
-      (id) => id !== "gemini-omni-1.1-flash",
+      (id) => id !== "gemini-omni-1.2-flash",
     );
     expect(await checkKey(ana, "a-google")).toMatchObject({
       ok: true,
       provider: "google",
-      unlisted: ["gemini-omni-1.1-flash"],
+      unlisted: ["gemini-omni-1.2-flash"],
     });
     listed.models = offered("google");
     expect(await checkKey(ana, "a-google")).toMatchObject({

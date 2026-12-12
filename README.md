@@ -666,8 +666,8 @@ Kiln generates with several models from two providers, OpenAI and Google:
 
 | Kind | Models |
 | --- | --- |
-| Images | gpt-image-2, gpt-image-1.5, gpt-image-1-mini (the last two retire 2026-12-01), Gemini Nano Banana 2.1, Gemini 3 Pro Image, Gemini 3.1 Flash Image (Nano Banana 2, deprecated by Google on 2026-10-06), Gemini 3.1 Flash-Lite Image |
-| Video | Gemini Omni Flash (3 to 10 s at 720p, vertical 9:16 or landscape 16:9, with sound) |
+| Images | gpt-image-2, gpt-image-1.5, gpt-image-1-mini (the last two retire 2026-12-01), Gemini Nano Banana 2.1, Gemini Nano Banana 3, Gemini 3 Pro Image, Gemini 3.1 Flash Image (Nano Banana 2, deprecated by Google on 2026-10-06), Gemini 3.1 Flash-Lite Image |
+| Video | Gemini Omni 1.2 Flash (3 to 15 s at 720p or 1080p, vertical 9:16 or landscape 16:9, with sound) |
 | Text (vision, art direction, the chat) | GPT-6.1 Sol, GPT-6 Astra, GPT-6.1 Terra, GPT-6 Luna, Gemini 3.8 Flash, Gemini 4 Argon, Gemini 3.6 Flash, Gemini 3.5 Flash-Lite |
 
 The catalog is `packages/engine/src/domain/model-defaults.ts`. Each model's
@@ -675,16 +675,22 @@ pinned price, with its date and source, is in `generation-cost.ts`; a price the
 provider has dated (Gemini 4 Argon doubles on 2026-12-01, the Gemini Flash models
 on 2027-01-01) is read on the day of the call. A model without a price cannot be
 queued. OpenAI shut Sora down on 2026-09-24, Google retired Gemini 3.5 Flash
-on 2026-10-08 (it answers it with Gemini 3.6 Flash) and shut Veo 3.1 down on
-2026-10-22; their old outputs keep their label. A deprecated model with no
+on 2026-10-08 (it answers it with Gemini 3.6 Flash), shut Veo 3.1 down on
+2026-10-22 and retired Gemini Omni 1.1 Flash on 2026-12-10 (it answers it with
+Gemini Omni 1.2 Flash); their old outputs keep their label. A deprecated model with no
 shutdown announced (Nano Banana 2) is still offered and runs; its picker says
 so.
 
-Gemini Omni Flash runs through Google's Interactions API, in the background:
-Kiln polls for the clip, stores it, and deletes the stored interaction and the
-clip's file at Google. It is priced by the second ($0.1014 at 720p, plus $0.01
-a clip for its input and thinking) and a finished clip records the tokens Google
-reports.
+Gemini Omni 1.2 Flash runs through Google's Interactions API, in the
+background: Kiln polls for the clip, stores it, and deletes the stored
+interaction and the clip's file at Google. It is priced by the second ($0.0695
+at 720p, $0.1043 at 1080p, plus $0.01 a clip for its input and thinking) and a
+finished clip records the tokens Google reports and the model that answered,
+costed at that model's prices.
+
+Gemini Nano Banana 3 can answer with a transparent image, so Kiln asks it for
+an opaque background (`imageConfig.background`); no other model is sent the
+field.
 
 ### Routes
 
@@ -698,7 +704,7 @@ only catalog models with a pinned price, at most four.
 
 - Until the maker saves, Settings shows Kiln's proposal and every task runs its
   one default model with no fallback (images on gpt-image-2 medium, video on
-  Gemini Omni Flash 720p, text on GPT-6.1 Sol). The proposal starts each route on that
+  Gemini Omni 1.2 Flash 720p, text on GPT-6.1 Sol). The proposal starts each route on that
   default and adds the other provider's counterpart when it has a key.
 - Text falls back by default; images and video do not until the maker turns it
   on, since another model changes the look. A batch stays on one model: when a
@@ -766,7 +772,7 @@ month's budget), a scene's "New take", the slot editor's Generate and Re-roll
 `src/instrumentation.ts`). Every paid call counts against the maker's monthly
 cap (`Maker.monthlyCapCents`, $25 by default), one cap for both providers;
 vision and art direction count too. A video animates a scene the maker
-approved (Gemini Omni Flash, priced by the second: 8 s at 720p = $0.82); its
+approved (Gemini Omni 1.2 Flash, priced by the second: 8 s at 720p = $0.57); its
 prompt comes from the product's spec. It defaults to a static camera with a light
 change, which keeps the product exact; the push-in is a choice. The same rules hold on both providers:
 
@@ -798,7 +804,7 @@ would have to be stretched more than 1.25x to the destination's target, it goes 
 Etsy (2000 px) and Amazon (1600), not Instagram (1080).
 - GPT Image 2 is asked for each aspect exactly, its long side at 2048 (2048x2048,
   1600x2000 for 4:5): $0.107 a square take at medium, against $0.053 at 1K.
-- Gemini Nano Banana 2.1, 3 Pro Image and 3.1 Flash Image are asked for "2K". GPT Image
+- Gemini Nano Banana 2.1, Nano Banana 3, 3 Pro Image and 3.1 Flash Image are asked for "2K". GPT Image
   1.5, 1 Mini and Flash-Lite stay at 1K, and so does a test take.
 - At 1K, GPT Image 2 is asked for each aspect exactly too: 1024x1280 for a 4:5, $0.045 at
   medium. A 4:5 scene is then composed as 4:5, where it used to be cropped from 2:3. The

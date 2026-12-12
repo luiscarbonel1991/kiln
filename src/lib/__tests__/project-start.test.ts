@@ -105,7 +105,7 @@ describe("slotCards", () => {
       status: "draft",
       model: {
         provider: "google",
-        model: "gemini-omni-1.1-flash",
+        model: "gemini-omni-1.2-flash",
         resolution: "720p",
         aspect: "9:16",
       },

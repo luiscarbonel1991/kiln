@@ -235,7 +235,7 @@ describe("a provider's health for its reader", () => {
     ],
     google: [
       "Google is at its spend cap — raise it at ai.studio/spend or use OpenAI.",
-      "Gemini Omni Flash is not on Google's free tier, and this key's project is on it — link a billing account to the project in AI Studio, or pick another model.",
+      "Gemini Omni 1.2 Flash is not on Google's free tier, and this key's project is on it — link a billing account to the project in AI Studio, or pick another model.",
       "This key's Google project has no quota for this model — check its rate limits in AI Studio, or pick another model.",
       "Google has no API key: set GOOGLE_API_KEY.",
       "The key in .env was not read.",
@@ -268,7 +268,7 @@ describe("a provider's health for its reader", () => {
       health("openai", REJECTED.openai, { keyRejected: true }),
       health("google", OWNERS_TO_DO.google[0], {
         lastOkAt: null,
-        unlisted: { models: ["gemini-omni-1.1-flash"], at: AT },
+        unlisted: { models: ["gemini-omni-1.2-flash"], at: AT },
       }),
     ];
     const copy = structuredClone(given);
@@ -339,7 +339,7 @@ describe("a provider's health for its reader", () => {
       health("google", OWNERS_TO_DO.google[0], {
         keyPresent: false,
         lastOkAt: null,
-        unlisted: { models: ["gemini-omni-1.1-flash"], at: AT },
+        unlisted: { models: ["gemini-omni-1.2-flash"], at: AT },
       }),
     ];
     const copy = structuredClone(given);
@@ -419,9 +419,9 @@ describe("a route's model whose provider has no key in reach", () => {
 describe("the queue's refusal of a card whose provider has no key in reach", () => {
   it("the owner, a token and a script read where to add the key, as before", () => {
     expect(
-      queueNoKeyLine("etsy.video", "Gemini Omni Flash", "Google", null),
+      queueNoKeyLine("etsy.video", "Gemini Omni 1.2 Flash", "Google", null),
     ).toBe(
-      "etsy.video uses Gemini Omni Flash, but Google has no API key: add one in Settings → Providers.",
+      "etsy.video uses Gemini Omni 1.2 Flash, but Google has no API key: add one in Settings → Providers.",
     );
   });
 

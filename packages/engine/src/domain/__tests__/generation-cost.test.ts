@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canAfford,
@@ -6,9 +7,11 @@ import {
   estimateScenes,
   estimateVideo,
   imagePrice,
+  modelPriced,
   textEstimate,
   toMicros,
   videoCost,
+  videoRate,
 } from "@/domain/generation-cost";
 import { OPENAI_2K } from "@/domain/image-size";
 import { catalogFor, DEFAULT_IMAGE_QUALITY } from "@/domain/model-defaults";
@@ -41,6 +44,52 @@ describe("video cost", () => {
       estimateVideo(veo("veo-3.1-fast-generate-preview", "1080p"), 6),
     ).toBeNull();
     expect(estimateVideo(veo("veo-9"), 8)).toBeNull();
+  });
+
+  it("prices Omni 1.2 by the second at each resolution, plus a cent a clip", () => {
+    const at720 = veo("gemini-omni-1.2-flash", "720p");
+    const at1080 = veo("gemini-omni-1.2-flash", "1080p");
+    // 5,792 video tokens a second at 720p, 8,688 at 1080p, $12 per 1M.
+    expect(videoRate(at720)).toBe(0.0695);
+    expect(videoRate(at1080)).toBe(0.1043);
+    expect(estimateVideo(at720, 8)).toBe(0.566);
+    expect(estimateVideo(at720, 15)).toBe(1.0525);
+    expect(estimateVideo(at1080, 8)).toBe(0.8444);
+    expect(estimateVideo(at1080, 15)).toBe(1.5745);
+    // The default resolution is 720p.
+    expect(estimateVideo(veo("gemini-omni-1.2-flash"), 8)).toBe(0.566);
+    for (const model of [at720, at1080]) {
+      expect(estimateVideo(model, 2)).toBeNull();
+      expect(estimateVideo(model, 16)).toBeNull();
+      expect(modelPriced(model, "video")).toBe(true);
+    }
+  });
+
+  it("costs an Omni 1.2 clip from its usage at $12 per 1M video tokens", () => {
+    // The 5 s clip measured on 1.1 (1,233 in, 28,960 video, 352 thinking),
+    // at 1.2's prices: $1.50 in, $12 video and $9 text out per 1M.
+    const usd = costFromUsage(veo("gemini-omni-1.2-flash"), {
+      inputTextTokens: 133,
+      inputImageTokens: 1100,
+      outputTokens: 28960,
+      outputTextTokens: 352,
+    });
+    expect(usd).toBeCloseTo(0.3525375, 9);
+    expect(toMicros(usd ?? 0)).toBe(352_538);
+  });
+
+  it("an Omni 1.1 clip keeps the cost it was made at: its prices stay, only checkModel refuses it", () => {
+    const omni = veo("gemini-omni-1.1-flash");
+    expect(
+      costFromUsage(omni, {
+        inputTextTokens: 133,
+        inputImageTokens: 1100,
+        outputTokens: 28960,
+        outputTextTokens: 352,
+      }),
+    ).toBeCloseTo(0.5118175, 9);
+    expect(videoRate(omni)).toBe(0.1014);
+    expect(modelPriced(omni, "video")).toBe(true);
   });
 
   it("prices Gemini Omni Flash by its tokens: 5,792 a second at $17.50 per 1M, plus a clip's input and thinking", () => {
@@ -342,6 +391,33 @@ describe("actual cost and the monthly cap", () => {
     ).toBeCloseTo((1400 * 0.5 + 1120 * 60 + 200 * 3) / 1e6, 9);
   });
 
+  it("prices Nano Banana 3 as Google lists it: 0.0438 typical and 0.0561 at most at 1K, 0.0606 and 0.0729 at 2K", () => {
+    const nb3 = { provider: "google", model: "gemini-nano-banana-3" };
+    // $0.0336 a 1K image, $0.0504 a 2K one, plus the edit's input ($1.50
+    // per 1M) and what it thinks beside the image ($7.50 per 1M).
+    expect(imagePrice(nb3)?.output).toEqual({
+      square: 0.0336,
+      nonSquare: 0.0336,
+    });
+    expect(estimateGeneration(nb3, "4:5")).toEqual({
+      typical: 0.0438,
+      max: 0.0561,
+    });
+    expect(estimateGeneration({ ...nb3, size: "2k" }, "4:5")).toEqual({
+      typical: 0.0606,
+      max: 0.0729,
+    });
+    expect(
+      costFromUsage(nb3, {
+        inputTextTokens: 300,
+        inputImageTokens: 1100,
+        outputTokens: 1120,
+        outputTextTokens: 200,
+      }),
+    ).toBeCloseTo((300 * 1.5 + 1100 * 1.5 + 1120 * 30 + 200 * 7.5) / 1e6, 9);
+    expect(modelPriced(nb3, "image")).toBe(true);
+  });
+
   it("prices Nano Banana 2.1 from Google's page (2026-10-31): $0.0336 a 1K image", () => {
     const nb21 = { provider: "google", model: "gemini-nano-banana-2.1" };
     expect(imagePrice(nb21)?.output).toEqual({
@@ -428,5 +504,24 @@ describe("actual cost and the monthly cap", () => {
         capMicros: cap,
       }),
     ).toBe(false);
+  });
+});
+
+describe("the prices' sources", () => {
+  // The comment block at the head of generation-cost.ts, its lines joined.
+  const sources = () => {
+    const text = readFileSync(
+      new URL("../generation-cost.ts", import.meta.url),
+      "utf8",
+    );
+    const head = text.slice(0, text.indexOf("export interface ImagePrice"));
+    return head.replace(/\s*\n\s*\/\/\s*/g, " ");
+  };
+
+  it("names the day Google's page was read for Nano Banana 3 and Omni 1.2", () => {
+    const head = sources();
+    expect(head).toContain("2026-12-11");
+    expect(head).toContain("Nano Banana 3");
+    expect(head).toContain("Omni 1.2 Flash");
   });
 });

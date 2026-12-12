@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { canAfford } from "@/domain/generation-cost";
 import { GenerationRequest } from "@/domain/generation-request";
-import { modelEntry, modelLabel, ProviderId } from "@/domain/model-defaults";
+import {
+  AnsweredModelId,
+  modelEntry,
+  modelLabel,
+  ProviderId,
+} from "@/domain/model-defaults";
 import {
   type JobRoute,
   type RouteEntry,
@@ -427,6 +433,8 @@ export async function completeJob(
   token: string,
   outputUrl: string,
   check?: TakeCheck | null,
+  // A line kept with a finished job (a clip counted at its estimate, and why).
+  note?: string,
 ): Promise<boolean> {
   const batchId = await db.$transaction(async (tx) => {
     const done = await tx.generationJob.updateMany({
@@ -434,7 +442,7 @@ export async function completeJob(
       data: {
         status: "done",
         outputUrl,
-        error: null,
+        error: note ?? null,
         finishedAt: new Date(),
         leaseToken: null,
         leaseUntil: null,
@@ -832,11 +840,12 @@ export async function markDirectCall(id: string): Promise<void> {
 }
 
 // Close a direct call's row: its measured cost, or its failure (by the queue's
-// rule: an answered error counts nothing, no answer counts at the estimate).
+// rule: an answered error counts nothing, no answer counts at the estimate). A
+// made call may keep a line, as a finished job does (completeJob).
 export async function closeDirectCall(
   id: string,
   outcome:
-    | { usage: unknown; actualMicros: number | null }
+    | { usage: unknown; actualMicros: number | null; note?: string }
     | { error: string; mayBeCharged: boolean },
 ): Promise<void> {
   if ("error" in outcome) {
@@ -855,7 +864,12 @@ export async function closeDirectCall(
   await recordCost(id, outcome.usage, outcome.actualMicros);
   await db.generationJob.updateMany({
     where: { id, status: "running" },
-    data: { status: "done", finishedAt: new Date(), leaseUntil: null },
+    data: {
+      status: "done",
+      finishedAt: new Date(),
+      leaseUntil: null,
+      ...(outcome.note ? { error: outcome.note } : {}),
+    },
   });
 }
 
@@ -957,7 +971,10 @@ export async function projectGenerationState(
         {
           status: j.status,
           attempt: j.attempt,
-          ...(j.error ? { error: failure(j.error, j.provider) } : {}),
+          // Only a failed job's error is a failure; a finished one's is a note.
+          ...(j.error && j.status === "failed"
+            ? { error: failure(j.error, j.provider) }
+            : {}),
           ...withRanOn(j.route),
           // Its take is a test take (low quality, never approved).
           ...(j.test && j.status === "done" ? { test: true } : {}),
@@ -989,7 +1006,7 @@ export interface OutputSource {
   prompt: string;
   provider: string;
   model: string;
-  // "Gemini Omni Flash", "Veo 3.1 Fast (retired)".
+  // "Gemini Omni 1.2 Flash", "Veo 3.1 Fast (retired)".
   label: string;
   costMicros: number | null;
   generatedAt: string | null;
@@ -1116,6 +1133,11 @@ export async function sessionSpend(
   return { spentMicros: row.spent, queuedMicros: row.queued };
 }
 
+// The model a provider answered with, when it named another than the one
+// asked for (a clip's usage, generation-worker.ts). A stored name that is not
+// a model id reads as the model asked for.
+const Answered = z.object({ answered: AnsweredModelId });
+
 // What produced each of these outputs: the queue job that finished with it
 // (its prompt, model and measured cost), for a delivery's manifest.
 export async function outputSources(
@@ -1139,6 +1161,7 @@ export async function outputSources(
       actualMicros: true,
       finishedAt: true,
       takeCheck: true,
+      usage: true,
     },
   });
   const sources = new Map<string, OutputSource>();
@@ -1147,14 +1170,21 @@ export async function outputSources(
     if (!job.outputUrl || !request.success) continue;
     const moved = ranOn(readJobRoute(job.route));
     const check = readTakeCheck(job.takeCheck);
+    const answered = Answered.safeParse(job.usage);
+    const ran = {
+      provider: request.data.model.provider,
+      model: answered.success
+        ? answered.data.answered
+        : request.data.model.model,
+    };
     sources.set(job.outputUrl, {
       ...(moved
         ? { fallback: { from: moved.from, reason: moved.reason } }
         : {}),
       prompt: request.data.prompt,
-      provider: request.data.model.provider,
-      model: request.data.model.model,
-      label: modelLabel(request.data.model),
+      provider: ran.provider,
+      model: ran.model,
+      label: modelLabel(ran),
       costMicros: job.actualMicros,
       generatedAt: job.finishedAt?.toISOString() ?? null,
       ...(request.data.kind === "video"

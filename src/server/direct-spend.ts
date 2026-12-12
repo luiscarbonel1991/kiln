@@ -7,6 +7,7 @@ import {
   textBudget,
   textEstimate,
   toMicros,
+  unpricedClipNote,
   videoCost,
 } from "@/domain/generation-cost";
 import {
@@ -55,6 +56,8 @@ export interface PricedCall<T extends { usage?: unknown }> extends SpendFor {
   // The most the call can cost; null when the model has no pinned price.
   estimateMax: number | null;
   costOf(result: T): number | null;
+  // What its row keeps of a made call, given its cost; its usage when absent.
+  recordOf?(result: T, usd: number | null): { usage: unknown; note?: string };
 }
 
 // `model` is the one the adapter will run (already resolved), so an id the
@@ -80,7 +83,8 @@ export function imageCall(
 
 // Video is priced by the second rendered; a clip whose provider reports its
 // usage (Gemini Omni) is costed from it. A length the model does not render
-// has no estimate, so it never runs.
+// has no estimate, so it never runs. A clip answered by another model keeps
+// which, as the queue's do, and a line when Kiln cannot cost that model.
 export function videoCall(
   model: { provider: string; model: string; resolution?: VideoResolution },
   durationSec: number,
@@ -99,6 +103,18 @@ export function videoCall(
         (result.usage ? costFromUsage(ran, result.usage) : null) ??
         videoCost(ran, durationSec)
       );
+    },
+    recordOf: (result, usd) => {
+      if (result.model === model.model) return { usage: result.usage };
+      const ran = {
+        provider: result.provider,
+        model: result.model,
+        resolution: model.resolution,
+      };
+      return {
+        usage: { ...result.usage, answered: result.model },
+        ...(usd === null ? { note: unpricedClipNote(model, ran) } : {}),
+      };
     },
   };
 }
@@ -212,8 +228,12 @@ export async function openDirectCall<T extends { usage?: unknown }>(
       if (closed) return;
       closed = true;
       const usd = callStarted ? priced.costOf(result) : null;
+      const kept =
+        callStarted && priced.recordOf
+          ? priced.recordOf(result, usd)
+          : { usage: result.usage };
       await closeDirectCall(id, {
-        usage: result.usage,
+        ...kept,
         actualMicros: usd === null ? null : toMicros(usd),
       }).catch((e) => console.warn("[kiln spend] could not record a call", e));
     },

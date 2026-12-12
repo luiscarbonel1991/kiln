@@ -1,16 +1,16 @@
-import { GoogleGenAI } from "@google/genai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The real @google/genai client against a stubbed fetch: the requests Kiln's
-// paid Gemini calls make, counted, without the network. The other Google tests
-// mock the client, so they cannot see what the SDK adds or refuses.
-const genai = new GoogleGenAI({ apiKey: "test-key" });
-
+// Kiln's real @google/genai client (getGenAI) against a stubbed fetch: the
+// requests Kiln's paid Gemini calls make, counted, without the network. The
+// other Google tests mock the client, so they cannot see what the SDK adds or
+// refuses.
+vi.mock("@/providers/keys", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  providerKey: () => "test-key",
+}));
 vi.mock("@/providers/google/client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   hasGoogleKey: () => true,
-  googleApiKey: () => "test-key",
-  getGenAI: () => genai,
 }));
 vi.mock("@/providers/asset-bytes", () => ({
   fetchAsset: async () => ({
@@ -91,6 +91,7 @@ describe("the real Gemini SDK, one request per paid call", () => {
     expect(Buffer.from(result?.bytes ?? []).toString()).toBe("image");
     expect(sent).toHaveLength(1);
     expect(sent[0].url).toContain(":generateContent");
+    expect(sent[0].url).toContain("/v1beta/models/");
   });
 
   it("a text call likewise", async () => {
@@ -128,7 +129,7 @@ describe("the real Gemini SDK, one request per paid call", () => {
       durationSec: 5,
       model: {
         provider: "google",
-        model: "gemini-omni-1.1-flash",
+        model: "gemini-omni-1.2-flash",
         aspect: "9:16",
         resolution: "720p",
       },
@@ -136,6 +137,9 @@ describe("the real Gemini SDK, one request per paid call", () => {
     expect(Buffer.from(clip?.bytes ?? []).toString()).toBe("mp4");
     const creates = sent.filter((r) => r.method === "POST");
     expect(creates).toHaveLength(1);
+    // Omni is served only on v1beta; v1 answers 404 for the model.
+    expect(creates[0].url).toContain("/v1beta/interactions");
+    for (const req of sent) expect(req.url).toContain("/v1beta/");
     expect(await creates[0].json()).toMatchObject({ background: true });
 
     sent.length = 0;
@@ -148,12 +152,130 @@ describe("the real Gemini SDK, one request per paid call", () => {
         durationSec: 5,
         model: {
           provider: "google",
-          model: "gemini-omni-1.1-flash",
+          model: "gemini-omni-1.2-flash",
           aspect: "9:16",
           resolution: "720p",
         },
       }),
     ).rejects.toThrow();
     expect(sent).toHaveLength(1);
+  });
+
+  it("the Omni 1.2 create the SDK sends carries the resolution and the length asked", async () => {
+    answer = (req) =>
+      req.method === "DELETE"
+        ? json({})
+        : json({
+            id: "i-2",
+            status: "completed",
+            model: "gemini-omni-1.2-flash",
+            output_video: { type: "video", data: "bXA0" },
+          });
+    await googleVideoProvider.animateBytes?.({
+      startFrameAssetId: "https://store/scene.png",
+      prompt: "Product video.",
+      motion: "a slow push-in",
+      durationSec: 15,
+      model: {
+        provider: "google",
+        model: "gemini-omni-1.2-flash",
+        aspect: "16:9",
+        resolution: "1080p",
+      },
+    });
+    const creates = sent.filter((r) => r.method === "POST");
+    expect(creates).toHaveLength(1);
+    expect(await creates[0].json()).toMatchObject({
+      model: "gemini-omni-1.2-flash",
+      response_format: {
+        type: "video",
+        aspect_ratio: "16:9",
+        resolution: "1080p",
+        duration: "15s",
+      },
+    });
+  });
+});
+
+// Nano Banana 3 may answer a reference with an alpha channel with a
+// transparent scene (Google's default background is AUTO); Kiln asks it for an
+// opaque one. Only Nano Banana 3 takes the field: Google refuses it elsewhere.
+describe("the real Gemini SDK, the background a scene is asked for", () => {
+  const scene = (model: string, aspect: string, size?: "1k" | "2k") =>
+    googleImageProvider.editBytes?.(
+      {
+        masterAssetUrl: "https://stub.local/plate.png",
+        prompt: "a scene",
+        imageInputs: [],
+        negative: "",
+        model: {
+          provider: "google",
+          model,
+          aspect,
+          ...(size ? { size } : {}),
+          guidance: 7.5,
+          strength: 0.65,
+        },
+      },
+      { timeoutMs: 180_000 },
+    );
+  const body = async (i = 0) =>
+    (await sent[i].clone().json()) as {
+      generationConfig?: { imageConfig?: Record<string, unknown> };
+    };
+
+  beforeEach(() => {
+    answer = () =>
+      json({
+        candidates: [
+          {
+            content: {
+              role: "model",
+              parts: [{ inlineData: { mimeType: "image/jpeg", data: "aW1n" } }],
+            },
+            finishReason: "STOP",
+          },
+        ],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 },
+      });
+  });
+
+  it("a Nano Banana 3 scene asks Google for an opaque background on the wire", async () => {
+    await scene("gemini-nano-banana-3", "4:5");
+    expect(sent).toHaveLength(1);
+    // v1 refuses imageConfig.background as an unknown field.
+    expect(sent[0].url).toContain(
+      "/v1beta/models/gemini-nano-banana-3:generateContent",
+    );
+    expect((await body()).generationConfig?.imageConfig).toEqual({
+      aspectRatio: "3:4",
+      background: "OPAQUE",
+    });
+  });
+
+  it("the background rides beside the 2K size and the aspect, in one request", async () => {
+    await scene("gemini-nano-banana-3", "4:5", "2k");
+    expect(sent).toHaveLength(1);
+    expect((await body()).generationConfig?.imageConfig).toEqual({
+      aspectRatio: "3:4",
+      imageSize: "2K",
+      background: "OPAQUE",
+    });
+  });
+
+  it("no other Gemini image model is sent a background (Google refuses it)", async () => {
+    await scene("gemini-nano-banana-2.1", "4:5");
+    await scene("gemini-nano-banana-2.1", "4:5", "2k");
+    expect(sent).toHaveLength(2);
+    expect((await body(0)).generationConfig?.imageConfig).toEqual({
+      aspectRatio: "3:4",
+    });
+    expect((await body(1)).generationConfig?.imageConfig).toEqual({
+      aspectRatio: "3:4",
+      imageSize: "2K",
+    });
+    for (const req of sent) {
+      expect(await req.clone().text()).not.toContain("background");
+    }
   });
 });

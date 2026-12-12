@@ -12,7 +12,7 @@ import {
 // The public page's running example: a kit Kiln made for one sample product,
 // an engraved serving board, on 2026-11-13 (a Launch project: Etsy and
 // Instagram; GPT Image 2 at medium quality, 2K where the destination asks,
-// each take looked over by a text model; the video on Gemini Omni Flash).
+// each take looked over by a text model; the video on Gemini Omni 1.1 Flash).
 // Every take keeps what its check read, and the costs are what Kiln recorded.
 // All nine takes passed. The first cherry hero passed too and read as painted
 // rather than wood, so it was taken again: the page shows both. Served as

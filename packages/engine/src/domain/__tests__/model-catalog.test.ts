@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { modelPriced } from "@/domain/generation-cost";
+import {
+  estimateGeneration,
+  imagePrice,
+  modelPriced,
+} from "@/domain/generation-cost";
 import {
   assertModel,
   catalogFor,
@@ -37,9 +41,9 @@ describe("model catalog", () => {
     );
   });
 
-  it("offers Gemini Omni Flash for video; Veo is shut down, refused with the date", () => {
+  it("offers only Gemini Omni 1.2 Flash for video; Veo is shut down, refused with the date", () => {
     expect(catalogFor("video").map((m) => m.id)).toEqual([
-      "gemini-omni-1.1-flash",
+      "gemini-omni-1.2-flash",
     ]);
     const check = checkModel(
       { provider: "google", model: "veo-3.1-fast-generate-preview" },
@@ -52,6 +56,81 @@ describe("model catalog", () => {
     expect(
       modelLabel({ provider: "google", model: "veo-3.1-generate-preview" }),
     ).toBe("Veo 3.1 (retired)");
+  });
+
+  it("offers Gemini Omni 1.2 Flash at 720p and 1080p, every whole second from 3 to 15", () => {
+    const every = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    const omni = MODEL_CATALOG.find((m) => m.id === "gemini-omni-1.2-flash");
+    expect(omni).toMatchObject({
+      kind: "video",
+      provider: "google",
+      id: "gemini-omni-1.2-flash",
+      label: "Gemini Omni 1.2 Flash",
+    });
+    expect(omni?.seconds).toEqual({ "720p": every, "1080p": every });
+    expect(omni?.retired).toBeUndefined();
+    expect(
+      checkModel(
+        { provider: "google", model: "gemini-omni-1.2-flash" },
+        "video",
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("refuses Omni 1.1 Flash and names what Google answers it with", () => {
+    const old = MODEL_CATALOG.find((m) => m.id === "gemini-omni-1.1-flash");
+    expect(old).toMatchObject({
+      kind: "video",
+      provider: "google",
+      label: "Gemini Omni 1.1 Flash",
+      retired: "2026-12-10",
+      replacedBy: "gemini-omni-1.2-flash",
+    });
+    // It keeps the lengths it rendered, so an old clip still reads and prices.
+    expect(old?.seconds).toEqual({ "720p": [3, 4, 5, 6, 7, 8, 9, 10] });
+    const omni11 = { provider: "google", model: "gemini-omni-1.1-flash" };
+    const check = checkModel(omni11, "video");
+    expect(check).toMatchObject({ ok: false, reason: "retired" });
+    expect(check.ok ? "" : check.message).toBe(
+      "Gemini Omni 1.1 Flash was retired on 2026-12-10: Google answers it with Gemini Omni 1.2 Flash — pick that or another video model.",
+    );
+    expect(() => assertModel(omni11, "video")).toThrow(ModelRefused);
+  });
+
+  it("labels an Omni 1.1 clip 'Gemini Omni 1.1 Flash (retired)'", () => {
+    expect(
+      modelLabel({ provider: "google", model: "gemini-omni-1.1-flash" }),
+    ).toBe("Gemini Omni 1.1 Flash (retired)");
+  });
+
+  it("offers Nano Banana 3 at 1K and 2K beside Nano Banana 2.1", () => {
+    expect(
+      MODEL_CATALOG.find((m) => m.id === "gemini-nano-banana-3"),
+    ).toMatchObject({
+      kind: "image",
+      provider: "google",
+      id: "gemini-nano-banana-3",
+      label: "Gemini Nano Banana 3",
+      sizes: ["1k", "2k"],
+    });
+    const images = catalogFor("image").map((m) => m.id);
+    expect(images.indexOf("gemini-nano-banana-3")).toBe(
+      images.indexOf("gemini-nano-banana-2.1") + 1,
+    );
+    expect(
+      checkModel(
+        { provider: "google", model: "gemini-nano-banana-3" },
+        "image",
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      modelLabel({ provider: "google", model: "gemini-nano-banana-3" }),
+    ).toBe("Gemini Nano Banana 3");
+  });
+
+  it("marks Nano Banana 3 alone as able to answer with a transparent image", () => {
+    const alpha = MODEL_CATALOG.filter((m) => m.alpha).map((m) => m.id);
+    expect(alpha).toEqual(["gemini-nano-banana-3"]);
   });
 
   it("offers Nano Banana 2.1; Nano Banana 2 is deprecated, still offered and run", () => {
@@ -68,6 +147,26 @@ describe("model catalog", () => {
     expect(
       modelLabel({ provider: "google", model: "gemini-3.1-flash-image" }),
     ).toBe("Gemini 3.1 Flash Image");
+  });
+
+  it("leaves Gemini 3.1 Flash Image deprecated, offered and priced as before", () => {
+    const nb2 = MODEL_CATALOG.find((m) => m.id === "gemini-3.1-flash-image");
+    expect(nb2).toMatchObject({
+      deprecated: "2026-10-06",
+      sizes: ["1k", "2k"],
+    });
+    expect(nb2?.retired).toBeUndefined();
+    expect(nb2?.replacedBy).toBeUndefined();
+    expect(
+      imagePrice({ provider: "google", model: "gemini-3.1-flash-image" })
+        ?.output,
+    ).toEqual({ square: 0.067, nonSquare: 0.067 });
+    expect(
+      estimateGeneration(
+        { provider: "google", model: "gemini-3.1-flash-image", size: "2k" },
+        "1:1",
+      ),
+    ).toEqual({ typical: 0.1049, max: 0.1095 });
   });
 
   it("names the offered models a provider's list no longer has; retired always wins", () => {
@@ -164,12 +263,12 @@ describe("model catalog", () => {
 });
 
 describe("maker defaults", () => {
-  it("are images on gpt-image-2 medium, video on Gemini Omni Flash 720p, text on gpt-6.1-sol", () => {
+  it("are images on gpt-image-2 medium, video on Gemini Omni 1.2 Flash 720p, text on gpt-6.1-sol", () => {
     expect(DEFAULT_MAKER_MODELS).toEqual({
       image: { provider: "openai", model: "gpt-image-2", quality: "medium" },
       video: {
         provider: "google",
-        model: "gemini-omni-1.1-flash",
+        model: "gemini-omni-1.2-flash",
         resolution: "720p",
       },
       text: { provider: "openai", model: "gpt-6.1-sol" },
@@ -192,5 +291,31 @@ describe("maker defaults", () => {
     expect(saved.video).toEqual(DEFAULT_MAKER_MODELS.video);
     expect(saved.text).toEqual(DEFAULT_MAKER_MODELS.text);
     expect(makerModels(null)).toEqual(DEFAULT_MAKER_MODELS);
+  });
+
+  it("reads a saved Omni 1.1 default as Omni 1.2 Flash 720p, leaving image and text alone", () => {
+    const image = { provider: "google", model: "gemini-nano-banana-2.1" };
+    const text = { provider: "google", model: "gemini-3.8-flash" };
+    const saved = {
+      image,
+      video: {
+        provider: "google",
+        model: "gemini-omni-1.1-flash",
+        resolution: "720p",
+      },
+      text,
+    };
+    const before = structuredClone(saved);
+    expect(makerModels(saved)).toEqual({
+      image,
+      video: {
+        provider: "google",
+        model: "gemini-omni-1.2-flash",
+        resolution: "720p",
+      },
+      text,
+    });
+    // Read, never written back: the saved value is left as it was.
+    expect(saved).toEqual(before);
   });
 });

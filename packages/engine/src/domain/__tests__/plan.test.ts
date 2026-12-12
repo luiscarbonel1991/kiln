@@ -40,6 +40,7 @@ import {
 import type { Product } from "@/domain/product";
 import { SEED_DESTINATIONS, SEED_SHOT_LISTS } from "@/domain/seed";
 import { ShotList } from "@/domain/shot-list";
+import { snapSeconds, videoSecondsFor } from "@/domain/video";
 import { CUTTING_BOARD } from "./fixtures/cutting-board";
 
 const shop = DestinationProfile.parse({
@@ -851,14 +852,14 @@ describe("video slots", () => {
   it("prices the plan's videos beside its scenes, at each video's length", () => {
     const omni = {
       provider: "google",
-      model: "gemini-omni-1.1-flash",
+      model: "gemini-omni-1.2-flash",
     };
     const shopWithVideo = { ...shop, video: { minSec: 5, maxSec: 15 } };
-    // 8 s at $0.1014/s on Gemini Omni Flash 720p, plus $0.01 a clip.
+    // 8 s at $0.0695/s on Gemini Omni 1.2 Flash 720p, plus $0.01 a clip.
     expect(planVideos(withVideo(), [shopWithVideo, social], omni)).toEqual({
       count: 1,
       seconds: [8],
-      usd: 0.82,
+      usd: 0.57,
     });
     expect(
       planVideos(withVideo(), [shopWithVideo, social], omni, ["shop.video"]),
@@ -894,7 +895,7 @@ describe("video slots", () => {
       motion: "light",
       seconds: 8,
       orientation: "portrait",
-      allowed: [5, 6, 7, 8, 9, 10],
+      allowed: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
       stills: false,
     });
     // Stills in motion: Kiln's own lengths, within the destination's.
@@ -938,6 +939,41 @@ describe("video slots", () => {
         { provider: "google", model: "veo-3.1-fast-generate-preview" },
       ),
     ).toMatchObject({ seconds: 8, allowed: [8] });
+  });
+
+  it("on Omni 1.2 a video slot offers 3 to 15 s, 5 to 15 under a 5–15 s destination, and starts at 8", () => {
+    const omni = { provider: "google", model: "gemini-omni-1.2-flash" };
+    const at1080 = { ...omni, resolution: "1080p" as const };
+    const all = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    const etsy = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    expect(videoSecondsFor(undefined, omni)).toEqual(all);
+    expect(videoSecondsFor(undefined, at1080)).toEqual(all);
+    expect(videoSecondsFor({ minSec: 5, maxSec: 15 }, omni)).toEqual(etsy);
+    expect(videoSecondsFor({ minSec: 5, maxSec: 15 }, at1080)).toEqual(etsy);
+    // The default video model is Omni 1.2.
+    expect(videoSecondsFor()).toEqual(all);
+    expect(snapSeconds(undefined, etsy)).toBe(8);
+    expect(snapSeconds(undefined, all)).toBe(8);
+    // The slot's length control lists those lengths and keeps a 15 s choice.
+    const plan = withVideoChoice(approveSlot(withVideo(), hero, card), video, {
+      seconds: 15,
+    });
+    expect(
+      videoSettings(
+        shopOf(plan),
+        slotOf(plan, "video"),
+        { minSec: 5, maxSec: 15 },
+        at1080,
+      ),
+    ).toMatchObject({ seconds: 15, allowed: etsy });
+    expect(
+      videoSettings(
+        shopOf(withVideo()),
+        slotOf(withVideo(), "video"),
+        undefined,
+        omni,
+      ),
+    ).toMatchObject({ seconds: 8, allowed: all });
   });
 
   it("keeps the maker's choices, within what the destination accepts", () => {

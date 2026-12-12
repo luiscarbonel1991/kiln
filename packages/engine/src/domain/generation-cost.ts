@@ -11,6 +11,9 @@ import {
   type ImageQuality,
   type ImageSize,
   modelEntry,
+  modelLabel,
+  PROVIDER_LABELS,
+  ProviderId,
   type VideoResolution,
 } from "@/domain/model-defaults";
 
@@ -26,7 +29,8 @@ import {
 //   billed as output; text checked again 2026-10-31, with the prices Google
 //   has dated (Gemini 4 Argon from 2026-12-01, the Flash models from
 //   2027-01-01). Checked again 2026-10-31 for Gemini Omni Flash (video tokens)
-//   and Gemini Nano Banana 2.1.
+//   and Gemini Nano Banana 2.1, and again 2026-12-11 for Gemini Nano Banana 3
+//   and Gemini Omni 1.2 Flash.
 // - OpenAI, checked 2026-10-04 (images) and 2026-10-31 (text): the output cost
 //   per image by quality and size from the image generation guide's cost table
 //   (https://developers.openai.com/api/docs/guides/image-generation,
@@ -89,6 +93,12 @@ const TOKEN_PRICES: Record<string, TokenPrices> = {
     textOut: 7.5,
     imageOut: 30,
   },
+  "google/gemini-nano-banana-3": {
+    textIn: 1.5,
+    imageIn: 1.5,
+    textOut: 7.5,
+    imageOut: 30,
+  },
   "google/gemini-3.1-flash-image": {
     textIn: 0.5,
     imageIn: 0.5,
@@ -106,6 +116,13 @@ const TOKEN_PRICES: Record<string, TokenPrices> = {
     imageIn: 2,
     textOut: 12,
     imageOut: 120,
+  },
+  "google/gemini-omni-1.2-flash": {
+    textIn: 1.5,
+    imageIn: 1.5,
+    textOut: 9,
+    imageOut: 0,
+    videoOut: 12,
   },
   "google/gemini-omni-1.1-flash": {
     textIn: 1.5,
@@ -231,10 +248,11 @@ const OPENAI_SIZE_TOKENS: Record<
   ),
 };
 
-// $ per 2K image: 1,680 output tokens on Nano Banana 2.1 and 3.1 Flash Image;
-// Gemini 3 Pro Image bills 1,120 at 1K and 2K alike.
+// $ per 2K image: 1,680 output tokens on Nano Banana 2.1 and 3 and 3.1 Flash
+// Image; Gemini 3 Pro Image bills 1,120 at 1K and 2K alike.
 const GOOGLE_PER_IMAGE_2K: Record<string, number> = {
   "gemini-nano-banana-2.1": 0.0504,
+  "gemini-nano-banana-3": 0.0504,
   "gemini-3.1-flash-image": 0.101,
   "gemini-3-pro-image": 0.134,
 };
@@ -242,6 +260,7 @@ const GOOGLE_PER_IMAGE_2K: Record<string, number> = {
 // $ per 1K image (1,120 output tokens at the image rate).
 const GOOGLE_PER_IMAGE: Record<string, number> = {
   "gemini-nano-banana-2.1": 0.0336,
+  "gemini-nano-banana-3": 0.0336,
   "gemini-3.1-flash-image": 0.067,
   "gemini-3.1-flash-lite-image": 0.0336,
   "gemini-3-pro-image": 0.134,
@@ -415,16 +434,20 @@ export function estimateScenes(
 }
 
 // Video is priced by the second rendered, at a price per resolution. Gemini
-// Omni Flash bills tokens: 5,792 video tokens a second at 720p, at $17.50 per
-// 1M (Google's pricing page, 2026-10-30; measured exactly on 2026-10-31), so
-// $0.1014 a second, plus its input and thinking, allowed per clip (measured
-// 1,233 in and 352 thinking, $0.005). Its finished clips are costed from the
-// usage Google reports. Veo 3.1 (shut down) and Sora (retired) keep their
-// rates so old outputs keep their cost.
+// Omni 1.1 Flash (retired 2026-12-10) bills tokens: 5,792 video tokens a
+// second at 720p, at $17.50 per 1M (Google's pricing page, 2026-10-30;
+// measured exactly on 2026-10-31), so $0.1014 a second, plus its input and
+// thinking, allowed per clip (measured 1,233 in and 352 thinking, $0.005).
+// Omni 1.2 Flash bills $12 per 1M video tokens: 5,792 a second at 720p
+// ($0.0695) and 8,688 at 1080p ($0.1043), with the same allowance per clip
+// (Google's pricing page, 2026-12-11). Finished clips are costed from the
+// usage Google reports. Omni 1.1 Flash (retired), Veo 3.1 (shut down) and
+// Sora (retired) keep their rates so old outputs keep their cost.
 const VIDEO_PER_SECOND: Record<
   string,
   Partial<Record<VideoResolution, number>>
 > = {
+  "google/gemini-omni-1.2-flash": { "720p": 0.0695, "1080p": 0.1043 },
   "google/gemini-omni-1.1-flash": { "720p": 0.1014 },
   "google/veo-3.1-generate-preview": { "720p": 0.4, "1080p": 0.4 },
   "google/veo-3.1-fast-generate-preview": { "720p": 0.1, "1080p": 0.12 },
@@ -434,6 +457,7 @@ const VIDEO_PER_SECOND: Record<
 };
 
 const VIDEO_PER_CLIP: Record<string, number> = {
+  "google/gemini-omni-1.2-flash": 0.01,
   "google/gemini-omni-1.1-flash": 0.01,
 };
 
@@ -458,6 +482,24 @@ export function videoCost(
   const perSecond = VIDEO_PER_SECOND[key(model)]?.[resolution];
   if (perSecond === undefined) return null;
   return round(perSecond * seconds + (VIDEO_PER_CLIP[key(model)] ?? 0));
+}
+
+// The line kept with a clip its provider answered with another model that
+// Kiln cannot cost: one priced by the second at other resolutions only, or
+// one with no price at all. Such a clip counts at its estimate.
+export function unpricedClipNote(
+  asked: { provider: string; model: string },
+  ran: { provider: string; model: string; resolution?: VideoResolution },
+): string {
+  const resolution = ran.resolution ?? DEFAULT_VIDEO_RESOLUTION;
+  const provider = ProviderId.safeParse(asked.provider);
+  const who = provider.success
+    ? PROVIDER_LABELS[provider.data]
+    : asked.provider;
+  const why = VIDEO_PER_SECOND[key(ran)]
+    ? `which has no price at ${resolution} in Kiln`
+    : "which Kiln has no price for";
+  return `${who} answered ${modelLabel(asked)} with ${modelLabel(ran)}, ${why}: this clip counts at its estimate.`;
 }
 
 // What one video of this length costs, before it is made: null when the model
