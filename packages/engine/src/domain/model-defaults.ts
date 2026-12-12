@@ -74,6 +74,14 @@ const VEO_SECONDS = { "720p": [4, 6, 8], "1080p": [8] } as const;
 // Gemini Omni Flash: 3 to 10 s. Only 720p, the one resolution Google prices
 // (1080p and 4K are upscaled from it, unpriced).
 const OMNI_SECONDS = { "720p": [3, 4, 5, 6, 7, 8, 9, 10] } as const;
+// Gemini Omni 1.2 Flash: any whole second from 3 to 15 from one image (the
+// 3-10 s limit is for a first and a last frame, which Kiln does not send);
+// 1080p is upsampled from 720p and priced since 2026-12-11.
+const OMNI_12_LENGTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as const;
+const OMNI_12_SECONDS = {
+  "720p": OMNI_12_LENGTHS,
+  "1080p": OMNI_12_LENGTHS,
+} as const;
 // Text, from each model's page (2026-10-31): OpenAI's reasoning effort takes
 // every level, up to 128,000 output tokens; Gemini thinks at low, medium or
 // high, up to 65,536. Every one reads images.
@@ -154,8 +162,17 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     id: "gemini-3.1-flash-lite-image",
     label: "Gemini 3.1 Flash-Lite Image",
   },
-  // Video. Gemini Omni Flash, verified 2026-10-31 (GET v1beta/models, and one
-  // render through the Interactions API): 24 fps, 9:16 or 16:9, with sound.
+  // Video. Gemini Omni 1.2 Flash, verified 2026-12-11 (GET v1beta/models):
+  // the same Interactions request as 1.1, 9:16 or 16:9, with sound.
+  {
+    kind: "video",
+    provider: "google",
+    id: "gemini-omni-1.2-flash",
+    label: "Gemini Omni 1.2 Flash",
+    seconds: OMNI_12_SECONDS,
+  },
+  // Gemini Omni Flash, verified 2026-10-31 (GET v1beta/models, and one render
+  // through the Interactions API): 24 fps, 9:16 or 16:9, with sound.
   {
     kind: "video",
     provider: "google",

@@ -18,6 +18,14 @@ describe("priceHint", () => {
     ).toBeNull();
   });
 
+  it("shows Omni 1.2 at $0.07/s · 8 s $0.57 at 720p and $0.10/s · 8 s $0.84 at 1080p", () => {
+    const omni = { provider: "google", model: "gemini-omni-1.2-flash" };
+    expect(priceHint(omni, "video")).toBe("$0.07/s · 8 s $0.57");
+    expect(priceHint({ ...omni, resolution: "1080p" }, "video")).toBe(
+      "$0.10/s · 8 s $0.84",
+    );
+  });
+
   it("shows Nano Banana 3 at ≈ $0.044 an image, and ≈ $0.061 at 2K", () => {
     const nb3 = { provider: "google", model: "gemini-nano-banana-3" };
     expect(priceHint(nb3, "image")).toBe("≈ $0.044/image");

@@ -43,6 +43,7 @@ describe("model catalog", () => {
 
   it("offers Gemini Omni Flash for video; Veo is shut down, refused with the date", () => {
     expect(catalogFor("video").map((m) => m.id)).toEqual([
+      "gemini-omni-1.2-flash",
       "gemini-omni-1.1-flash",
     ]);
     const check = checkModel(
@@ -56,6 +57,25 @@ describe("model catalog", () => {
     expect(
       modelLabel({ provider: "google", model: "veo-3.1-generate-preview" }),
     ).toBe("Veo 3.1 (retired)");
+  });
+
+  it("offers Gemini Omni 1.2 Flash at 720p and 1080p, every whole second from 3 to 15", () => {
+    const every = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    const omni = MODEL_CATALOG.find((m) => m.id === "gemini-omni-1.2-flash");
+    expect(omni).toMatchObject({
+      kind: "video",
+      provider: "google",
+      id: "gemini-omni-1.2-flash",
+      label: "Gemini Omni 1.2 Flash",
+    });
+    expect(omni?.seconds).toEqual({ "720p": every, "1080p": every });
+    expect(omni?.retired).toBeUndefined();
+    expect(
+      checkModel(
+        { provider: "google", model: "gemini-omni-1.2-flash" },
+        "video",
+      ),
+    ).toMatchObject({ ok: true });
   });
 
   it("offers Nano Banana 3 at 1K and 2K beside Nano Banana 2.1", () => {

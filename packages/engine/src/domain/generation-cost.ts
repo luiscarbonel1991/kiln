@@ -114,6 +114,13 @@ const TOKEN_PRICES: Record<string, TokenPrices> = {
     textOut: 12,
     imageOut: 120,
   },
+  "google/gemini-omni-1.2-flash": {
+    textIn: 1.5,
+    imageIn: 1.5,
+    textOut: 9,
+    imageOut: 0,
+    videoOut: 12,
+  },
   "google/gemini-omni-1.1-flash": {
     textIn: 1.5,
     imageIn: 1.5,
@@ -427,13 +434,16 @@ export function estimateScenes(
 // Omni Flash bills tokens: 5,792 video tokens a second at 720p, at $17.50 per
 // 1M (Google's pricing page, 2026-10-30; measured exactly on 2026-10-31), so
 // $0.1014 a second, plus its input and thinking, allowed per clip (measured
-// 1,233 in and 352 thinking, $0.005). Its finished clips are costed from the
-// usage Google reports. Veo 3.1 (shut down) and Sora (retired) keep their
-// rates so old outputs keep their cost.
+// 1,233 in and 352 thinking, $0.005). Omni 1.2 Flash bills $12 per 1M video
+// tokens: 5,792 a second at 720p ($0.0695) and 8,688 at 1080p ($0.1043), with
+// the same allowance per clip (Google's pricing page, 2026-12-11). Finished
+// clips are costed from the usage Google reports. Veo 3.1 (shut down) and Sora
+// (retired) keep their rates so old outputs keep their cost.
 const VIDEO_PER_SECOND: Record<
   string,
   Partial<Record<VideoResolution, number>>
 > = {
+  "google/gemini-omni-1.2-flash": { "720p": 0.0695, "1080p": 0.1043 },
   "google/gemini-omni-1.1-flash": { "720p": 0.1014 },
   "google/veo-3.1-generate-preview": { "720p": 0.4, "1080p": 0.4 },
   "google/veo-3.1-fast-generate-preview": { "720p": 0.1, "1080p": 0.12 },
@@ -443,6 +453,7 @@ const VIDEO_PER_SECOND: Record<
 };
 
 const VIDEO_PER_CLIP: Record<string, number> = {
+  "google/gemini-omni-1.2-flash": 0.01,
   "google/gemini-omni-1.1-flash": 0.01,
 };
 
