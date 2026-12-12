@@ -1118,6 +1118,73 @@ describe.skipIf(!enabled)(
       });
     });
 
+    it("a studio clip's row keeps the model that answered, and says when it has no price", async () => {
+      const solo = await db.maker.create({
+        data: {
+          slug: `${slug}-answered`,
+          name: "Answered test",
+          monthlyCapCents: 200,
+        },
+      });
+      try {
+        const open = () =>
+          repo.reserveDirectCall({
+            makerId: solo.id,
+            provider: "google",
+            model: "gemini-omni-1.2-flash",
+            estimateMicros: 357_500,
+          });
+        const tokens = {
+          inputTextTokens: 133,
+          inputImageTokens: 1100,
+          outputTokens: 28960,
+          outputTextTokens: 352,
+        };
+        const note =
+          "Google answered Gemini Omni 1.2 Flash with gemini-omni-1.3-flash, which Kiln has no price for: this clip counts at its estimate.";
+        const unpriced = await open();
+        await repo.markDirectCall(unpriced);
+        await repo.closeDirectCall(unpriced, {
+          usage: { ...tokens, answered: "gemini-omni-1.3-flash" },
+          actualMicros: null,
+          note,
+        });
+        const closed = (id: string) =>
+          db.generationJob.findUniqueOrThrow({
+            where: { id },
+            select: {
+              status: true,
+              actualMicros: true,
+              error: true,
+              usage: true,
+            },
+          });
+        expect(await closed(unpriced)).toMatchObject({
+          status: "done",
+          actualMicros: null,
+          error: note,
+          usage: { answered: "gemini-omni-1.3-flash" },
+        });
+        // Counted at its estimate, as the queue counts it.
+        expect((await repo.budget(solo.id)).spentMicros).toBe(357_500);
+        // A clip answered by the model asked carries no line.
+        const plain = await open();
+        await repo.markDirectCall(plain);
+        await repo.closeDirectCall(plain, {
+          usage: tokens,
+          actualMicros: 352_538,
+        });
+        expect(await closed(plain)).toMatchObject({
+          status: "done",
+          actualMicros: 352_538,
+          error: null,
+        });
+      } finally {
+        await db.generationJob.deleteMany({ where: { makerId: solo.id } });
+        await db.maker.delete({ where: { id: solo.id } });
+      }
+    });
+
     it("deleting the project keeps the month's spend", async () => {
       const spentBefore = (await repo.budget(makerId)).spentMicros;
       expect(spentBefore).toBeGreaterThan(0);

@@ -148,14 +148,50 @@ describe("direct spend", () => {
         return { ...video, model: "gemini-omni-1.1-flash", usage };
       },
     );
-    // Reserved at 1.2's 5 s price; costed at 1.1's, which answered.
+    // Reserved at 1.2's 5 s price; costed at 1.1's, which answered, and the
+    // row keeps which model that was.
     expect(reserveDirectCall).toHaveBeenCalledWith(
       expect.objectContaining({ estimateMicros: 357_500 }),
     );
     expect(closeDirectCall).toHaveBeenCalledWith("row-1", {
-      usage,
+      usage: { ...usage, answered: "gemini-omni-1.1-flash" },
       actualMicros: 511_818,
     });
+    const [, closed] = closeDirectCall.mock.calls[0] as unknown as [
+      string,
+      { note?: string },
+    ];
+    expect(closed.note).toBeUndefined();
+  });
+
+  it("a studio video answered by a model Kiln has no price for counts at its estimate, and its row says so", async () => {
+    const usage = {
+      inputTextTokens: 133,
+      inputImageTokens: 1100,
+      outputTokens: 28960,
+      outputTextTokens: 352,
+    };
+    await withDirectSpend(
+      { id: "maker-1" },
+      videoCall(OMNI, 5),
+      async (beforeCall) => {
+        await beforeCall();
+        return { ...video, model: "gemini-omni-1.3-flash", usage };
+      },
+    );
+    expect(closeDirectCall).toHaveBeenCalledTimes(1);
+    expect(closeDirectCall).toHaveBeenCalledWith("row-1", {
+      usage: { ...usage, answered: "gemini-omni-1.3-flash" },
+      actualMicros: null,
+      note: expect.stringContaining(
+        "Google answered Gemini Omni 1.2 Flash with gemini-omni-1.3-flash",
+      ),
+    });
+    const [, closed] = closeDirectCall.mock.calls[0] as unknown as [
+      string,
+      { note?: string },
+    ];
+    expect(closed.note).toEqual(expect.stringContaining("estimate"));
   });
 
   it("a model its provider no longer lists is refused before anything is reserved", async () => {

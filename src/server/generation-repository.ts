@@ -840,11 +840,12 @@ export async function markDirectCall(id: string): Promise<void> {
 }
 
 // Close a direct call's row: its measured cost, or its failure (by the queue's
-// rule: an answered error counts nothing, no answer counts at the estimate).
+// rule: an answered error counts nothing, no answer counts at the estimate). A
+// made call may keep a line, as a finished job does (completeJob).
 export async function closeDirectCall(
   id: string,
   outcome:
-    | { usage: unknown; actualMicros: number | null }
+    | { usage: unknown; actualMicros: number | null; note?: string }
     | { error: string; mayBeCharged: boolean },
 ): Promise<void> {
   if ("error" in outcome) {
@@ -863,7 +864,12 @@ export async function closeDirectCall(
   await recordCost(id, outcome.usage, outcome.actualMicros);
   await db.generationJob.updateMany({
     where: { id, status: "running" },
-    data: { status: "done", finishedAt: new Date(), leaseUntil: null },
+    data: {
+      status: "done",
+      finishedAt: new Date(),
+      leaseUntil: null,
+      ...(outcome.note ? { error: outcome.note } : {}),
+    },
   });
 }
 
