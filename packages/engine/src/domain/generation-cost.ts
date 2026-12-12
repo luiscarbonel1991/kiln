@@ -434,14 +434,15 @@ export function estimateScenes(
 }
 
 // Video is priced by the second rendered, at a price per resolution. Gemini
-// Omni Flash bills tokens: 5,792 video tokens a second at 720p, at $17.50 per
-// 1M (Google's pricing page, 2026-10-30; measured exactly on 2026-10-31), so
-// $0.1014 a second, plus its input and thinking, allowed per clip (measured
-// 1,233 in and 352 thinking, $0.005). Omni 1.2 Flash bills $12 per 1M video
-// tokens: 5,792 a second at 720p ($0.0695) and 8,688 at 1080p ($0.1043), with
-// the same allowance per clip (Google's pricing page, 2026-12-11). Finished
-// clips are costed from the usage Google reports. Veo 3.1 (shut down) and Sora
-// (retired) keep their rates so old outputs keep their cost.
+// Omni 1.1 Flash (retired 2026-12-10) bills tokens: 5,792 video tokens a
+// second at 720p, at $17.50 per 1M (Google's pricing page, 2026-10-30;
+// measured exactly on 2026-10-31), so $0.1014 a second, plus its input and
+// thinking, allowed per clip (measured 1,233 in and 352 thinking, $0.005).
+// Omni 1.2 Flash bills $12 per 1M video tokens: 5,792 a second at 720p
+// ($0.0695) and 8,688 at 1080p ($0.1043), with the same allowance per clip
+// (Google's pricing page, 2026-12-11). Finished clips are costed from the
+// usage Google reports. Omni 1.1 Flash (retired), Veo 3.1 (shut down) and
+// Sora (retired) keep their rates so old outputs keep their cost.
 const VIDEO_PER_SECOND: Record<
   string,
   Partial<Record<VideoResolution, number>>
