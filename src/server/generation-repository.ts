@@ -1119,12 +1119,12 @@ export async function sessionSpend(
   return { spentMicros: row.spent, queuedMicros: row.queued };
 }
 
-// What produced each of these outputs: the queue job that finished with it
-// (its prompt, model and measured cost), for a delivery's manifest.
 // The model a provider answered with, when it named another than the one
 // asked for (a clip's usage, generation-worker.ts).
 const Answered = z.object({ answered: z.string().min(1) });
 
+// What produced each of these outputs: the queue job that finished with it
+// (its prompt, model and measured cost), for a delivery's manifest.
 export async function outputSources(
   maker: MakerRef,
   projectId: string,
