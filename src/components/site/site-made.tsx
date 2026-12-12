@@ -269,7 +269,7 @@ export function SiteMade({ kit }: { kit: SiteKit }) {
         <div className="kl-moves-copy">
           <h2 id="video-title">Then it moves.</h2>
           <p>
-            A video model animates a scene you approved, 3 to 10 seconds, the
+            A video model animates a scene you approved, 3 to 15 seconds, the
             product exactly as photographed. This one is {kit.video.seconds}{" "}
             seconds and cost {money(kit.video.cost)}.
           </p>
