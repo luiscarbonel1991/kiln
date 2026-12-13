@@ -67,8 +67,14 @@ export type SettingGenerationRequest = z.infer<typeof SettingGenerationRequest>;
 export const GenerationRequest = z.discriminatedUnion("kind", [
   ImageGenerationRequest,
   VideoGenerationRequest,
+  SettingGenerationRequest,
 ]);
 export type GenerationRequest = z.infer<typeof GenerationRequest>;
+
+// The kind of model a request runs on: a setting is an image.
+export function modelKindOf(request: GenerationRequest): "image" | "video" {
+  return request.kind === "video" ? "video" : "image";
+}
 
 // A request's model as the maker reads it before spending: "GPT Image 2
 // medium 2K", "Gemini Omni 1.2 Flash 720p".

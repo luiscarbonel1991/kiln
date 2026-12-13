@@ -80,6 +80,7 @@ export {
   buildGenerationRequest,
   buildVersionRequest,
   GenerationRequest,
+  modelKindOf,
   requestModelLabel,
   SettingGenerationRequest,
 } from "@/domain/generation-request";

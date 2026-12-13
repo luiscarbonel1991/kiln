@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { costFromUsage, toMicros } from "@/domain/generation-cost";
+import type { SceneMarker } from "@/domain/scene-marker";
 import type {
   EditBytesResult,
   ImageProvider,
@@ -1218,5 +1220,418 @@ describe("the key a job's call ran on", () => {
     const { d } = deps({ mode: "mock", keyId } as Partial<WorkerDeps>);
     await runJob(d, { ...claimed("a"), memberId: "m-bob" });
     expect(d.markCallStarted).toHaveBeenCalledWith("a", "t-a", null);
+  });
+});
+
+describe("setting jobs", () => {
+  const settingRequest = {
+    kind: "setting",
+    prompt:
+      "A real photograph of a place, with nothing placed in it but one marker: a hallway.",
+    negative: "text, logos, people, any other magenta or pink object",
+    model: {
+      provider: "openai",
+      model: "gpt-image-2",
+      aspect: "4:5",
+      size: "2k",
+      guidance: 7.5,
+      strength: 0.65,
+    },
+    marker: {
+      colour: "#ff00ff",
+      colourName: "magenta",
+      size: { w: 5, h: 3, d: 0.25, unit: "in" },
+      shape: "rounded rectangle plaque",
+      view: "front",
+      camera: "eye",
+      distance: null,
+      place: "beside a front door",
+    },
+  };
+  const settingJob = (
+    id: string,
+    attempt = 1,
+    route: unknown = null,
+  ): ClaimedJob => ({
+    ...claimed(id, attempt, route),
+    cardId: `setting:etsy.${id}`,
+    request: settingRequest,
+  });
+  const record = (status: SceneMarker["status"]): SceneMarker =>
+    ({
+      v: 1,
+      finder: "colour-1",
+      status,
+      asked: settingRequest.marker,
+      scene: { width: 1600, height: 2000 },
+      ...(status === "found"
+        ? {
+            found: {
+              box: { x: 600, y: 700, w: 400, h: 240 },
+              corners: {
+                tl: [600, 700],
+                tr: [999, 700],
+                br: [999, 939],
+                bl: [600, 939],
+              },
+              areaPx: 96_000,
+              fill: 1,
+              maskUrl: "https://storage/masks/m.png",
+              pxPerUnit: 80,
+              aspect: { asked: 5 / 3, seen: 400 / 240 },
+            },
+          }
+        : {}),
+      others: status === "ambiguous" ? 1 : 0,
+      checkedAt: "2026-12-12T10:00:00.000Z",
+    }) as SceneMarker;
+  const usage = {
+    inputTextTokens: 240,
+    inputImageTokens: 0,
+    outputTokens: 4200,
+  };
+  const answer: EditBytesResult = {
+    bytes: new Uint8Array([7, 7, 7]),
+    mime: "image/png",
+    model: "gpt-image-2",
+    usage,
+  };
+
+  function settingDeps(
+    overrides: Partial<WorkerDeps> = {},
+    marker: SceneMarker = record("found"),
+  ) {
+    const made = deps({
+      storeAsset: vi.fn(async (_b: Uint8Array, _m: string, prefix: string) => {
+        made.calls.push("store");
+        return `https://storage/${prefix}/out.png`;
+      }),
+      ...overrides,
+    });
+    const generateBytes = vi.fn(
+      async (
+        _input: unknown,
+        options: EditOptions,
+      ): Promise<EditBytesResult> => {
+        await options.beforeCall?.();
+        made.calls.push("generate");
+        return answer;
+      },
+    );
+    const markSetting = vi.fn(async () => {
+      made.calls.push("marker");
+      return marker;
+    });
+    const provider = {
+      id: "openai",
+      editBytes: made.editBytes,
+      generateBytes,
+    } as unknown as ImageProvider;
+    made.d.provider = () => provider;
+    (made.d as WorkerDeps & { markSetting?: unknown }).markSetting =
+      markSetting;
+    return { ...made, generateBytes, markSetting };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("marks the call, records its cost at the answering model's prices, stores it under settings/, finds the marker, then completes with the record and writes no check", async () => {
+    const checkTake = vi.fn(async () => null);
+    const { d, calls, generateBytes, editBytes, markSetting } = settingDeps({
+      checkTake,
+    });
+    generateBytes.mockImplementationOnce(async (_input, options) => {
+      await options.beforeCall?.();
+      calls.push("generate");
+      return { ...answer, model: "gpt-image-1.5" };
+    });
+    await runJob(d, settingJob("hero"));
+    expect(calls).toEqual([
+      "mark",
+      "generate",
+      "cost",
+      "store",
+      "marker",
+      "complete",
+    ]);
+    expect(generateBytes).toHaveBeenCalledTimes(1);
+    expect(generateBytes.mock.calls[0][0]).toEqual({
+      prompt: settingRequest.prompt,
+      negative: settingRequest.negative,
+      model: settingRequest.model,
+      marker: { w: 5, h: 3 },
+    });
+    expect(generateBytes.mock.calls[0][1]).toMatchObject({
+      timeoutMs: 180_000,
+    });
+    expect(editBytes).not.toHaveBeenCalled();
+    expect(d.recordCost).toHaveBeenCalledWith(
+      "hero",
+      usage,
+      toMicros(
+        costFromUsage({ provider: "openai", model: "gpt-image-1.5" }, usage) ??
+          0,
+      ),
+    );
+    expect(d.storeAsset).toHaveBeenCalledWith(
+      answer.bytes,
+      "image/png",
+      "settings",
+    );
+    expect(markSetting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "setting",
+        marker: settingRequest.marker,
+      }),
+      {
+        url: "https://storage/settings/out.png",
+        bytes: answer.bytes,
+        mime: "image/png",
+      },
+    );
+    expect(d.completeJob).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(d.completeJob).mock.calls[0]).toEqual([
+      "hero",
+      "t-hero",
+      "https://storage/settings/out.png",
+      null,
+      undefined,
+      record("found"),
+    ]);
+    expect(d.failJob).not.toHaveBeenCalled();
+  });
+
+  it("never runs the take check or the look on a setting", async () => {
+    const checkTake = vi.fn(async () => null);
+    const lookAtScene = vi.fn();
+    const { d } = settingDeps({
+      checkTake,
+      lookAtScene,
+    } as Partial<WorkerDeps>);
+    await runJob(d, {
+      ...settingJob("hero"),
+      request: {
+        ...settingRequest,
+        look: { provider: "openai", model: "gpt-6.1-sol" },
+      },
+    });
+    expect(checkTake).not.toHaveBeenCalled();
+    expect(lookAtScene).not.toHaveBeenCalled();
+    expect(d.completeJob).toHaveBeenCalledTimes(1);
+  });
+
+  it("a missing, ambiguous or cut-off marker still completes the job as done, and nothing is queued again", async () => {
+    for (const status of ["missing", "ambiguous", "cut-off"] as const) {
+      const { d } = settingDeps({}, record(status));
+      await runJob(d, settingJob("hero"));
+      expect(d.failJob).not.toHaveBeenCalled();
+      expect(d.fallBack).not.toHaveBeenCalled();
+      expect(vi.mocked(d.completeJob).mock.calls).toEqual([
+        [
+          "hero",
+          "t-hero",
+          "https://storage/settings/out.png",
+          null,
+          undefined,
+          record(status),
+        ],
+      ]);
+    }
+  });
+
+  it("a marker step that throws or stalls lands the setting unchecked, never failed", async () => {
+    const thrown = settingDeps();
+    thrown.markSetting.mockRejectedValueOnce(new Error("finder crashed"));
+    await runJob(thrown.d, settingJob("a"));
+    expect(thrown.d.failJob).not.toHaveBeenCalled();
+    const landed = vi.mocked(thrown.d.completeJob).mock.calls[0];
+    expect(landed.slice(0, 5)).toEqual([
+      "a",
+      "t-a",
+      "https://storage/settings/out.png",
+      null,
+      undefined,
+    ]);
+    expect(landed[5]).toMatchObject({
+      status: "unchecked",
+      why: "error",
+      asked: settingRequest.marker,
+    });
+
+    // No marker step at all reads the same.
+    const none = settingDeps();
+    (none.d as WorkerDeps & { markSetting?: unknown }).markSetting = undefined;
+    await runJob(none.d, settingJob("b"));
+    expect(none.d.failJob).not.toHaveBeenCalled();
+    expect(vi.mocked(none.d.completeJob).mock.calls[0][5]).toMatchObject({
+      status: "unchecked",
+      why: "error",
+    });
+  });
+
+  it("storage is retried in-process, never the paid call", async () => {
+    let tries = 0;
+    const { d, generateBytes } = settingDeps({
+      storeAsset: vi.fn(async () => {
+        tries++;
+        if (tries < 3) throw new Error("S3 hiccup");
+        return "https://storage/settings/out.png";
+      }),
+    });
+    await runJob(d, settingJob("a"));
+    expect(generateBytes).toHaveBeenCalledTimes(1);
+    expect(d.storeAsset).toHaveBeenCalledTimes(3);
+    expect(d.completeJob).toHaveBeenCalledTimes(1);
+
+    const down = settingDeps({
+      storeAsset: vi.fn(async () => {
+        throw new Error("S3 down");
+      }),
+    });
+    await runJob(down.d, settingJob("b"));
+    expect(down.generateBytes).toHaveBeenCalledTimes(1);
+    expect(down.d.recordCost).toHaveBeenCalled();
+    expect(down.markSetting).not.toHaveBeenCalled();
+    expect(down.d.failJob).toHaveBeenCalledWith("b", "t-b", "S3 down", {
+      retry: false,
+      mayBeCharged: true,
+    });
+  });
+
+  it("an answered failure is retried once; a call with no answer is final, never retried", async () => {
+    const busy = Object.assign(new Error("busy"), { status: 503 });
+    const first = settingDeps();
+    first.generateBytes.mockImplementationOnce(answering(busy));
+    await runJob(first.d, settingJob("a", 1));
+    expect(first.d.failJob).toHaveBeenCalledWith("a", "t-a", "busy", {
+      retry: true,
+      mayBeCharged: false,
+    });
+
+    const second = settingDeps();
+    second.generateBytes.mockImplementationOnce(answering(busy));
+    await runJob(second.d, settingJob("a", 2));
+    expect(second.d.failJob).toHaveBeenCalledWith("a", "t-a", "busy", {
+      retry: false,
+      mayBeCharged: false,
+    });
+
+    const silent = settingDeps();
+    silent.generateBytes.mockImplementationOnce(
+      answering(new Error("Request timed out.")),
+    );
+    await runJob(silent.d, settingJob("a", 1));
+    expect(silent.d.failJob).toHaveBeenCalledWith(
+      "a",
+      "t-a",
+      expect.stringContaining("may have been charged"),
+      { retry: false, mayBeCharged: true },
+    );
+    expect(silent.d.completeJob).not.toHaveBeenCalled();
+
+    // A paid answer without an image keeps its cost and fails for good.
+    const empty = settingDeps();
+    empty.generateBytes.mockImplementationOnce(async (_input, options) => {
+      await options.beforeCall?.();
+      return { ...answer, bytes: null };
+    });
+    await runJob(empty.d, settingJob("a", 1));
+    expect(empty.d.recordCost).toHaveBeenCalled();
+    expect(empty.d.failJob).toHaveBeenCalledWith(
+      "a",
+      "t-a",
+      "The provider returned no image.",
+      { retry: false, mayBeCharged: true },
+    );
+  });
+
+  it("an answered failure another model may fix moves the setting down its route, as a scene", async () => {
+    const flash = {
+      provider: "google" as const,
+      model: "gemini-3.1-flash-image",
+    };
+    const { d, generateBytes } = settingDeps();
+    generateBytes.mockImplementationOnce(
+      answering(Object.assign(new Error("busy"), { status: 503 })),
+    );
+    await runJob(d, settingJob("a", 1, { next: [flash], switched: [] }));
+    expect(d.fallBack).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "a", cardId: "setting:etsy.a" }),
+      { to: flash, rest: [], reason: "OpenAI answered 503" },
+      d.runnable,
+    );
+    expect(d.failJob).not.toHaveBeenCalled();
+
+    const silent = settingDeps();
+    silent.generateBytes.mockImplementationOnce(
+      answering(new Error("Request timed out.")),
+    );
+    await runJob(silent.d, settingJob("b", 1, { next: [flash], switched: [] }));
+    expect(silent.d.fallBack).not.toHaveBeenCalled();
+  });
+
+  it("no key in reach: refused before the call, in the queue's words", async () => {
+    const keyInReach = vi.fn(() => false);
+    const { d, generateBytes } = settingDeps({
+      keyInReach,
+    } as Partial<WorkerDeps>);
+    await runJob(d, { ...settingJob("a", 1), memberId: "m-bob" });
+    expect(keyInReach).toHaveBeenCalledWith("openai");
+    expect(generateBytes).not.toHaveBeenCalled();
+    expect(d.markCallStarted).not.toHaveBeenCalled();
+    expect(vi.mocked(d.failJob).mock.calls.map((c) => c.slice(0, 4))).toEqual([
+      [
+        "a",
+        "t-a",
+        "Not run: the person who queued it has no OpenAI key they can use now, so nothing was spent.",
+        { retry: false, mayBeCharged: false },
+      ],
+    ]);
+  });
+
+  it("a lost lease before the call spends nothing", async () => {
+    const { d, calls, generateBytes } = settingDeps({
+      markCallStarted: vi.fn(async () => false),
+    });
+    await runJob(d, settingJob("a", 1));
+    expect(calls).not.toContain("generate");
+    expect(generateBytes).toHaveBeenCalledTimes(1);
+    expect(d.recordCost).not.toHaveBeenCalled();
+    expect(d.storeAsset).not.toHaveBeenCalled();
+    expect(d.failJob).toHaveBeenCalledWith(
+      "a",
+      "t-a",
+      expect.stringContaining("nothing was spent"),
+      { retry: false, mayBeCharged: false },
+    );
+
+    const capped = settingDeps({ overCap: vi.fn(async () => true) });
+    await runJob(capped.d, settingJob("b", 1));
+    expect(capped.generateBytes).not.toHaveBeenCalled();
+    expect(capped.d.failJob).toHaveBeenCalledWith(
+      "b",
+      "t-b",
+      "This month's spending cap was reached.",
+      { retry: false, mayBeCharged: false },
+    );
+  });
+
+  it("a provider without a text-to-image queue call is refused before any call", async () => {
+    const { d, editBytes } = settingDeps();
+    const bare = { id: "openai", editBytes } as unknown as ImageProvider;
+    d.provider = () => bare;
+    await runJob(d, settingJob("a", 1));
+    expect(editBytes).not.toHaveBeenCalled();
+    expect(d.markCallStarted).not.toHaveBeenCalled();
+    expect(d.completeJob).not.toHaveBeenCalled();
+    // Refused as a queued edit is on a provider without one.
+    expect(d.failJob).toHaveBeenCalledWith(
+      "a",
+      "t-a",
+      expect.stringMatching(/^openai cannot /),
+      expect.objectContaining({ mayBeCharged: false }),
+    );
   });
 });

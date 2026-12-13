@@ -12,6 +12,7 @@ import {
   buildVersionRequest,
   buildVideoRequest,
   type GenerationRequest,
+  modelKindOf,
   VideoNeedsScene,
 } from "@/domain/generation-request";
 import { destinationImageSize, sizeOn } from "@/domain/image-size";
@@ -128,11 +129,13 @@ export function runnableEntry(
   unlisted: UnlistedModels = NONE_UNLISTED,
 ): boolean {
   return (
-    checkModel(entry, request.kind).ok &&
+    checkModel(entry, modelKindOf(request)).ok &&
     canRunRequest(entry, request) &&
     (providerMode() === "mock" || hasProviderKey(entry.provider)) &&
     (request.kind === "image" ||
-      getVideoProvider(entry.provider) !== undefined) &&
+      (request.kind === "setting"
+        ? getImageProvider(entry.provider).generateBytes !== undefined
+        : getVideoProvider(entry.provider) !== undefined)) &&
     unlistedSince(unlisted, entry) === null
   );
 }
@@ -454,7 +457,7 @@ export async function estimateProjectCards(
       model: request.model.model,
       label: modelLabel(request.model),
       quality:
-        request.kind === "image"
+        request.kind !== "video"
           ? (imagePrice(request.model)?.quality ?? null)
           : null,
       resolution:

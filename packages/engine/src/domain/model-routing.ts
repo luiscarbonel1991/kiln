@@ -480,6 +480,17 @@ export function canRunRequest(
     return estimateVideo(entry, request.durationSec) !== null;
   }
   const caps = PROVIDER_CAPABILITIES[entry.provider];
+  // A setting is drawn from text alone: no reference to take.
+  if (request.kind === "setting") {
+    if (!caps.generate) return false;
+    return (
+      estimateGeneration(
+        { ...entry, size: request.model.size },
+        request.model.aspect,
+        0,
+      ) !== null
+    );
+  }
   if (!caps.edit || request.imageInputs.length > caps.maxRefs) return false;
   return (
     estimateGeneration(
@@ -504,7 +515,7 @@ export function worstCase(
         : (estimateGeneration(
             routed.model,
             routed.model.aspect,
-            routed.imageInputs.length,
+            routed.kind === "setting" ? 0 : routed.imageInputs.length,
           )?.max ?? null);
     if (usd === null) return null;
     worst = Math.max(worst, usd);
