@@ -80,3 +80,59 @@ describe("projectCost", () => {
     });
   });
 });
+
+describe("a frame's settings in its cost", () => {
+  it("a frame's spend includes its settings; its takes do not count them", () => {
+    const cost = projectCost(
+      launch(),
+      new Map([
+        ["etsy.hero", { spentMicros: 120_000, takes: 2 }],
+        ["setting:etsy.hero", { spentMicros: 70_000, takes: 1 }],
+        ["setting:etsy.in-use", { spentMicros: 70_000, takes: 1 }],
+      ]),
+    );
+    const etsy = cost.destinations[0];
+    expect(etsy.frames.find((f) => f.slotKey === "hero")).toMatchObject({
+      spentMicros: 190_000,
+      takes: 2,
+      settings: 1,
+    });
+    expect(etsy.frames.find((f) => f.slotKey === "in-use")).toMatchObject({
+      spentMicros: 70_000,
+      takes: 0,
+      settings: 1,
+    });
+    expect(etsy.frames.find((f) => f.slotKey === "lifestyle")).toMatchObject({
+      spentMicros: 0,
+      takes: 0,
+      settings: 0,
+    });
+    expect(etsy).toMatchObject({ spentMicros: 260_000, takes: 2 });
+    expect(cost).toMatchObject({
+      spentMicros: 260_000,
+      takes: 2,
+      otherMicros: 0,
+    });
+  });
+
+  it("a setting of a frame switched off or dropped falls in other, and adds no take", () => {
+    const plan = withSlotOff(
+      launch(),
+      { destinationId: "etsy", slotKey: "in-use" },
+      true,
+    );
+    const cost = projectCost(
+      plan,
+      new Map([
+        ["setting:etsy.in-use", { spentMicros: 70_000, takes: 1 }],
+        ["setting:etsy.gone", { spentMicros: 30_000, takes: 1 }],
+      ]),
+    );
+    expect(cost.destinations[0].spentMicros).toBe(0);
+    expect(cost).toMatchObject({
+      otherMicros: 100_000,
+      spentMicros: 100_000,
+      takes: 0,
+    });
+  });
+});
