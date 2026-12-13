@@ -78,6 +78,7 @@ import {
   skippedFrames,
   slotCardId,
   slotState,
+  takesPlace,
   type VideoSettings,
   videoSettings,
 } from "@/domain/plan";
@@ -110,7 +111,6 @@ import { dayLabel, resultsView } from "@/lib/results-view";
 import {
   type TunePlace,
   type TuneView,
-  takesPlace,
   tuneLook,
   tuneView,
 } from "@/lib/slot-tune";

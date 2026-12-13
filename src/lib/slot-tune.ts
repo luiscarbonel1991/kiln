@@ -2,7 +2,12 @@ import type { Card } from "@/domain/card";
 import { colourTextWarning } from "@/domain/colour-text";
 import { type ImageSize, modelEntry } from "@/domain/model-defaults";
 import { type Route, takeEstimate } from "@/domain/model-routing";
-import type { PlanSlot, ProjectPlan, SlotView } from "@/domain/plan";
+import {
+  type PlanSlot,
+  type ProjectPlan,
+  type SlotView,
+  takesPlace,
+} from "@/domain/plan";
 import { projectLook } from "@/domain/plan-look";
 import { colourOf, type Product } from "@/domain/product";
 import {
@@ -183,11 +188,6 @@ export interface TunePlace {
   // A place of use of the product, or one a market brief note suggests.
   from: "product" | "brief";
 }
-
-// A scene takes a place when its own scene names one, or when it offers a
-// setting (a hero, which stands in its place once it has one).
-export const takesPlace = (slot: PlanSlot) =>
-  slot.knobs?.setting !== undefined || (slot.scene ?? "").includes("{use}");
 
 export function tuneView(input: {
   slot: PlanSlot;
