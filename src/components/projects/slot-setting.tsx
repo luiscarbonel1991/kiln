@@ -130,7 +130,9 @@ export function SettingPanel({
           rel="noopener noreferrer"
           data-testid={`${id}-image`}
           aria-label="Open the setting full size"
-          className="relative mx-auto block w-full max-w-[14rem] overflow-hidden rounded-render ring-1 ring-border-soft"
+          // shrink-0: a flex child of the scrolling popover would otherwise be
+          // squeezed below its aspect, and the setting read as squashed.
+          className="relative mx-auto block w-full max-w-[14rem] shrink-0 overflow-hidden rounded-render ring-1 ring-border-soft"
           style={
             sized ? { aspectRatio: `${image.width} / ${image.height}` } : {}
           }
@@ -141,7 +143,7 @@ export function SettingPanel({
             alt="The setting, with its marker where the product goes"
             className={cn(
               "block w-full",
-              sized ? "absolute inset-0 h-full" : "h-auto",
+              sized ? "absolute inset-0 h-full object-cover" : "h-auto",
             )}
           />
           {setting.outline && sized ? (

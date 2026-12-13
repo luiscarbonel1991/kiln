@@ -227,6 +227,17 @@ describe("the setting's control, as drawn", () => {
     expect(link).toMatch(/rel="[^"]*noopener/);
   });
 
+  it("the thumbnail keeps the setting's own aspect: it never shrinks in the panel and its image covers it", () => {
+    const markup = draw(FOUND);
+    const link = tagOf(markup, "setting-etsy-hero-image");
+    expect(link).toMatch(/aspect-ratio:\s*1600 \/ 2000/);
+    expect(link).toMatch(/class="[^"]*\bshrink-0\b/);
+    const img = elementOf(markup, "setting-etsy-hero-image").match(
+      /<img\b[^>]*>/,
+    )?.[0];
+    expect(img).toMatch(/class="[^"]*\bobject-cover\b/);
+  });
+
   it("look again shows only when the marker was not looked at", () => {
     expect(draw(UNCHECKED)).toContain(
       'data-testid="setting-etsy-hero-look-again"',
