@@ -186,6 +186,28 @@ describe("the panel, state by reader", () => {
     expect(views[0]).toEqual(views[1]);
   });
 
+  it("only the owner reading a blocked provider is handed where its key goes", () => {
+    const blocked = providerBlock(
+      notes({ keyPresent: false }),
+      "openai",
+      "live",
+      OWNER,
+    );
+    expect(panel({ state: "none", blocked, owner: true }).providers).toBe(
+      "/settings#providers",
+    );
+    expect(
+      panel({ state: "none", blocked, owner: false }).providers,
+    ).toBeNull();
+    expect(
+      panel({ state: "none", blocked: null, owner: true }).providers,
+    ).toBeNull();
+    // A setting on its way has no block to fix.
+    expect(
+      panel({ state: "queued", blocked, owner: true }).providers,
+    ).toBeNull();
+  });
+
   it("the size line names where the setting stands, when its direction names a place", () => {
     expect(
       panel({ state: "none", place: "beside a front door" }).sizeLine,
@@ -458,6 +480,7 @@ describe("the panel, state by reader", () => {
         "make",
         "replaces",
         "lookAgain",
+        "providers",
       ].sort(),
     );
   });

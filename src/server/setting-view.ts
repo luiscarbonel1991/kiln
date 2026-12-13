@@ -72,6 +72,7 @@ export async function frameSettings(
           : null,
       size,
       place: settingPlace(plan, ref, product),
+      owner: context.ask === null,
       price: takeEstimate(
         {
           ...card.model,

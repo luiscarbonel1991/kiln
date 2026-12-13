@@ -188,6 +188,11 @@ describe.skipIf(!enabled)(
       expect(memberBlocked["etsy.lifestyle"].lines).toContain(
         "You have no access to an OpenAI key; ask Ana, or pick a Google model.",
       );
+      // Only the owner is handed where the key goes.
+      expect(ownerBlocked["etsy.lifestyle"].providers).toBe(
+        "/settings#providers",
+      );
+      expect(memberBlocked["etsy.lifestyle"].providers).toBeNull();
       expect(memberBlocked["etsy.lifestyle"].price).toEqual(
         ownerBlocked["etsy.lifestyle"].price,
       );

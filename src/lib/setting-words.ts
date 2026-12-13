@@ -23,6 +23,7 @@ export const SETTING_TITLE = "The setting alone";
 export const SETTING_INTRO =
   "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.";
 const REPLACES = "The new setting replaces this one.";
+const PROVIDERS_HREF = "/settings#providers";
 
 export const SETTING_BUTTON: Record<SettingState, string> = {
   none: "Setting only",
@@ -109,6 +110,9 @@ export interface FrameSettingView {
   make: string | null;
   replaces: boolean;
   lookAgain: boolean;
+  // Where the owner adds or replaces the blocked provider's key; null for a
+  // member (whose line says whom to ask) and when nothing is blocked.
+  providers: string | null;
 }
 
 export function settingPanel(input: {
@@ -123,6 +127,8 @@ export function settingPanel(input: {
   size: string;
   // Where the setting stands (settingPlace); null leaves it out.
   place?: string | null;
+  // Whether the reader is the studio's owner, who can add or replace a key.
+  owner?: boolean;
   price: { typical: number; max: number } | null;
 }): FrameSettingView {
   const { state, marker, url, price } = input;
@@ -169,5 +175,6 @@ export function settingPanel(input: {
     make,
     replaces,
     lookAgain: state === "unchecked" && landed,
+    providers: blocked && input.owner ? PROVIDERS_HREF : null,
   };
 }

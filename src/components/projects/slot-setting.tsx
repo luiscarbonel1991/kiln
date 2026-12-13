@@ -1,6 +1,7 @@
 "use client";
 
 import { SquareDashed } from "lucide-react";
+import Link from "next/link";
 import { Popover } from "radix-ui";
 import { useRef, useState, useTransition } from "react";
 import {
@@ -146,6 +147,18 @@ export function SettingPanel({
             </p>
           ))}
         </div>
+        {setting.providers ? (
+          // The owner's way out of a blocked provider: where its key goes.
+          <Button
+            asChild
+            variant="outline"
+            size="xs"
+            className="self-start"
+            data-testid={`${id}-providers`}
+          >
+            <Link href={setting.providers}>Open Settings → Providers</Link>
+          </Button>
+        ) : null}
       </div>
       {image ? (
         <a

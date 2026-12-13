@@ -84,6 +84,7 @@ const view = (over: Partial<FrameSettingView> = {}): FrameSettingView => ({
   ],
   sizeLine: "marker 5 x 3 in · facing the camera",
   foundLine: null,
+  providers: null,
   image: null,
   outline: null,
   price: { typical: 0.19, max: 0.27 },
@@ -298,6 +299,32 @@ describe("the setting's control, as drawn", () => {
     expect(tagOf(draw(view()), "setting-etsy-hero-status")).toMatch(
       /tabindex="-1"/i,
     );
+  });
+
+  it("the owner's blocked line ends on a link to where the key goes; a member's has none", () => {
+    const line =
+      "OpenAI has no API key: add one in Settings → Providers, or pick a Google model.";
+    const owner = draw(
+      view({
+        lines: [view().lines[0], line],
+        make: null,
+        providers: "/settings#providers",
+      }),
+    );
+    const link = elementOf(owner, "setting-etsy-hero-providers");
+    expect(link.startsWith("<a")).toBe(true);
+    expect(link).toContain('href="/settings#providers"');
+    expect(link).toContain("Open Settings → Providers");
+    const member = draw(
+      view({
+        lines: [
+          view().lines[0],
+          "You have no access to an OpenAI key; ask Ana, or pick a Google model.",
+        ],
+        make: null,
+      }),
+    );
+    expect(member).not.toContain("setting-etsy-hero-providers");
   });
 
   it("the make button carries its price and is gone when the panel offers none", () => {
