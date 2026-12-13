@@ -15,6 +15,7 @@ import type {
   ImageProvider,
 } from "@/providers/interfaces";
 import { mockEditCopy } from "@/providers/mock/edit-copy";
+import { drawMockSetting, mockSettingSize } from "@/providers/mock/setting";
 import { mockDelay, mockOutage, providerMode } from "@/providers/mode";
 import { getOpenAI, hasOpenAIKey } from "@/providers/openai/client";
 import {
@@ -22,8 +23,10 @@ import {
   type GenerationUsage,
   type ImageComposeInput,
   type ImageEditInput,
+  type ImageGenBytesInput,
   type ImageGenInput,
 } from "@/providers/types";
+import { env } from "../../env";
 
 // Mock fallback when OPENAI_API_KEY is absent or KILN_PROVIDERS=mock. Each stub
 // URL is unique, so a re-roll is a new output (approvals compare URLs).
@@ -46,6 +49,13 @@ function mockResult(label: string, model: string): GenerationResult {
 const MOCK_USAGE: GenerationUsage = {
   inputTextTokens: 250,
   inputImageTokens: 1100,
+  outputTokens: 1800,
+};
+
+// A setting sends no image, so a mock one reads none.
+const MOCK_SETTING_USAGE: GenerationUsage = {
+  inputTextTokens: 250,
+  inputImageTokens: 0,
   outputTokens: 1800,
 };
 
@@ -197,6 +207,50 @@ export const openaiImageProvider: ImageProvider = {
     await options.beforeCall?.();
     const r = await getOpenAI().images.edit(
       { ...editParams(input, model), image },
+      { timeout: options.timeoutMs, maxRetries: 0 },
+    );
+    const b64 = r.data?.[0]?.b64_json;
+    return {
+      bytes: b64 ? new Uint8Array(Buffer.from(b64, "base64")) : null,
+      mime: "image/png",
+      model,
+      usage: usageOf(r.usage),
+    };
+  },
+  async generateBytes(
+    input: ImageGenBytesInput,
+    options: { timeoutMs: number; beforeCall?: () => Promise<void> },
+  ): Promise<EditBytesResult> {
+    assertCapability(this, "generate");
+    const model = modelOf(input);
+    if (!hasOpenAIKey()) {
+      // A setting Kiln draws itself, with a marker the finder can read. Only a
+      // mock run marks its call (mock jobs never count).
+      mockOutage("openai");
+      const mock = providerMode() === "mock";
+      if (mock) await options.beforeCall?.();
+      await mockDelay();
+      return {
+        bytes: drawMockSetting({
+          ...mockSettingSize(input.model),
+          marker: input.marker ?? { w: 1, h: 1 },
+          variant: env.KILN_MOCK_MARKER,
+        }).png,
+        mime: "image/png",
+        model,
+        usage: mock ? MOCK_SETTING_USAGE : undefined,
+      };
+    }
+    await options.beforeCall?.();
+    const r = await getOpenAI().images.generate(
+      {
+        model,
+        prompt: input.negative
+          ? `${input.prompt}\nAvoid: ${input.negative}`
+          : input.prompt,
+        size: sizeFor(input.model),
+        quality: qualityOf(input),
+      },
       { timeout: options.timeoutMs, maxRetries: 0 },
     );
     const b64 = r.data?.[0]?.b64_json;

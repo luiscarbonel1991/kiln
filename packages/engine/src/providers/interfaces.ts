@@ -21,6 +21,7 @@ import type {
   GenerationUsage,
   ImageComposeInput,
   ImageEditInput,
+  ImageGenBytesInput,
   ImageGenInput,
 } from "@/providers/types";
 
@@ -129,6 +130,13 @@ export interface ImageProvider {
   // request is made.
   editBytes?(
     input: ImageEditInput,
+    options: { timeoutMs: number; beforeCall?: () => Promise<void> },
+  ): Promise<EditBytesResult>;
+  // The queue's text-to-image (a frame's setting), under the same rules as
+  // editBytes: bytes and usage, nothing stored, bounded, no SDK retry, and
+  // `beforeCall` right before the paid request.
+  generateBytes?(
+    input: ImageGenBytesInput,
     options: { timeoutMs: number; beforeCall?: () => Promise<void> },
   ): Promise<EditBytesResult>;
 }
