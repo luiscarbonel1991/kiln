@@ -1,0 +1,241 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  closeSettingStudio,
+  markerRecord,
+  plannedProject,
+  productlessProject,
+  SETTING_URL,
+  settingJob,
+  settingProduct,
+} from "@/server/__tests__/fixtures/setting-project";
+import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
+
+// What the board page is handed about each frame's setting
+// (frameSettings), against the throwaway Postgres: a studio of its own with
+// an owner (Ana) and a member (Bob), setting rows written straight into the
+// table in a mode no worker claims. The props are checked, not the markup.
+const mode = vi.hoisted(() => ({ current: "live" as "live" | "mock" }));
+vi.mock("@/providers/mode", async (original) => ({
+  ...(await original<typeof import("@/providers/mode")>()),
+  providerMode: () => mode.current,
+}));
+
+const MODE = "setting-view-test";
+const enabled =
+  process.env.KILN_DB_TESTS === "1" &&
+  (process.env.DATABASE_URL ?? "").includes("kiln_test");
+
+describe.skipIf(!enabled)(
+  "a frame's setting as the board is handed it (database)",
+  async () => {
+    const { db } = await import("@/lib/db");
+    const { openStudio } = await import(
+      "@/server/__tests__/fixtures/studio-keys"
+    );
+    const { frameSettings } = await import("@/server/setting-view");
+    const { settingCardIds, settingFrames } = await import("@/domain/plan");
+    const { slotCardId } = await import("@/domain/plan");
+    const { ProjectPlan } = await import("@/domain/plan");
+    const { takeEstimate } = await import("@/domain/model-routing");
+
+    let a: Studio;
+    let projectId = "";
+    let bare = "";
+    const stamp = Date.now();
+    const found = markerRecord("found", `view-${stamp}`);
+    const jobIds: string[] = [];
+    const usable = [
+      { provider: "openai" as const, keyPresent: true, lastError: null },
+      { provider: "google" as const, keyPresent: true, lastError: null },
+    ];
+    const noOpenAi = [
+      { provider: "openai" as const, keyPresent: false, lastError: null },
+      { provider: "google" as const, keyPresent: true, lastError: null },
+    ];
+
+    beforeAll(async () => {
+      a = await openStudio(`setv-${stamp}`);
+      const product = await settingProduct(a, `SETV-${stamp}`);
+      projectId = await plannedProject(a, product);
+      bare = await productlessProject(a, product);
+      // The hero's setting landed and its marker was found; the in-use's
+      // failed; the lifestyle has none.
+      jobIds.push(
+        (
+          await settingJob(a, {
+            mode: MODE,
+            projectId,
+            cardId: "setting:etsy.hero",
+            status: "done",
+            outputUrl: SETTING_URL(`view-${stamp}`),
+            marker: found,
+            request: {
+              kind: "setting",
+              prompt: `A real photograph of a place, secret-prompt-${stamp}`,
+              negative: "text",
+              model: {
+                provider: "openai",
+                model: "gpt-image-2",
+                aspect: "1:1",
+                size: "2k",
+              },
+            },
+          })
+        ).jobId,
+        (
+          await settingJob(a, {
+            mode: MODE,
+            projectId,
+            cardId: "setting:etsy.in-use",
+            status: "failed",
+            error: "OpenAI rejected the API key (401).",
+          })
+        ).jobId,
+      );
+    });
+    afterAll(async () => {
+      await closeSettingStudio(a);
+    });
+
+    it("the board is handed the setting's address, outline, sentence and price, never its mask, request, prompt or job", async () => {
+      mode.current = "live";
+      const settings = await frameSettings(a.as(a.ana), projectId, {
+        notes: usable,
+        ask: null,
+        route: null,
+      });
+      const hero = settings["etsy.hero"];
+      expect(hero).toMatchObject({
+        state: "found",
+        button: "Setting · marker found",
+        image: { url: SETTING_URL(`view-${stamp}`), width: 1600, height: 2000 },
+        outline: (found.found as { corners: unknown }).corners,
+        make: "Make another setting",
+        replaces: true,
+        sizeLine: "marker 5 x 3 in · facing the camera",
+      });
+      expect(hero.lines).toContain("Kiln found where your product goes.");
+
+      // The price is the frame's model at 2K along no route, with no look.
+      const card = await db.card.findUniqueOrThrow({
+        where: { projectId_cardId: { projectId, cardId: "etsy.hero" } },
+      });
+      const model = card.model as Parameters<typeof takeEstimate>[0];
+      const slot = ProjectPlan.parse(
+        (await db.project.findUniqueOrThrow({ where: { id: projectId } })).plan,
+      )
+        .destinations.find((d) => d.destinationId === "etsy")
+        ?.slots.find((s) => s.key === "hero");
+      const price = takeEstimate(
+        { ...model, aspect: slot?.aspect ?? model.aspect, size: "2k" },
+        0,
+        null,
+      );
+      expect(hero.price).toEqual({ typical: price?.typical, max: price?.max });
+
+      const sent = JSON.stringify(settings);
+      expect(sent).not.toContain("masks/");
+      expect(sent).not.toContain(
+        `view-${stamp}.png"`.replace("settings", "masks"),
+      );
+      expect(sent).not.toContain("secret-prompt");
+      expect(sent).not.toContain("colour-1");
+      for (const id of jobIds) expect(sent).not.toContain(id);
+      expect(sent).not.toMatch(/"(request|prompt|negative|jobId|maskUrl)"/);
+    });
+
+    it("an owner and a member are handed the same setting and price; only a refusal's words differ", async () => {
+      mode.current = "live";
+      const owner = await frameSettings(a.as(a.ana), projectId, {
+        notes: usable,
+        ask: null,
+        route: null,
+      });
+      const member = await frameSettings(a.as(a.bob), projectId, {
+        notes: usable,
+        ask: "Ana",
+        route: null,
+      });
+      expect(member["etsy.hero"]).toEqual(owner["etsy.hero"]);
+      expect(member["etsy.lifestyle"]).toEqual(owner["etsy.lifestyle"]);
+      // A failure the provider gave: each in their own words.
+      expect(owner["etsy.in-use"].state).toBe("failed");
+      expect(member["etsy.in-use"].state).toBe("failed");
+      expect(member["etsy.in-use"].lines).not.toEqual(
+        owner["etsy.in-use"].lines,
+      );
+      expect(member["etsy.in-use"].lines.join(" ")).toContain("ask Ana");
+
+      // With no OpenAI key in reach a frame with no setting is blocked, in
+      // each reader's words, and offers no button.
+      const ownerBlocked = await frameSettings(a.as(a.ana), projectId, {
+        notes: noOpenAi,
+        ask: null,
+        route: null,
+      });
+      const memberBlocked = await frameSettings(a.as(a.bob), projectId, {
+        notes: noOpenAi,
+        ask: "Ana",
+        route: null,
+      });
+      expect(ownerBlocked["etsy.lifestyle"]).toMatchObject({
+        state: "none",
+        make: null,
+      });
+      expect(ownerBlocked["etsy.lifestyle"].lines).toContain(
+        "OpenAI has no API key: add one in Settings → Providers, or pick a Google model.",
+      );
+      expect(memberBlocked["etsy.lifestyle"].lines).toContain(
+        "You have no access to an OpenAI key; ask Ana, or pick a Google model.",
+      );
+      expect(memberBlocked["etsy.lifestyle"].price).toEqual(
+        ownerBlocked["etsy.lifestyle"].price,
+      );
+
+      // A mock run blocks nothing.
+      mode.current = "mock";
+      const mock = await frameSettings(a.as(a.bob), projectId, {
+        notes: noOpenAi,
+        ask: "Ana",
+        route: null,
+      });
+      expect(mock["etsy.lifestyle"].make).toBe("Make the setting");
+      mode.current = "live";
+    });
+
+    it("a project with no product has no settings; a frame not set in a place has none", async () => {
+      expect(await frameSettings(a.as(a.ana), bare)).toEqual({});
+      const settings = await frameSettings(a.as(a.ana), projectId);
+      const plan = ProjectPlan.parse(
+        (await db.project.findUniqueOrThrow({ where: { id: projectId } })).plan,
+      );
+      const expected = settingFrames(plan)
+        .map((f: { destinationId: string; slotKey: string }) =>
+          slotCardId(f.destinationId, f.slotKey),
+        )
+        .sort();
+      expect(Object.keys(settings).sort()).toEqual(expected);
+      expect(settingCardIds(plan).length).toBeGreaterThan(0);
+      for (const notInPlace of [
+        "etsy.detail",
+        "etsy.gift",
+        "etsy.colours",
+        "etsy.video",
+        "instagram.story",
+        "instagram.post",
+        "instagram.in-place",
+      ]) {
+        expect(settings[notInPlace]).toBeUndefined();
+      }
+    });
+
+    it("another studio's project is handed no settings", async () => {
+      const other = await openStudio(`setv-other-${stamp}`);
+      try {
+        expect(await frameSettings(other.as(other.ana), projectId)).toEqual({});
+      } finally {
+        await closeSettingStudio(other);
+      }
+    });
+  },
+);
