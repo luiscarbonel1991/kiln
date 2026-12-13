@@ -132,7 +132,7 @@ export function SettingPanel({
           aria-label="Open the setting full size"
           // shrink-0: a flex child of the scrolling popover would otherwise be
           // squeezed below its aspect, and the setting read as squashed.
-          className="relative mx-auto block w-full max-w-[14rem] shrink-0 overflow-hidden rounded-render ring-1 ring-border-soft"
+          className="relative mx-auto block w-full max-w-[14rem] shrink-0 overflow-hidden rounded-render shadow-render ring-1 ring-border-soft"
           style={
             sized ? { aspectRatio: `${image.width} / ${image.height}` } : {}
           }

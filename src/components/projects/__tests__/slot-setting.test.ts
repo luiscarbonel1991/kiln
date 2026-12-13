@@ -232,6 +232,8 @@ describe("the setting's control, as drawn", () => {
     const link = tagOf(markup, "setting-etsy-hero-image");
     expect(link).toMatch(/aspect-ratio:\s*1600 \/ 2000/);
     expect(link).toMatch(/class="[^"]*\bshrink-0\b/);
+    // Framed as every render is, with the render shadow.
+    expect(link).toMatch(/class="[^"]*\bshadow-render\b/);
     const img = elementOf(markup, "setting-etsy-hero-image").match(
       /<img\b[^>]*>/,
     )?.[0];
