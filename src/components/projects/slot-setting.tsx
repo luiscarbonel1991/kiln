@@ -175,6 +175,14 @@ export function SettingPanel({
           ) : null}
         </a>
       ) : null}
+      {setting.foundLine ? (
+        <p
+          data-testid={`${id}-found`}
+          className="font-mono text-[0.625rem] text-on-surface-mid"
+        >
+          {setting.foundLine}
+        </p>
+      ) : null}
       {setting.lookAgain ? (
         <Button
           type="button"

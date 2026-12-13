@@ -83,6 +83,7 @@ const view = (over: Partial<FrameSettingView> = {}): FrameSettingView => ({
     "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.",
   ],
   sizeLine: "marker 5 x 3 in · facing the camera",
+  foundLine: null,
   image: null,
   outline: null,
   price: { typical: 0.19, max: 0.27 },
@@ -94,10 +95,8 @@ const view = (over: Partial<FrameSettingView> = {}): FrameSettingView => ({
 const FOUND = view({
   state: "found",
   button: "Setting · marker found",
-  lines: [
-    "Kiln found where your product goes.",
-    "marker 412 x 248 px in a 1600 x 2000 setting",
-  ],
+  lines: ["Kiln found where your product goes."],
+  foundLine: "marker 412 x 248 px in a 1600 x 2000 setting",
   image: { url: URL, width: 1600, height: 2000 },
   outline: CORNERS,
   make: "Make another setting",
@@ -234,6 +233,17 @@ describe("the setting's control, as drawn", () => {
     expect(svg).toMatch(/prov-recipe/);
     // No outline without a found marker.
     expect(draw(UNCHECKED)).not.toMatch(/<polygon\b/);
+  });
+
+  it("where the found marker sits is drawn as a measurement, in mono, not as a sentence", () => {
+    const markup = draw(FOUND);
+    const found = elementOf(markup, "setting-etsy-hero-found");
+    expect(found).toContain("marker 412 x 248 px in a 1600 x 2000 setting");
+    expect(found).toMatch(/class="[^"]*\bfont-mono\b/);
+    expect(elementOf(markup, "setting-etsy-hero-status")).not.toContain(
+      "412 x 248",
+    );
+    expect(draw(UNCHECKED)).not.toContain("setting-etsy-hero-found");
   });
 
   it("the setting opens full size from its thumbnail", () => {

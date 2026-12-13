@@ -175,6 +175,7 @@ describe("the panel, state by reader", () => {
     for (const view of views) {
       expect(said(view)).toEqual([]);
       expect(view.sizeLine).toBe(SIZE_LINE);
+      expect(view.foundLine).toBeNull();
       expect(view.make).toBe("Make the setting");
       expect(view.price).toEqual(PRICE);
       expect(view.image).toBeNull();
@@ -279,10 +280,11 @@ describe("the panel, state by reader", () => {
   it("found: the thumbnail with its outline, where the product goes in pixels, and another setting that replaces it", () => {
     for (const _ of READERS) {
       const view = panel({ state: "found", marker: marker("found"), url: URL });
-      expect(said(view)).toEqual([
-        "Kiln found where your product goes.",
+      expect(said(view)).toEqual(["Kiln found where your product goes."]);
+      // The measurement is its own line, drawn as a measurement.
+      expect(view.foundLine).toBe(
         "marker 412 x 248 px in a 1600 x 2000 setting",
-      ]);
+      );
       expect(view.image).toEqual({ url: URL, width: 1600, height: 2000 });
       expect(view.outline).toEqual(CORNERS);
       expect(view.make).toBe("Make another setting");
@@ -436,6 +438,7 @@ describe("the panel, state by reader", () => {
         "button",
         "lines",
         "sizeLine",
+        "foundLine",
         "image",
         "outline",
         "price",

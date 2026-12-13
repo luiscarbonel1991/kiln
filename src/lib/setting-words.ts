@@ -99,6 +99,9 @@ export interface FrameSettingView {
   button: string;
   lines: string[];
   sizeLine: string | null;
+  // Where the found marker sits, in the setting's pixels: a measurement, not
+  // a sentence.
+  foundLine: string | null;
   image: { url: string; width: number; height: number } | null;
   outline: Corners | null;
   price: { typical: number; max: number } | null;
@@ -131,11 +134,6 @@ export function settingPanel(input: {
   } else if (SAID[state]) {
     said.push(SAID[state]);
   }
-  if (found && marker) {
-    said.push(
-      `marker ${found.box.w} x ${found.box.h} px in a ${marker.scene.width} x ${marker.scene.height} setting`,
-    );
-  }
   // A frame whose provider cannot take a paid call is offered no button.
   const blocked = WAITING.includes(state) ? null : input.blocked;
   if (blocked) said.push(blocked);
@@ -151,6 +149,10 @@ export function settingPanel(input: {
     button: SETTING_BUTTON[state],
     lines: [SETTING_INTRO, ...said, ...(replaces ? [REPLACES] : [])],
     sizeLine: `marker ${input.size} · facing the camera`,
+    foundLine:
+      found && marker
+        ? `marker ${found.box.w} x ${found.box.h} px in a ${marker.scene.width} x ${marker.scene.height} setting`
+        : null,
     image: landed
       ? {
           url,
