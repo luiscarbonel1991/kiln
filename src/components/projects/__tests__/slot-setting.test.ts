@@ -276,6 +276,30 @@ describe("the setting's control, as drawn", () => {
     }
   });
 
+  it("while a setting is being queued or looked at again, its button says so and waits", () => {
+    // Answers that never come: the moment between the click and the reply.
+    page.answer = new Promise(() => {});
+    draw(view());
+    page.clicks["setting-etsy-hero-make"]?.();
+    const make = elementOf(draw(view()), "setting-etsy-hero-make");
+    expect(make).toContain("Queuing…");
+    expect(make).toMatch(/disabled=""/);
+
+    page.slots = [];
+    page.look = new Promise(() => {});
+    draw(UNCHECKED);
+    page.clicks["setting-etsy-hero-look-again"]?.();
+    const look = elementOf(draw(UNCHECKED), "setting-etsy-hero-look-again");
+    expect(look).toContain("Looking…");
+    expect(look).toMatch(/disabled=""/);
+  });
+
+  it("the status region can take focus, for when the button it replaces goes", () => {
+    expect(tagOf(draw(view()), "setting-etsy-hero-status")).toMatch(
+      /tabindex="-1"/i,
+    );
+  });
+
   it("the make button carries its price and is gone when the panel offers none", () => {
     const markup = draw(view());
     const make = elementOf(markup, "setting-etsy-hero-make");

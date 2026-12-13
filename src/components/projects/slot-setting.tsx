@@ -2,7 +2,7 @@
 
 import { SquareDashed } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import {
   lookAgainSettingAction,
   makeSettingAction,
@@ -65,23 +65,41 @@ export function SettingPanel({
 }: SettingProps) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Which action is on its way, for the button's words while it waits.
+  const [doing, setDoing] = useState<"make" | "look" | null>(null);
+  // Focus lands here once the setting is queued: the button it was on is
+  // replaced as the board refreshes.
+  const statusRef = useRef<HTMLDivElement>(null);
   const id = `setting-${destinationId}-${slotKey}`;
   const frame = { projectId, destinationId, slotKey };
-  const make = () =>
+  const make = () => {
+    const price = setting.price;
+    if (!price) return;
+    setDoing("make");
     startTransition(async () => {
-      if (!setting.price) return;
       const result = await makeSettingAction({
         ...frame,
         // The price on the button: the queue refuses if its own is higher.
-        shownMaxMicros: toMicros(setting.price.max),
+        shownMaxMicros: toMicros(price.max),
       });
-      setError("error" in result ? result.error : null);
+      setDoing(null);
+      if ("error" in result) {
+        setError(result.error);
+        return;
+      }
+      setError(null);
+      statusRef.current?.focus();
     });
-  const lookAgain = () =>
+  };
+  const lookAgain = () => {
+    setDoing("look");
     startTransition(async () => {
       const result = await lookAgainSettingAction(frame);
+      setDoing(null);
       setError("error" in result ? result.error : null);
     });
+  };
+  const busy = pending || doing !== null;
   // The intro first; the note that a new setting replaces this one sits by
   // the button.
   const [intro, ...rest] = setting.lines;
@@ -109,9 +127,11 @@ export function SettingPanel({
           </p>
         ) : null}
         <div
+          ref={statusRef}
+          tabIndex={-1}
           aria-live="polite"
           data-testid={`${id}-status`}
-          className="flex flex-col gap-1"
+          className="flex flex-col gap-1 outline-none"
         >
           {body.map((line) => (
             <p
@@ -189,11 +209,11 @@ export function SettingPanel({
           variant="outline"
           size="xs"
           data-testid={`${id}-look-again`}
-          disabled={pending}
+          disabled={busy}
           onClick={lookAgain}
           className="self-start"
         >
-          Look again
+          {doing === "look" ? "Looking…" : "Look again"}
         </Button>
       ) : null}
       {setting.make && setting.price ? (
@@ -207,14 +227,20 @@ export function SettingPanel({
             type="button"
             size="sm"
             data-testid={`${id}-make`}
-            disabled={pending}
+            disabled={busy}
             onClick={make}
           >
-            {setting.make}
-            <span className="font-mono text-[0.625rem] font-normal opacity-80">
-              ≈ ${setting.price.typical.toFixed(2)}–
-              {setting.price.max.toFixed(2)}
-            </span>
+            {doing === "make" ? (
+              "Queuing…"
+            ) : (
+              <>
+                {setting.make}
+                <span className="font-mono text-[0.625rem] font-normal opacity-80">
+                  ≈ ${setting.price.typical.toFixed(2)}–
+                  {setting.price.max.toFixed(2)}
+                </span>
+              </>
+            )}
           </Button>
         </div>
       ) : null}
