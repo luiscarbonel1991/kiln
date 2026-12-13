@@ -1185,6 +1185,122 @@ describe.skipIf(!enabled)(
       }
     });
 
+    // A setting job written straight in its own batch, in a mode no worker
+    // claims.
+    const settingRow = async (
+      cardId: string,
+      status: "queued" | "done" | "failed",
+      extra: Record<string, unknown> = {},
+    ) => {
+      const batch = await db.generationBatch.create({
+        data: {
+          makerId,
+          projectId,
+          mode: "setting-poll",
+          count: 1,
+          estimateMicros: 70_000,
+          model: "gpt-image-2",
+        },
+      });
+      return db.generationJob.create({
+        data: {
+          batchId: batch.id,
+          makerId,
+          projectId,
+          cardId,
+          mode: "setting-poll",
+          status,
+          attempt: status === "queued" ? 0 : 1,
+          maxAttempts: 2,
+          estimateMicros: 70_000,
+          request: {
+            kind: "setting",
+            prompt: "a place",
+            negative: "",
+            model: { provider: "openai", model: "gpt-image-2", aspect: "1:1" },
+          },
+          ...(status === "queued" ? {} : { finishedAt: new Date() }),
+          ...extra,
+        },
+      });
+    };
+
+    it("the poll carries a setting under its own card id, its failure in the reader's words", async () => {
+      const { failureForReader } = await import("@/lib/provider-key-words");
+      const { readableFailure } = await import("@/domain/queue");
+      const rejected = "OpenAI rejected the API key (401).";
+      await settingRow("setting:q.poll-done", "done", {
+        outputUrl: "https://x/settings/poll.png",
+        marker: {
+          v: 1,
+          finder: "colour-1",
+          status: "found",
+          scene: { width: 1600, height: 2000 },
+          found: { maskUrl: "https://x/masks/poll.png" },
+          checkedAt: "2026-12-12T10:00:00.000Z",
+        },
+      });
+      await settingRow("setting:q.poll-failed", "failed", { error: rejected });
+      const owner = await repo.projectGenerationState(
+        { id: makerId },
+        projectId,
+      );
+      expect(owner.jobs["setting:q.poll-done"]).toEqual({
+        status: "done",
+        attempt: 1,
+      });
+      expect(owner.jobs["setting:q.poll-failed"]).toEqual({
+        status: "failed",
+        attempt: 1,
+        error: failureForReader(readableFailure(rejected), "openai", null),
+      });
+      // The frames the setting belongs to read no job of it.
+      expect(owner.jobs["q.poll-done"]).toBeUndefined();
+      // The poll carries no mask address and no marker.
+      expect(JSON.stringify(owner)).not.toContain("masks/");
+      expect(JSON.stringify(owner)).not.toContain("colour-1");
+
+      const member = await repo.projectGenerationState(
+        { id: makerId, member: { id: "m1", userId: "u1", role: "member" } },
+        projectId,
+      );
+      expect(member.jobs["setting:q.poll-failed"]?.error).toBe(
+        failureForReader(
+          readableFailure(rejected),
+          "openai",
+          "the studio's owner",
+        ),
+      );
+      expect(member.jobs["setting:q.poll-failed"]?.error).not.toBe(
+        owner.jobs["setting:q.poll-failed"]?.error,
+      );
+    });
+
+    it("a waiting setting keeps the poll active but is not the scenes' batch", async () => {
+      const idle = await repo.projectGenerationState(
+        { id: makerId },
+        projectId,
+      );
+      const waiting = await settingRow("setting:q.poll-wait", "queued");
+      try {
+        const state = await repo.projectGenerationState(
+          { id: makerId },
+          projectId,
+        );
+        expect(state.jobs["setting:q.poll-wait"]).toMatchObject({
+          status: "queued",
+        });
+        expect(state.active).toBe(true);
+        expect(state.batch?.batchId).not.toBe(waiting.batchId);
+        expect(state.version).not.toBe(idle.version);
+      } finally {
+        await db.generationJob.update({
+          where: { id: waiting.id },
+          data: { status: "canceled", finishedAt: new Date() },
+        });
+      }
+    });
+
     it("deleting the project keeps the month's spend", async () => {
       const spentBefore = (await repo.budget(makerId)).spentMicros;
       expect(spentBefore).toBeGreaterThan(0);

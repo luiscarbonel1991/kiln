@@ -936,7 +936,11 @@ export interface GenerationState {
     string,
     { status: string; outputs: string[]; vectorUrl: string | null }
   >;
+  // The scenes' running batch; a frame's setting is never it.
   batch: BatchProgress | null;
+  // Any job of the project queued or running, settings included: the board
+  // keeps polling while one is.
+  active: boolean;
 }
 
 // What the board and the slot editor poll: each card's latest job, the cards'
@@ -984,15 +988,16 @@ export async function projectGenerationState(
     where: { projectId, project: { makerId: maker.id } },
     select: { cardId: true, status: true, outputs: true, vectorUrl: true },
   });
-  const active = await db.generationJob.findFirst({
+  const waiting = await db.generationJob.findMany({
     where: {
       projectId,
       makerId: maker.id,
       status: { in: ACTIVE_JOB_STATUSES },
     },
     orderBy: { createdAt: "desc" },
-    select: { batchId: true },
+    select: { batchId: true, cardId: true },
   });
+  const active = waiting.find((j) => parseSettingCardId(j.cardId) === null);
   let batch: BatchProgress | null = null;
   if (active?.batchId) {
     const counts = await db.generationJob.groupBy({
@@ -1041,9 +1046,12 @@ export async function projectGenerationState(
       ]),
     ),
     batch,
+    active: waiting.length > 0,
   };
   const version = createHash("sha1")
-    .update(JSON.stringify([state.jobs, state.cards, state.batch]))
+    .update(
+      JSON.stringify([state.jobs, state.cards, state.batch, state.active]),
+    )
     .digest("hex")
     .slice(0, 16);
   return { version, ...state };
