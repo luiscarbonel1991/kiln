@@ -6,6 +6,7 @@ import {
   placeObjects,
   productSceneCues,
   sceneCues,
+  scenePlaces,
   sceneVariants,
   sizeCueIn,
   surfaceCue,
@@ -259,6 +260,70 @@ describe("the hero's setting", () => {
     expect(v.scene).toBe("soft neutral sweep — win the click");
     const [p] = sceneVariants([hero("place")], {}, understanding, [], cues);
     expect(p.scene).toContain(GENERIC_USE);
+  });
+});
+
+describe("each scene's place", () => {
+  const hero = (setting: "sweep" | "place") => ({
+    label: "Hero",
+    purpose: "Win the click.",
+    knobs: { setting },
+  });
+  const inUse = {
+    label: "In use",
+    purpose: "Show it used.",
+    scene: "in use at {use}",
+  };
+  const lifestyle = {
+    label: "Lifestyle",
+    purpose: "Sell it.",
+    scene: "a styled {use}",
+  };
+  const gift = { label: "Gift", purpose: "Show it gift-ready." };
+  const slots = [
+    hero("place"),
+    inUse,
+    { ...inUse, place: "a picnic blanket" },
+    lifestyle,
+    gift,
+    hero("sweep"),
+  ];
+  const places = ["beside a front door", "a kitchen counter"];
+
+  it("each scene's place is its own, else the product's next place, else the hero's first", () => {
+    expect(scenePlaces(slots, places)).toEqual([
+      "beside a front door",
+      "beside a front door",
+      "a picnic blanket",
+      "a kitchen counter",
+      null,
+      null,
+    ]);
+    expect(scenePlaces([hero("place"), inUse, gift], [])).toEqual([
+      GENERIC_USE,
+      GENERIC_USE,
+      null,
+    ]);
+    expect(
+      scenePlaces([inUse, inUse, inUse], ["a desk", " ", "a shelf"]),
+    ).toEqual(["a desk", "a shelf", "a desk"]);
+  });
+
+  it("the places read are the ones the scenes' directions stand in", () => {
+    const cues = productSceneCues(CUTTING_BOARD);
+    const read = scenePlaces(slots, places);
+    const variants = sceneVariants(slots, {}, understanding, places, cues);
+    variants.forEach((v, i) => {
+      const where = read[i];
+      if (where === null) {
+        expect(v.composition).not.toContain(
+          "the product true to its real size",
+        );
+        return;
+      }
+      expect(v.scene).toContain(where);
+      expect(v.composition).toContain(sceneCues(CUTTING_BOARD, where)[0]);
+    });
   });
 });
 

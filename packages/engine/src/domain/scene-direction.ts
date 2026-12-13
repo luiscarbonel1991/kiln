@@ -229,6 +229,29 @@ export function productSceneCues(product: Product): ProductSceneCues {
   };
 }
 
+// The place each scene stands in, or null for one that stands in none. A
+// setting (the hero's backdrop or its place) in its place stands at the first
+// place of use, which it does not take from the slots that follow: in-use
+// keeps the most typical place too. A slot's own place takes none of the
+// product's places either. Every other `{use}` scene takes the next one.
+export function scenePlaces(
+  slots: SceneSlot[],
+  useContexts: string[],
+): (string | null)[] {
+  const places = useContexts.map((c) => c.trim()).filter(Boolean);
+  let next = 0;
+  const place = () =>
+    places.length > 0 ? places[next++ % places.length] : GENERIC_USE;
+  return slots.map((slot) => {
+    const setting = knobText(slot.knobs ?? {}).setting;
+    const own = slot.place?.trim() || null;
+    if (setting) {
+      return setting.includes(USE) ? (own ?? places[0] ?? GENERIC_USE) : null;
+    }
+    return slot.scene?.includes(USE) ? (own ?? place()) : null;
+  });
+}
+
 export function sceneVariants(
   slots: SceneSlot[],
   defaults: SceneDefaults,
@@ -236,30 +259,17 @@ export function sceneVariants(
   useContexts: string[],
   cues?: ProductSceneCues,
 ): VariantDirection[] {
-  const places = useContexts.map((c) => c.trim()).filter(Boolean);
-  let next = 0;
-  const place = () =>
-    places.length > 0 ? places[next++ % places.length] : GENERIC_USE;
+  const wheres = scenePlaces(slots, useContexts);
   const baseScene = defaults.scene ?? "soft neutral sweep";
   const surface = (text: string) =>
     text.replaceAll(SURFACE, cues?.surface ?? GENERIC_SURFACE);
   const clauses = (...parts: (string | undefined)[]) =>
     parts.filter(Boolean).join(", ");
-  return slots.map((slot) => {
+  return slots.map((slot, i) => {
     const knob = knobText(slot.knobs ?? {});
     // A setting (the hero's backdrop or its place) replaces the slot's scene.
-    // In its place it stands at the first place of use, which it does not take
-    // from the slots that follow: in-use keeps the most typical place too. A
-    // slot's own place takes none of the product's places either.
     const setting = knob.setting;
-    const own = slot.place?.trim() || null;
-    const where = setting
-      ? setting.includes(USE)
-        ? (own ?? places[0] ?? GENERIC_USE)
-        : null
-      : slot.scene?.includes(USE)
-        ? (own ?? place())
-        : null;
+    const where = wheres[i];
     const scene = setting
       ? setting.replaceAll(USE, where ?? GENERIC_USE)
       : slot.scene
