@@ -30,6 +30,12 @@ const EnvSchema = z.object({
   ),
   // A mock run whose look at each scene finds a problem ("flag").
   KILN_MOCK_LOOK: z.preprocess(blankAsUnset, z.enum(["flag"]).optional()),
+  // A mock run whose settings show no marker, two, or one off the edge, so
+  // every state of a frame's setting can be walked.
+  KILN_MOCK_MARKER: z.preprocess(
+    blankAsUnset,
+    z.enum(["missing", "two", "edge"]).optional(),
+  ),
   // The chat's own mode, over KILN_PROVIDERS: `pnpm eval:chat` runs the real
   // text model on a mock run (mock images, the mock database).
   KILN_CHAT_PROVIDERS: z.preprocess(
