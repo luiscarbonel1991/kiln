@@ -259,6 +259,11 @@ describe("the setting's control, as drawn", () => {
     const markup = draw(FOUND);
     const link = tagOf(markup, "setting-etsy-hero-image");
     expect(link).toMatch(/aspect-ratio:\s*1600 \/ 2000/);
+    // Sized by its height cap through its width, so the aspect always holds
+    // and the thumbnail gives way first on a short screen.
+    expect(link).toMatch(
+      /width:\s*min\(100%,\s*calc\(min\(17\.5rem,\s*32vh\)\s*\*\s*1600\s*\/\s*2000\)\)/,
+    );
     expect(link).toMatch(/class="[^"]*\bshrink-0\b/);
     // Framed as every render is, with the render shadow.
     expect(link).toMatch(/class="[^"]*\bshadow-render\b/);

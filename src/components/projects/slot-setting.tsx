@@ -3,7 +3,7 @@
 import { SquareDashed } from "lucide-react";
 import Link from "next/link";
 import { Popover } from "radix-ui";
-import { useRef, useState, useTransition } from "react";
+import { type CSSProperties, useRef, useState, useTransition } from "react";
 import {
   lookAgainSettingAction,
   makeSettingAction,
@@ -54,6 +54,19 @@ export function SlotSetting(props: SettingProps) {
       </Popover.Portal>
     </Popover.Root>
   );
+}
+
+// The thumbnail's box at the setting's own aspect, no taller than
+// min(17.5rem, 32vh) so on a short screen it gives way before the words and
+// the button: its width is the panel's or the height cap times the aspect,
+// whichever is less, and its height follows from the aspect. Capping the
+// height directly would let the width cap break the aspect on a wide frame,
+// and the outline would leave the marker.
+function thumbnailBox(width: number, height: number): CSSProperties {
+  return {
+    aspectRatio: `${width} / ${height}`,
+    width: `min(100%, calc(min(17.5rem, 32vh) * ${width} / ${height}))`,
+  };
 }
 
 // What the panel shows: its words, the setting with its marker outlined, the
@@ -169,10 +182,11 @@ export function SettingPanel({
           aria-label="Open the setting full size"
           // shrink-0: a flex child of the scrolling popover would otherwise be
           // squeezed below its aspect, and the setting read as squashed.
-          className="relative mx-auto block w-full max-w-[14rem] shrink-0 overflow-hidden rounded-render shadow-render ring-1 ring-border-soft"
-          style={
-            sized ? { aspectRatio: `${image.width} / ${image.height}` } : {}
-          }
+          className={cn(
+            "relative mx-auto block shrink-0 overflow-hidden rounded-render shadow-render ring-1 ring-border-soft",
+            !sized && "w-full max-w-[14rem]",
+          )}
+          style={sized ? thumbnailBox(image.width, image.height) : {}}
         >
           {/* biome-ignore lint/performance/noImgElement: durable storage URL, not using next/image in this studio */}
           <img
