@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   closeSettingStudio,
+  MASK_URL,
   markerRecord,
   plannedProject,
   productlessProject,
@@ -135,9 +136,7 @@ describe.skipIf(!enabled)(
 
       const sent = JSON.stringify(settings);
       expect(sent).not.toContain("masks/");
-      expect(sent).not.toContain(
-        `view-${stamp}.png"`.replace("settings", "masks"),
-      );
+      expect(sent).not.toContain(MASK_URL(`view-${stamp}`));
       expect(sent).not.toContain("secret-prompt");
       expect(sent).not.toContain("colour-1");
       for (const id of jobIds) expect(sent).not.toContain(id);

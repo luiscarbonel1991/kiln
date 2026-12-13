@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import type { Product } from "@/domain/product";
 import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
 
@@ -27,7 +28,7 @@ export const MASK_URL = (tag: string) => `https://stub.local/masks/${tag}.png`;
 export function markerRecord(
   status: "found" | "missing" | "ambiguous" | "cut-off" | "unchecked",
   tag = "m",
-): Record<string, unknown> {
+): Prisma.InputJsonObject {
   return {
     v: 1,
     finder: "colour-1",
@@ -168,7 +169,7 @@ export async function settingJob(
     status: "queued" | "running" | "done" | "failed" | "canceled";
     attempt?: number;
     memberId?: string | null;
-    marker?: Record<string, unknown> | null;
+    marker?: Prisma.InputJsonValue | null;
     outputUrl?: string | null;
     actualMicros?: number | null;
     error?: string | null;
