@@ -1,0 +1,216 @@
+"use client";
+
+import { SquareDashed } from "lucide-react";
+import { Popover } from "radix-ui";
+import { useState, useTransition } from "react";
+import {
+  lookAgainSettingAction,
+  makeSettingAction,
+} from "@/app/actions/frame-setting";
+import { Button } from "@/components/ui/button";
+import { toMicros } from "@/domain/generation-cost";
+import { type FrameSettingView, SETTING_TITLE } from "@/lib/setting-words";
+import { cn } from "@/lib/utils";
+
+const NOTE = "font-sans text-[0.7rem] leading-snug";
+
+interface SettingProps {
+  projectId: string;
+  destinationId: string;
+  slotKey: string;
+  setting: FrameSettingView;
+}
+
+// A frame set in a place offers its setting alone: the place with a blank
+// magenta marker where the product goes, made once and never delivered. The
+// button reads the setting's state; the panel opens beside it, as Tune's.
+export function SlotSetting(props: SettingProps) {
+  const { destinationId, slotKey, setting } = props;
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          data-testid={`setting-${destinationId}-${slotKey}-open`}
+          aria-label={`${SETTING_TITLE}: ${setting.button}`}
+        >
+          <SquareDashed aria-hidden />
+          {setting.button}
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          collisionPadding={16}
+          className="z-50 flex max-h-[min(36rem,var(--radix-popover-content-available-height))] w-[23rem] max-w-[calc(100vw-2rem)] flex-col gap-3 overflow-y-auto rounded-card bg-card p-4 shadow-card ring-1 ring-border"
+        >
+          <SettingPanel {...props} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+// What the panel shows: its words, the setting with its marker outlined, the
+// priced button and, when the marker was not looked at, a free second look.
+export function SettingPanel({
+  projectId,
+  destinationId,
+  slotKey,
+  setting,
+}: SettingProps) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const id = `setting-${destinationId}-${slotKey}`;
+  const frame = { projectId, destinationId, slotKey };
+  const make = () =>
+    startTransition(async () => {
+      if (!setting.price) return;
+      const result = await makeSettingAction({
+        ...frame,
+        // The price on the button: the queue refuses if its own is higher.
+        shownMaxMicros: toMicros(setting.price.max),
+      });
+      setError("error" in result ? result.error : null);
+    });
+  const lookAgain = () =>
+    startTransition(async () => {
+      const result = await lookAgainSettingAction(frame);
+      setError("error" in result ? result.error : null);
+    });
+  // The intro first; the note that a new setting replaces this one sits by
+  // the button.
+  const [intro, ...rest] = setting.lines;
+  const body = setting.replaces ? rest.slice(0, -1) : rest;
+  const replaces = setting.replaces ? rest.at(-1) : null;
+  const refused =
+    setting.state === "failed" ||
+    (setting.state === "none" && setting.make === null);
+  const image = setting.image;
+  const sized = image !== null && image.width > 0 && image.height > 0;
+  return (
+    <>
+      <h3 className="font-serif text-[1.05rem] text-foreground">
+        {SETTING_TITLE}
+      </h3>
+      <p className={cn(NOTE, "text-on-surface-mid")}>{intro}</p>
+      {setting.sizeLine ? (
+        <p className="font-mono text-[0.625rem] text-on-surface-mid">
+          {setting.sizeLine}
+        </p>
+      ) : null}
+      {/* The state's sentences: empty until there is one, then filled as the
+          board refreshes (queued, making, found), so each is announced. */}
+      <div
+        aria-live="polite"
+        data-testid={`${id}-status`}
+        className="flex flex-col gap-1 empty:hidden"
+      >
+        {body.map((line) => (
+          <p
+            key={line}
+            className={cn(
+              NOTE,
+              refused ? "text-fail" : "text-foreground",
+              "[overflow-wrap:anywhere]",
+            )}
+          >
+            {line}
+          </p>
+        ))}
+      </div>
+      {image ? (
+        <a
+          href={image.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid={`${id}-image`}
+          aria-label="Open the setting full size"
+          className="relative mx-auto block w-full max-w-[14rem] overflow-hidden rounded-render ring-1 ring-border-soft"
+          style={
+            sized ? { aspectRatio: `${image.width} / ${image.height}` } : {}
+          }
+        >
+          {/* biome-ignore lint/performance/noImgElement: durable storage URL, not using next/image in this studio */}
+          <img
+            src={image.url}
+            alt="The setting, with its marker where the product goes"
+            className={cn(
+              "block w-full",
+              sized ? "absolute inset-0 h-full" : "h-auto",
+            )}
+          />
+          {setting.outline && sized ? (
+            <svg
+              viewBox={`0 0 ${image.width} ${image.height}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <polygon
+                points={[
+                  setting.outline.tl,
+                  setting.outline.tr,
+                  setting.outline.br,
+                  setting.outline.bl,
+                ]
+                  .map(([x, y]) => `${x},${y}`)
+                  .join(" ")}
+                fill="none"
+                strokeWidth={2}
+                vectorEffect="non-scaling-stroke"
+                className="stroke-prov-recipe"
+              />
+            </svg>
+          ) : null}
+        </a>
+      ) : null}
+      {setting.lookAgain ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          data-testid={`${id}-look-again`}
+          disabled={pending}
+          onClick={lookAgain}
+          className="self-start"
+        >
+          Look again
+        </Button>
+      ) : null}
+      {setting.make && setting.price ? (
+        <div className="flex items-center justify-end gap-3 border-border-soft border-t pt-3">
+          {replaces ? (
+            <span className={cn(NOTE, "mr-auto text-on-surface-mid")}>
+              {replaces}
+            </span>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            data-testid={`${id}-make`}
+            disabled={pending}
+            onClick={make}
+          >
+            {setting.make}
+            <span className="font-mono text-[0.625rem] font-normal opacity-80">
+              ≈ ${setting.price.typical.toFixed(2)}–
+              {setting.price.max.toFixed(2)}
+            </span>
+          </Button>
+        </div>
+      ) : null}
+      <p
+        role="alert"
+        data-testid={`${id}-alert`}
+        className="font-mono text-[0.6rem] text-fail empty:hidden [overflow-wrap:anywhere]"
+      >
+        {error}
+      </p>
+    </>
+  );
+}
