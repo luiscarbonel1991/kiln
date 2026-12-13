@@ -81,6 +81,7 @@ export {
   buildVersionRequest,
   GenerationRequest,
   requestModelLabel,
+  SettingGenerationRequest,
 } from "@/domain/generation-request";
 export {
   HeroSetting,
@@ -434,8 +435,10 @@ export { drawnIn, paintColours, recolourSvg } from "@/domain/recolour";
 export {
   GENERIC_USE,
   inSentence,
+  markerSceneCues,
   type SceneDefaults,
   type SceneSlot,
+  scenePlaces,
   sceneVariants,
   sizeCueIn,
 } from "@/domain/scene-direction";
@@ -493,6 +496,10 @@ export {
   SEED_RECIPES,
   SEED_SHOT_LISTS,
 } from "@/domain/seed";
+export {
+  buildSettingRequest,
+  SETTING_NEGATIVE,
+} from "@/domain/setting-request";
 export {
   bestSellers,
   countsAsSale,

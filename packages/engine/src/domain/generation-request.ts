@@ -14,6 +14,7 @@ import type { VideoSettings } from "@/domain/plan";
 import type { Product } from "@/domain/product";
 import { productUnderstanding } from "@/domain/product-understanding";
 import type { Recipe } from "@/domain/recipe";
+import { MarkerAsk } from "@/domain/scene-marker";
 import type { BaseUnderstanding } from "@/domain/understanding";
 import { aspectOf, VIDEO_MOTIONS, VideoSeconds } from "@/domain/video";
 
@@ -50,6 +51,18 @@ export const VideoGenerationRequest = z.object({
   model: ModelConfig,
 });
 export type VideoGenerationRequest = z.infer<typeof VideoGenerationRequest>;
+
+// A frame's setting: the place alone, from text, with a blank marker where
+// the product goes (setting-request.ts). No reference image, no look, no test;
+// what the marker stands for is snapshotted here when it is queued.
+export const SettingGenerationRequest = z.object({
+  kind: z.literal("setting"),
+  prompt: z.string().min(1),
+  negative: z.string().default(""),
+  model: ModelConfig,
+  marker: MarkerAsk,
+});
+export type SettingGenerationRequest = z.infer<typeof SettingGenerationRequest>;
 
 export const GenerationRequest = z.discriminatedUnion("kind", [
   ImageGenerationRequest,

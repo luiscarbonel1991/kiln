@@ -1,5 +1,10 @@
 import { contrastInk, sizeComparison } from "@/domain/exact";
-import { colourOf, dimensionsLabel, type Product } from "@/domain/product";
+import {
+  colourOf,
+  dimensionsLabel,
+  type Product,
+  reliefLabel,
+} from "@/domain/product";
 import { knobText, type SceneKnobs } from "@/domain/scene-knobs";
 import type { BaseUnderstanding } from "@/domain/understanding";
 import type { VariantDirection } from "@/domain/variant-direction";
@@ -250,6 +255,31 @@ export function scenePlaces(
     }
     return slot.scene?.includes(USE) ? (own ?? place()) : null;
   });
+}
+
+// What a setting (the place alone) writes where the product's cues go: one
+// blank marker of the product's shape and real size, in a colour nothing else
+// in the place has, facing the camera where the product goes, sized against
+// what the place names. Nothing of the product's name, wording, colours or
+// material: those would invite the product itself.
+export function markerSceneCues(product: Product): ProductSceneCues {
+  const dims = product.dimensions;
+  const widthIn = dims.unit === "mm" ? dims.w / 25.4 : dims.w;
+  const thick =
+    dims.d !== undefined ? `, ${reliefLabel(dims.d, dims.unit)} thick` : "";
+  return {
+    inPlace: (place) => {
+      const objects = placeObjects(place);
+      return [
+        `one plain, blank, flat ${product.shape} piece in solid matte magenta, ${dimensionsLabel(dims)}${thick}, set or mounted where the product goes and facing the camera squarely, completely blank: no text, no symbol, no screws`,
+        objects.length > 0
+          ? `its size ${objects.map((o) => widthAgainst(widthIn, o)).join(" and ")}`
+          : `its size (${sizeComparison(dims).words}) against every object around it`,
+        "everything around it plain and unbranded",
+      ];
+    },
+    surface: "the marker's flat face square to the camera",
+  };
 }
 
 export function sceneVariants(
