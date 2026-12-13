@@ -150,7 +150,17 @@ export {
   MakerPreferences,
   readPreferences,
 } from "@/domain/maker-preferences";
-export type { MarkerFinding } from "@/domain/marker-pixels";
+export {
+  AMBIGUOUS_SHARE,
+  findMarker,
+  isMarkerPixel,
+  MARKER_HUE,
+  type MarkerFinding,
+  MarkerTimeout,
+  MIN_CHROMA,
+  MIN_SATURATION,
+  NOISE_FLOOR,
+} from "@/domain/marker-pixels";
 export {
   bandLabel,
   briefIssues,
