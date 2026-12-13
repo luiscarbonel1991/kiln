@@ -3,6 +3,7 @@ import { type Route, takeEstimate } from "@/domain/model-routing";
 import { settingCardId, settingFrames, slotCardId } from "@/domain/plan";
 import { dimensionsLabel } from "@/domain/product";
 import { readableFailure } from "@/domain/queue";
+import { settingPlace } from "@/domain/setting-request";
 import { providerBlock } from "@/lib/provider-block";
 import { failureForReader } from "@/lib/provider-key-words";
 import {
@@ -70,6 +71,7 @@ export async function frameSettings(
           ? providerBlock(context.notes, card.model.provider, mode, context.ask)
           : null,
       size,
+      place: settingPlace(plan, ref, product),
       price: takeEstimate(
         {
           ...card.model,

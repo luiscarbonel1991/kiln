@@ -21,6 +21,7 @@ import { SEED_DESTINATIONS, SEED_SHOT_LISTS } from "@/domain/seed";
 import {
   buildSettingRequest,
   SETTING_NEGATIVE,
+  settingPlace,
 } from "@/domain/setting-request";
 import { DOOR_TAG } from "./fixtures/door-tag";
 
@@ -294,5 +295,32 @@ describe("a setting request", () => {
     expect(() => build(ref("etsy", "colours"))).toThrow();
     const off = withSlotOff(plan, ref("etsy", "hero"), true);
     expect(() => build(ref("etsy", "hero"), { plan: off })).toThrow();
+  });
+});
+
+describe("where a setting stands, for its panel", () => {
+  it("the place the setting's direction names, the backdrop by its board name, or nothing", () => {
+    // The same place the request's marker asks for.
+    for (const key of ["in-use", "lifestyle"]) {
+      expect(settingPlace(plan, ref("etsy", key), product)).toBe(
+        build(ref("etsy", key)).marker.place,
+      );
+    }
+    expect(settingPlace(plan, ref("etsy", "in-use"), product)).toBe(
+      "beside a front door",
+    );
+    // Etsy's hero stands on a sweep: no place, so the backdrop is named.
+    expect(build(ref("etsy", "hero")).marker.place).toBeNull();
+    expect(settingPlace(plan, ref("etsy", "hero"), product)).toBe(
+      `on a ${KNOBS.setting.stops.sweep.short}`,
+    );
+    // A frame with neither, or no such frame, has none.
+    const anySetting = withSlot(plan, ref("etsy", "hero"), (s) => ({
+      ...s,
+      knobs: { ...s.knobs, setting: "any" },
+      scene: "a quiet still life",
+    }));
+    expect(settingPlace(anySetting, ref("etsy", "hero"), product)).toBeNull();
+    expect(settingPlace(plan, ref("etsy", "nowhere"), product)).toBeNull();
   });
 });

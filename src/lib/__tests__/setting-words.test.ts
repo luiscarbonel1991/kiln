@@ -186,6 +186,13 @@ describe("the panel, state by reader", () => {
     expect(views[0]).toEqual(views[1]);
   });
 
+  it("the size line names where the setting stands, when its direction names a place", () => {
+    expect(
+      panel({ state: "none", place: "beside a front door" }).sizeLine,
+    ).toBe(`${SIZE_LINE} · beside a front door`);
+    expect(panel({ state: "none", place: null }).sizeLine).toBe(SIZE_LINE);
+  });
+
   it("none, live, the frame's provider has no key in reach: the owner reads where to add one, a member whom to ask; no button", () => {
     const expected = {
       owner:

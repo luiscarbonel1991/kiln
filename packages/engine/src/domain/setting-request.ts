@@ -13,7 +13,7 @@ import {
   scenePlaces,
   sceneVariants,
 } from "@/domain/scene-direction";
-import { effectiveKnobs } from "@/domain/scene-knobs";
+import { effectiveKnobs, KNOBS } from "@/domain/scene-knobs";
 import { markerAsk } from "@/domain/scene-marker";
 import { BaseUnderstanding } from "@/domain/understanding";
 
@@ -40,6 +40,43 @@ const SETTING_UNDERSTANDING = BaseUnderstanding.parse({
   palette: [],
 });
 
+// The destination's scenes at their effective stops, and the frame's place
+// among them: what a setting's direction reads. null for no such frame.
+function sceneSlots(plan: ProjectPlan, ref: SlotRef) {
+  const destination = plan.destinations.find(
+    (d) => d.destinationId === ref.destinationId,
+  );
+  const scenes = (destination?.slots ?? []).filter(
+    (s) => s.fill === "scene" && !s.versionOf,
+  );
+  const index = scenes.findIndex((s) => s.key === ref.slotKey);
+  const slot = scenes[index];
+  if (!slot) return null;
+  const slots = scenes.map((s) =>
+    s.knobs
+      ? { ...s, knobs: effectiveKnobs(s.knobs, s.tuned, {}, s.learned).stops }
+      : s,
+  );
+  return { slots, index, slot };
+}
+
+// Where a frame's setting stands, for its panel: the place its direction
+// names, or, on a plain backdrop, the backdrop by the board's name for it;
+// null when the direction names neither.
+export function settingPlace(
+  plan: ProjectPlan,
+  ref: SlotRef,
+  product: Product,
+): string | null {
+  const scenes = sceneSlots(plan, ref);
+  if (!scenes) return null;
+  const place = scenePlaces(scenes.slots, product.useContexts)[scenes.index];
+  if (place) return place;
+  return scenes.slots[scenes.index].knobs?.setting === "sweep"
+    ? `on a ${KNOBS.setting.stops.sweep.short}`
+    : null;
+}
+
 export function buildSettingRequest(input: {
   plan: ProjectPlan;
   ref: SlotRef;
@@ -52,20 +89,9 @@ export function buildSettingRequest(input: {
   const { plan, ref, product } = input;
   const refusal = settingRefusal(plan, ref);
   if (refusal) throw new SlotRefusal("refused", refusal);
-  const destination = plan.destinations.find(
-    (d) => d.destinationId === ref.destinationId,
-  );
-  const scenes = (destination?.slots ?? []).filter(
-    (s) => s.fill === "scene" && !s.versionOf,
-  );
-  const index = scenes.findIndex((s) => s.key === ref.slotKey);
-  const slot = scenes[index];
-  if (!slot) throw new SlotRefusal("missing", "no such frame");
-  const slots = scenes.map((s) =>
-    s.knobs
-      ? { ...s, knobs: effectiveKnobs(s.knobs, s.tuned, {}, s.learned).stops }
-      : s,
-  );
+  const scenes = sceneSlots(plan, ref);
+  if (!scenes) throw new SlotRefusal("missing", "no such frame");
+  const { slots, index, slot } = scenes;
   const variant = sceneVariants(
     slots,
     input.defaults ?? {},

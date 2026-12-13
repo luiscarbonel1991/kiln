@@ -113,7 +113,8 @@ describe.skipIf(!enabled)(
         outline: (found.found as { corners: unknown }).corners,
         make: "Make another setting",
         replaces: true,
-        sizeLine: "marker 5 x 3 in · facing the camera",
+        // The hero stands on a plain backdrop, and the line says so.
+        sizeLine: "marker 5 x 3 in · facing the camera · on a plain backdrop",
       });
       expect(hero.lines).toContain("Kiln found where your product goes.");
 

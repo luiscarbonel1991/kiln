@@ -121,6 +121,8 @@ export function settingPanel(input: {
   blocked: string | null;
   // The product's size, as dimensionsLabel writes it.
   size: string;
+  // Where the setting stands (settingPlace); null leaves it out.
+  place?: string | null;
   price: { typical: number; max: number } | null;
 }): FrameSettingView {
   const { state, marker, url, price } = input;
@@ -148,7 +150,9 @@ export function settingPanel(input: {
     state,
     button: SETTING_BUTTON[state],
     lines: [SETTING_INTRO, ...said, ...(replaces ? [REPLACES] : [])],
-    sizeLine: `marker ${input.size} · facing the camera`,
+    sizeLine: [`marker ${input.size}`, "facing the camera", input.place]
+      .filter(Boolean)
+      .join(" · "),
     foundLine:
       found && marker
         ? `marker ${found.box.w} x ${found.box.h} px in a ${marker.scene.width} x ${marker.scene.height} setting`

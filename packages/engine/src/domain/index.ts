@@ -512,6 +512,7 @@ export {
 export {
   buildSettingRequest,
   SETTING_NEGATIVE,
+  settingPlace,
 } from "@/domain/setting-request";
 export {
   bestSellers,
