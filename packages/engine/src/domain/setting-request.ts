@@ -26,7 +26,7 @@ import { BaseUnderstanding } from "@/domain/understanding";
 // product, while the mount lays a photo usually taken from the front.
 
 export const SETTING_NEGATIVE =
-  "text, letters, numbers, logos, labels, signs, watermarks, people, hands, any other magenta or pink object";
+  "text, letters, numbers, logos, labels, watermarks, people, hands, any other magenta or pink object";
 
 // sceneVariants reads only these two fields of the understanding: a slot with
 // no composition of its own sees the place whole, never the product filling
