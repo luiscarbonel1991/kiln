@@ -208,6 +208,65 @@ describe("the panel, state by reader", () => {
     ).toBeNull();
   });
 
+  it("failed with the frame's provider blocked: the failure, then the block, the owner's way to the keys, and no paid button", () => {
+    const failure = "OpenAI answered 503.";
+    for (const [who, ask] of READERS) {
+      const blocked = providerBlock(
+        notes({ keyPresent: false }),
+        "openai",
+        "live",
+        ask,
+      );
+      const view = panel({
+        state: "failed",
+        failure,
+        blocked,
+        owner: who === "owner",
+      });
+      expect(said(view)).toEqual(["The setting failed.", failure, blocked]);
+      expect(view.make).toBeNull();
+      expect(view.replaces).toBe(false);
+      expect(view.providers).toBe(
+        who === "owner" ? "/settings#providers" : null,
+      );
+    }
+  });
+
+  it("a landed setting with the frame's provider blocked keeps its image and sentence, offers no paid button, and still a free look when not looked at", () => {
+    const blocked = providerBlock(
+      notes({ keyPresent: false }),
+      "openai",
+      "live",
+      OWNER,
+    );
+    const found = panel({
+      state: "found",
+      marker: marker("found"),
+      url: URL,
+      blocked,
+      owner: true,
+    });
+    expect(said(found)).toEqual([
+      "Kiln found where your product goes.",
+      blocked,
+    ]);
+    expect(found.image?.url).toBe(URL);
+    expect(found.outline).toEqual(CORNERS);
+    expect(found.make).toBeNull();
+    expect(found.replaces).toBe(false);
+    expect(found.lines).not.toContain("The new setting replaces this one.");
+    expect(found.providers).toBe("/settings#providers");
+
+    const unchecked = panel({
+      state: "unchecked",
+      marker: marker("unchecked"),
+      url: URL,
+      blocked,
+    });
+    expect(unchecked.make).toBeNull();
+    expect(unchecked.lookAgain).toBe(true);
+  });
+
   it("the size line names where the setting stands, when its direction names a place", () => {
     expect(
       panel({ state: "none", place: "beside a front door" }).sizeLine,

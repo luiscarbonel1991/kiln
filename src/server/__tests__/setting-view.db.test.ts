@@ -188,6 +188,20 @@ describe.skipIf(!enabled)(
       expect(memberBlocked["etsy.lifestyle"].lines).toContain(
         "You have no access to an OpenAI key; ask Ana, or pick a Google model.",
       );
+      // A landed or failed setting offers no paid button either.
+      for (const blocked of [ownerBlocked, memberBlocked]) {
+        expect(blocked["etsy.hero"]).toMatchObject({
+          state: "found",
+          make: null,
+          replaces: false,
+        });
+        expect(blocked["etsy.in-use"]).toMatchObject({
+          state: "failed",
+          make: null,
+        });
+      }
+      expect(ownerBlocked["etsy.in-use"].providers).toBe("/settings#providers");
+      expect(memberBlocked["etsy.in-use"].providers).toBeNull();
       // Only the owner is handed where the key goes.
       expect(ownerBlocked["etsy.lifestyle"].providers).toBe(
         "/settings#providers",

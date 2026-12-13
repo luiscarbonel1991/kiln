@@ -66,10 +66,14 @@ export async function frameSettings(
       marker,
       url: job?.landed?.outputUrl ?? null,
       failure,
-      blocked:
-        state === "none"
-          ? providerBlock(context.notes, card.model.provider, mode, context.ask)
-          : null,
+      // In every state: a frame whose provider cannot take a paid call is
+      // offered no paid button (settingPanel drops it while one is on its way).
+      blocked: providerBlock(
+        context.notes,
+        card.model.provider,
+        mode,
+        context.ask,
+      ),
       size,
       place: settingPlace(plan, ref, product),
       owner: context.ask === null,
