@@ -1471,6 +1471,33 @@ describe("setting jobs", () => {
     });
   });
 
+  it("a setting landed unchecked keeps its image's size, read from its header; 0 x 0 only when that cannot be read", async () => {
+    // A PNG's signature and IHDR: 1536 x 1024, no pixels needed.
+    const header = new Uint8Array(24);
+    header.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    header.set([0x49, 0x48, 0x44, 0x52], 12);
+    new DataView(header.buffer).setUint32(16, 1536);
+    new DataView(header.buffer).setUint32(20, 1024);
+    const sized = settingDeps();
+    sized.generateBytes.mockResolvedValueOnce({ ...answer, bytes: header });
+    sized.markSetting.mockRejectedValueOnce(new Error("finder crashed"));
+    await runJob(sized.d, settingJob("a"));
+    expect(vi.mocked(sized.d.completeJob).mock.calls[0][5]).toMatchObject({
+      status: "unchecked",
+      why: "error",
+      scene: { width: 1536, height: 1024 },
+    });
+
+    // Bytes with no header Kiln reads: the size stays unknown.
+    const unread = settingDeps();
+    unread.markSetting.mockRejectedValueOnce(new Error("finder crashed"));
+    await runJob(unread.d, settingJob("b"));
+    expect(vi.mocked(unread.d.completeJob).mock.calls[0][5]).toMatchObject({
+      status: "unchecked",
+      scene: { width: 0, height: 0 },
+    });
+  });
+
   it("storage is retried in-process, never the paid call", async () => {
     let tries = 0;
     const { d, generateBytes } = settingDeps({

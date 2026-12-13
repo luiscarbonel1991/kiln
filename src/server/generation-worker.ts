@@ -35,6 +35,7 @@ import { ProviderKeyMissing } from "@/providers/errors";
 import type { ImageProvider, VideoProvider } from "@/providers/interfaces";
 import type { GenerationUsage } from "@/providers/types";
 import type { ClaimedJob, ProviderMode } from "@/server/generation-repository";
+import { imageSize } from "@/server/qc/decode";
 
 // The background generation worker: one per server process (a globalThis
 // singleton, started from src/instrumentation.ts), woken when a batch is
@@ -208,6 +209,19 @@ async function checkLanding(
 
 // A setting's marker never costs the setting either: a marker step that
 // throws, stalls or is missing lands it unchecked, never as a failed job.
+// The stored setting's size from its header alone (no decode), for a record
+// written when the marker step could not finish; 0 x 0 only when even the
+// header cannot be read.
+function sceneSize(bytes: Uint8Array): { width: number; height: number } {
+  try {
+    const size = imageSize(bytes);
+    if (size && size.width > 0 && size.height > 0) return size;
+  } catch {
+    // A header that cannot be read leaves the size unknown.
+  }
+  return { width: 0, height: 0 };
+}
+
 async function markLanding(
   deps: WorkerDeps,
   job: ClaimedJob,
@@ -216,7 +230,7 @@ async function markLanding(
 ): Promise<SceneMarker> {
   const at = () => new Date().toISOString();
   const unchecked = (why: "timeout" | "error") =>
-    uncheckedMarker(request.marker, { width: 0, height: 0 }, why, at());
+    uncheckedMarker(request.marker, sceneSize(setting.bytes), why, at());
   if (!deps.markSetting) return unchecked("error");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
