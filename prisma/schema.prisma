@@ -637,6 +637,9 @@ model GenerationJob {
   // letterforms and the scale asked for. Free and local; null for a video,
   // a direct call, or a take from before the check.
   takeCheck      Json?
+  // A setting's marker (domain SceneMarker): where the blank marker was found
+  // in the setting, in its own pixels, and what it stood for. Null otherwise.
+  marker         Json?
 
   // One queued or running job per card. The predicate is written as Postgres
   // stores it (it normalizes IN to = ANY), so migrate sees no drift.
