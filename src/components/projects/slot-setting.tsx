@@ -97,31 +97,35 @@ export function SettingPanel({
       <h3 className="font-serif text-[1.05rem] text-foreground">
         {SETTING_TITLE}
       </h3>
-      <p className={cn(NOTE, "text-on-surface-mid")}>{intro}</p>
-      {setting.sizeLine ? (
-        <p className="font-mono text-[0.625rem] text-on-surface-mid">
-          {setting.sizeLine}
-        </p>
-      ) : null}
-      {/* The state's sentences: empty until there is one, then filled as the
-          board refreshes (queued, making, found), so each is announced. */}
-      <div
-        aria-live="polite"
-        data-testid={`${id}-status`}
-        className="flex flex-col gap-1 empty:hidden"
-      >
-        {body.map((line) => (
-          <p
-            key={line}
-            className={cn(
-              NOTE,
-              refused ? "text-fail" : "text-foreground",
-              "[overflow-wrap:anywhere]",
-            )}
-          >
-            {line}
+      {/* The intro, the size line and the state's sentences read as one
+          block. The sentences sit in a live region that is in the page from
+          the start, empty until there is one, then filled as the board
+          refreshes (queued, making, found), so each is announced. */}
+      <div className="flex flex-col gap-1.5">
+        <p className={cn(NOTE, "text-on-surface-mid")}>{intro}</p>
+        {setting.sizeLine ? (
+          <p className="font-mono text-[0.625rem] text-on-surface-mid">
+            {setting.sizeLine}
           </p>
-        ))}
+        ) : null}
+        <div
+          aria-live="polite"
+          data-testid={`${id}-status`}
+          className="flex flex-col gap-1"
+        >
+          {body.map((line) => (
+            <p
+              key={line}
+              className={cn(
+                NOTE,
+                refused ? "text-fail" : "text-foreground",
+                "[overflow-wrap:anywhere]",
+              )}
+            >
+              {line}
+            </p>
+          ))}
+        </div>
       </div>
       {image ? (
         <a
@@ -209,7 +213,7 @@ export function SettingPanel({
       <p
         role="alert"
         data-testid={`${id}-alert`}
-        className="font-mono text-[0.6rem] text-fail empty:hidden [overflow-wrap:anywhere]"
+        className="font-mono text-[0.6rem] text-fail [overflow-wrap:anywhere]"
       >
         {error}
       </p>

@@ -183,6 +183,23 @@ describe("the setting's control, as drawn", () => {
     expect(status.replace(/<[^>]+>/g, "").trim()).toBe("");
   });
 
+  it("the empty status and alert regions are not hidden, so they are in the accessibility tree before their text", () => {
+    const markup = draw(view());
+    for (const testId of [
+      "setting-etsy-hero-status",
+      "setting-etsy-hero-alert",
+    ]) {
+      const tag = tagOf(markup, testId);
+      const classes = tag.match(/class="([^"]*)"/)?.[1] ?? "";
+      expect(classes.split(/\s+/)).not.toContain("hidden");
+      expect(classes).not.toMatch(/(^|\s)[\w:-]*:hidden\b/);
+      expect(classes).not.toMatch(/\b(sr-only|invisible)\b/);
+      // Neither the hidden attribute nor aria-hidden.
+      expect(tag).not.toMatch(/\shidden(\s|>|=)/);
+      expect(tag).not.toMatch(/aria-hidden="true"/);
+    }
+  });
+
   it("a refusal is announced as an alert", async () => {
     page.answer = {
       error: "The setting for this frame is already in the queue.",
