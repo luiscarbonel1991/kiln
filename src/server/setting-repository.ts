@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { SettingGenerationRequest } from "@/domain/generation-request";
 import { AnsweredModelId, ProviderId } from "@/domain/model-defaults";
@@ -42,8 +43,9 @@ async function latestFinished(
   maker: MakerRef,
   projectId: string,
   ref: SlotRef,
+  client: Prisma.TransactionClient = db,
 ) {
-  return db.generationJob.findFirst({
+  return client.generationJob.findFirst({
     where: {
       makerId: maker.id,
       projectId,
@@ -87,8 +89,15 @@ export async function settingOf(
   };
 }
 
+// A second look holds its studio's lock for as long as the fetch (30 s at
+// most) and the marker step (20 s at most) take.
+const LOOK_TIMEOUT_MS = 60_000;
+
 // Look for the marker again on the frame's latest finished setting, and
-// rewrite its record: free and local, no job and no call.
+// rewrite its record: free and local, no job and no call. Only a setting
+// Kiln could not look at is looked at again, and a studio has one look
+// running at a time: each pass decodes a large image and holds the
+// process's event loop, so it is never left to a loop of clicks.
 export async function recheckSetting(
   maker: MakerRef,
   projectId: string,
@@ -104,26 +113,48 @@ export async function recheckSetting(
     select: { id: true },
   });
   if (!project) throw new SettingRefusal("project not found");
-  const job = await latestFinished(maker, projectId, ref);
-  const request = SettingGenerationRequest.safeParse(job?.request);
-  if (!job?.outputUrl || !request.success) {
-    throw new SettingRefusal("This frame has no setting to look at.");
-  }
-  let image: { bytes: Uint8Array; mime: string };
-  try {
-    const fetched = await (deps.fetchAsset ?? fetchAsset)(job.outputUrl);
-    image = { bytes: new Uint8Array(fetched.bytes), mime: fetched.mime };
-  } catch {
-    throw new SettingRefusal("That setting could not be fetched.");
-  }
-  const marker = await markSetting(request.data.marker, image, {
-    storeAsset: deps.storeAsset ?? storeAsset,
-  });
-  await db.generationJob.updateMany({
-    where: { id: job.id, makerId: maker.id },
-    data: { marker },
-  });
-  return marker;
+  return db.$transaction(
+    async (tx) => {
+      // Held until the transaction ends; a second look of the same studio
+      // meanwhile is refused at once rather than queued behind it.
+      const [lock] = await tx.$queryRaw<{ got: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(
+          hashtextextended(${`setting-look:${maker.id}`}, 0)) AS "got"`;
+      if (!lock?.got) {
+        throw new SettingRefusal(
+          "Kiln is already looking at a setting; try again in a moment.",
+        );
+      }
+      const job = await latestFinished(maker, projectId, ref, tx);
+      const request = SettingGenerationRequest.safeParse(job?.request);
+      if (!job?.outputUrl || !request.success) {
+        throw new SettingRefusal("This frame has no setting to look at.");
+      }
+      // A record that no longer reads was not looked at, as the panel says.
+      const status = readSceneMarker(job.marker)?.status ?? "unchecked";
+      if (status !== "unchecked") {
+        throw new SettingRefusal(
+          "Kiln has already looked at this setting; make another one if it is not right.",
+        );
+      }
+      let image: { bytes: Uint8Array; mime: string };
+      try {
+        const fetched = await (deps.fetchAsset ?? fetchAsset)(job.outputUrl);
+        image = { bytes: new Uint8Array(fetched.bytes), mime: fetched.mime };
+      } catch {
+        throw new SettingRefusal("That setting could not be fetched.");
+      }
+      const marker = await markSetting(request.data.marker, image, {
+        storeAsset: deps.storeAsset ?? storeAsset,
+      });
+      await tx.generationJob.updateMany({
+        where: { id: job.id, makerId: maker.id },
+        data: { marker },
+      });
+      return marker;
+    },
+    { timeout: LOOK_TIMEOUT_MS },
+  );
 }
 
 // Each frame's latest setting job (whatever its state), with its latest

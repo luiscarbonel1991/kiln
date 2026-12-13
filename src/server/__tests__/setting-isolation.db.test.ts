@@ -157,7 +157,8 @@ describe.skipIf(!enabled)("two studios' settings on one database", async () => {
         cardId: "setting:etsy.hero",
         status: "done",
         outputUrl: SETTING_URL(`b-${stamp}`),
-        marker: markerRecord("found", `b-${stamp}`),
+        // Not looked at: the one kind a second look is for.
+        marker: markerRecord("unchecked", `b-${stamp}`),
       })
     ).jobId;
   });
@@ -271,5 +272,67 @@ describe.skipIf(!enabled)("two studios' settings on one database", async () => {
     expect(storeAsset).not.toHaveBeenCalled();
     expect(await rowsOf(a)).toEqual(beforeA);
     expect(await rowsOf(b)).toEqual(beforeB);
+  });
+
+  it("a setting Kiln already looked at is not looked at again, and nothing is fetched or written", async () => {
+    const found = (
+      await settingJob(a, {
+        mode: MODE,
+        projectId: aProject,
+        cardId: "setting:instagram.hook",
+        status: "done",
+        outputUrl: SETTING_URL(`a-hook-${stamp}`),
+        marker: markerRecord("found", `a-hook-${stamp}`),
+      })
+    ).jobId;
+    const before = await rowsOf(a);
+    await expect(
+      recheckSetting(
+        a.as(a.ana),
+        aProject,
+        { destinationId: "instagram", slotKey: "hook" },
+        { fetchAsset, storeAsset },
+      ),
+    ).rejects.toThrow(
+      "Kiln has already looked at this setting; make another one if it is not right.",
+    );
+    expect(fetchAsset).not.toHaveBeenCalled();
+    expect(storeAsset).not.toHaveBeenCalled();
+    expect(await rowsOf(a)).toEqual(before);
+    expect(before.find((j) => j.id === found)?.marker).toEqual(
+      markerRecord("found", `a-hook-${stamp}`),
+    );
+  });
+
+  it("a studio has one look at a time: a second is refused while one runs, and another studio's goes on", async () => {
+    const beforeA = await rowsOf(a);
+    await db.$transaction(
+      async (tx) => {
+        // Studio A's look holds its lock, as a running one does.
+        await tx.$executeRaw`
+          SELECT pg_advisory_xact_lock(
+            hashtextextended(${`setting-look:${a.makerId}`}, 0))`;
+        await expect(
+          recheckSetting(a.as(a.bob), aProject, hero, {
+            fetchAsset,
+            storeAsset,
+          }),
+        ).rejects.toThrow(
+          "Kiln is already looking at a setting; try again in a moment.",
+        );
+        expect(fetchAsset).not.toHaveBeenCalled();
+        // Studio B's own setting, not looked at, is looked at meanwhile.
+        const record = await recheckSetting(b.as(b.ana), bProject, hero, {
+          fetchAsset,
+          storeAsset,
+        });
+        expect(record.status).toBe("found");
+      },
+      { timeout: 30_000 },
+    );
+    expect(await rowsOf(a)).toEqual(beforeA);
+    const bRow = (await rowsOf(b)).find((j) => j.id === ids.b);
+    expect((bRow?.marker as { status?: string } | null)?.status).toBe("found");
+    expect(reached.calls).toBe(0);
   });
 });
