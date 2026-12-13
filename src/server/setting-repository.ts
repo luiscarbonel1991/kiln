@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { SettingGenerationRequest } from "@/domain/generation-request";
 import { AnsweredModelId, ProviderId } from "@/domain/model-defaults";
@@ -113,48 +113,71 @@ export async function recheckSetting(
     select: { id: true },
   });
   if (!project) throw new SettingRefusal("project not found");
-  return db.$transaction(
-    async (tx) => {
-      // Held until the transaction ends; a second look of the same studio
-      // meanwhile is refused at once rather than queued behind it.
-      const [lock] = await tx.$queryRaw<{ got: boolean }[]>`
+  return lookInTime(() =>
+    db.$transaction(
+      async (tx) => {
+        // Held until the transaction ends; a second look of the same studio
+        // meanwhile is refused at once rather than queued behind it.
+        const [lock] = await tx.$queryRaw<{ got: boolean }[]>`
         SELECT pg_try_advisory_xact_lock(
           hashtextextended(${`setting-look:${maker.id}`}, 0)) AS "got"`;
-      if (!lock?.got) {
-        throw new SettingRefusal(
-          "Kiln is already looking at a setting; try again in a moment.",
-        );
-      }
-      const job = await latestFinished(maker, projectId, ref, tx);
-      const request = SettingGenerationRequest.safeParse(job?.request);
-      if (!job?.outputUrl || !request.success) {
-        throw new SettingRefusal("This frame has no setting to look at.");
-      }
-      // A record that no longer reads was not looked at, as the panel says.
-      const status = readSceneMarker(job.marker)?.status ?? "unchecked";
-      if (status !== "unchecked") {
-        throw new SettingRefusal(
-          "Kiln has already looked at this setting; make another one if it is not right.",
-        );
-      }
-      let image: { bytes: Uint8Array; mime: string };
-      try {
-        const fetched = await (deps.fetchAsset ?? fetchAsset)(job.outputUrl);
-        image = { bytes: new Uint8Array(fetched.bytes), mime: fetched.mime };
-      } catch {
-        throw new SettingRefusal("That setting could not be fetched.");
-      }
-      const marker = await markSetting(request.data.marker, image, {
-        storeAsset: deps.storeAsset ?? storeAsset,
-      });
-      await tx.generationJob.updateMany({
-        where: { id: job.id, makerId: maker.id },
-        data: { marker },
-      });
-      return marker;
-    },
-    { timeout: LOOK_TIMEOUT_MS },
+        if (!lock?.got) {
+          throw new SettingRefusal(
+            "Kiln is already looking at a setting; try again in a moment.",
+          );
+        }
+        const job = await latestFinished(maker, projectId, ref, tx);
+        const request = SettingGenerationRequest.safeParse(job?.request);
+        if (!job?.outputUrl || !request.success) {
+          throw new SettingRefusal("This frame has no setting to look at.");
+        }
+        // A record that no longer reads was not looked at, as the panel says.
+        const status = readSceneMarker(job.marker)?.status ?? "unchecked";
+        if (status !== "unchecked") {
+          throw new SettingRefusal(
+            "Kiln has already looked at this setting; make another one if it is not right.",
+          );
+        }
+        let image: { bytes: Uint8Array; mime: string };
+        try {
+          const fetched = await (deps.fetchAsset ?? fetchAsset)(job.outputUrl);
+          image = { bytes: new Uint8Array(fetched.bytes), mime: fetched.mime };
+        } catch {
+          throw new SettingRefusal("That setting could not be fetched.");
+        }
+        const marker = await markSetting(request.data.marker, image, {
+          storeAsset: deps.storeAsset ?? storeAsset,
+        });
+        await tx.generationJob.updateMany({
+          where: { id: job.id, makerId: maker.id },
+          data: { marker },
+        });
+        return marker;
+      },
+      { timeout: LOOK_TIMEOUT_MS },
+    ),
   );
+}
+
+// A look whose transaction ran past its time ("Transaction already closed")
+// or could not start in time (P2028) is refused in the maker's words, never
+// a raw error.
+async function lookInTime<T>(look: () => Promise<T>): Promise<T> {
+  try {
+    return await look();
+  } catch (error) {
+    const timedOut =
+      (error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2028") ||
+      (error instanceof Error &&
+        error.message.includes("Transaction already closed"));
+    if (timedOut) {
+      throw new SettingRefusal(
+        "Kiln could not finish looking; try again in a moment.",
+      );
+    }
+    throw error;
+  }
 }
 
 // Each frame's latest setting job (whatever its state), with its latest
