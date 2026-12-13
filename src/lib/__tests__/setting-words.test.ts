@@ -368,12 +368,18 @@ describe("the panel, state by reader", () => {
         ask,
       );
       const view = panel({ state: "failed", failure });
-      expect(said(view)).toEqual([`The setting failed: ${failure}`]);
+      expect(said(view)).toEqual(["The setting failed.", failure]);
       expect(view.make).not.toBeNull();
-      lines.push(said(view)[0]);
+      lines.push(said(view)[1]);
     }
     expect(lines[0]).not.toBe(lines[1]);
     expect(lines[1]).toContain("ask Ana");
+  });
+
+  it("failed with no sentence of its own: the setting failed, and nothing is made up", () => {
+    const view = panel({ state: "failed", failure: null });
+    expect(said(view)).toEqual(["The setting failed."]);
+    expect(view.make).not.toBeNull();
   });
 
   it("failed with no answer: it may have been charged, the same for both", () => {
@@ -381,7 +387,7 @@ describe("the panel, state by reader", () => {
       "The call got no answer (Request timed out.); it may have been charged, so it was not retried.";
     for (const _ of READERS) {
       const view = panel({ state: "failed", failure });
-      expect(said(view)).toEqual([`The setting failed: ${failure}`]);
+      expect(said(view)).toEqual(["The setting failed.", failure]);
       expect(view.make).not.toBeNull();
     }
   });
@@ -395,7 +401,7 @@ describe("the panel, state by reader", () => {
       for (const [, ask] of READERS) {
         const read = failureForReader(failure, "openai", ask);
         const view = panel({ state: "failed", failure: read });
-        expect(said(view)).toEqual([`The setting failed: ${read}`]);
+        expect(said(view)).toEqual(["The setting failed.", read]);
       }
     }
   });

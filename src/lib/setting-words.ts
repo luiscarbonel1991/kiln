@@ -128,9 +128,9 @@ export function settingPanel(input: {
   const found = state === "found" ? (marker?.found ?? null) : null;
   const said: string[] = [];
   if (state === "failed") {
-    said.push(
-      `The setting failed: ${input.failure ?? "something went wrong."}`,
-    );
+    // Two sentences: the reader's own failure sentence is not joined on.
+    said.push("The setting failed.");
+    if (input.failure) said.push(input.failure);
   } else if (SAID[state]) {
     said.push(SAID[state]);
   }
