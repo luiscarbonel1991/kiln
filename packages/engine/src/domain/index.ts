@@ -149,6 +149,7 @@ export {
   MakerPreferences,
   readPreferences,
 } from "@/domain/maker-preferences";
+export type { MarkerFinding } from "@/domain/marker-pixels";
 export {
   bandLabel,
   briefIssues,
@@ -461,6 +462,17 @@ export {
   ShadowStop,
   type Stop,
 } from "@/domain/scene-knobs";
+export {
+  FINDER_ID,
+  MARKER_COLOUR,
+  MarkerAsk,
+  MarkerStatus,
+  markerAsk,
+  markerRecord,
+  readSceneMarker,
+  SceneMarker,
+  uncheckedMarker,
+} from "@/domain/scene-marker";
 export {
   kilnPick,
   LookReference,
