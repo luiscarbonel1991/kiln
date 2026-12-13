@@ -44,43 +44,96 @@ export function inkComponents(
     const d = Math.hypot(px[4 * i] - r, px[4 * i + 1] - g, px[4 * i + 2] - b);
     if (d < tolerance) mask[i] = 1;
   }
-  const seen = new Uint8Array(w * h);
-  const found: InkComponent[] = [];
+  return labelComponents(mask, w, h).components.map(
+    ({ x, y, w: cw, h: ch, area }) => ({ x, y, w: cw, h: ch, area }),
+  );
+}
+
+export interface LabelledComponent extends InkComponent {
+  label: number;
+  // The 8-connected blob's extreme pixels: min x+y, max x-y, max x+y, max y-x.
+  extremes: {
+    tl: [number, number];
+    tr: [number, number];
+    br: [number, number];
+    bl: [number, number];
+  };
+}
+
+// How many flood-fill steps run between two calls of a caller's check.
+const CHECK_EVERY = 65_536;
+
+// The 8-connected blobs of a mask (non-zero = on): each pixel's blob label (0
+// for the ground) and each blob's box, area and extreme pixels. `check` runs
+// every row and every CHECK_EVERY steps, so a caller can stop a long pass (a
+// deadline) by throwing from it.
+export function labelComponents(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  check?: () => void,
+): { labels: Int32Array; components: LabelledComponent[] } {
+  const labels = new Int32Array(w * h);
+  const components: LabelledComponent[] = [];
   const stack: number[] = [];
-  for (let start = 0; start < w * h; start++) {
-    if (!mask[start] || seen[start]) continue;
-    seen[start] = 1;
-    stack.push(start);
-    let x0 = w;
-    let y0 = h;
-    let x1 = 0;
-    let y1 = 0;
-    let area = 0;
-    while (stack.length > 0) {
-      const j = stack.pop() as number;
-      const x = j % w;
-      const y = (j - x) / w;
-      area++;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-          const k = ny * w + nx;
-          if (mask[k] && !seen[k]) {
-            seen[k] = 1;
-            stack.push(k);
+  let steps = 0;
+  for (let y0 = 0; y0 < h; y0++) {
+    check?.();
+    for (let start = y0 * w; start < (y0 + 1) * w; start++) {
+      if (!mask[start] || labels[start]) continue;
+      const label = components.length + 1;
+      labels[start] = label;
+      stack.push(start);
+      let bx0 = w;
+      let by0 = h;
+      let bx1 = 0;
+      let by1 = 0;
+      let area = 0;
+      const sx = start % w;
+      const sy = y0;
+      let tl: [number, number] = [sx, sy];
+      let tr: [number, number] = [sx, sy];
+      let br: [number, number] = [sx, sy];
+      let bl: [number, number] = [sx, sy];
+      while (stack.length > 0) {
+        if (check && ++steps % CHECK_EVERY === 0) check();
+        const j = stack.pop() as number;
+        const x = j % w;
+        const y = (j - x) / w;
+        area++;
+        if (x < bx0) bx0 = x;
+        if (x > bx1) bx1 = x;
+        if (y < by0) by0 = y;
+        if (y > by1) by1 = y;
+        if (x + y < tl[0] + tl[1]) tl = [x, y];
+        if (x - y > tr[0] - tr[1]) tr = [x, y];
+        if (x + y > br[0] + br[1]) br = [x, y];
+        if (y - x > bl[1] - bl[0]) bl = [x, y];
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const k = ny * w + nx;
+            if (mask[k] && !labels[k]) {
+              labels[k] = label;
+              stack.push(k);
+            }
           }
         }
       }
+      components.push({
+        x: bx0,
+        y: by0,
+        w: bx1 - bx0 + 1,
+        h: by1 - by0 + 1,
+        area,
+        label,
+        extremes: { tl, tr, br, bl },
+      });
     }
-    found.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, area });
   }
-  return found;
+  return { labels, components };
 }
 
 const MAX_STACK = 6;

@@ -1,0 +1,718 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  closeSettingStudio,
+  type MARKER_ASK,
+  markerRecord,
+  plannedProject,
+  productlessProject,
+  SETTING_URL,
+  settingJob,
+  settingProduct,
+  settingRequest,
+} from "@/server/__tests__/fixtures/setting-project";
+import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
+
+// A frame's setting through the queue, against the throwaway Postgres (see
+// project-repository.db.test.ts): its own studios (an owner, Ana, and a
+// member, Bob), a mode no worker claims, and no worker started. Every count
+// is scoped to the rows this file makes.
+const keys = vi.hoisted(() => ({ present: true }));
+vi.mock("@/providers/keys", async (original) => ({
+  ...(await original<typeof import("@/providers/keys")>()),
+  hasProviderKey: () => keys.present,
+}));
+// Live while the database client is made, then a mode no worker claims.
+const mode = vi.hoisted(() => ({ current: "live" }));
+vi.mock("@/providers/mode", async (original) => ({
+  ...(await original<typeof import("@/providers/mode")>()),
+  providerMode: () => mode.current,
+}));
+vi.mock("@/server/generation-worker", async (original) => ({
+  ...(await original<typeof import("@/server/generation-worker")>()),
+  createWorker: () => ({
+    wake: () => {},
+    stop: () => {},
+    active: () => 0,
+    idle: async () => {},
+  }),
+}));
+
+const MODE = "setting-queue-test";
+const enabled =
+  process.env.KILN_DB_TESTS === "1" &&
+  (process.env.DATABASE_URL ?? "").includes("kiln_test");
+
+describe.skipIf(!enabled)(
+  "a frame's setting in the queue (database)",
+  async () => {
+    const { db } = await import("@/lib/db");
+    const repo = await import("@/server/generation-repository");
+    const queue = await import("@/server/generation-queue");
+    const projects = await import("@/server/project-repository");
+    const { openStudio } = await import(
+      "@/server/__tests__/fixtures/studio-keys"
+    );
+    const { toMicros } = await import("@/domain/generation-cost");
+    const { roleRoute, takeEstimate } = await import("@/domain/model-routing");
+    const { getMakerRoutes } = await import("@/server/maker-repository");
+    const { KNOBS } = await import("@/domain/scene-knobs");
+    const { ProjectPlan, withSlotTuning } = await import("@/domain/plan");
+    mode.current = MODE;
+
+    let a: Studio;
+    let b: Studio;
+    const stamp = Date.now();
+    const hero = { destinationId: "etsy", slotKey: "hero" };
+
+    beforeAll(async () => {
+      a = await openStudio(`setq-a-${stamp}`);
+      b = await openStudio(`setq-b-${stamp}`);
+    });
+    afterAll(async () => {
+      await closeSettingStudio(a);
+      await closeSettingStudio(b);
+    });
+
+    let sku = 0;
+    const fresh = async (studio: Studio = a) => {
+      const product = await settingProduct(studio, `SETQ-${stamp}-${++sku}`);
+      return { product, projectId: await plannedProject(studio, product) };
+    };
+    const jobsOf = (projectId: string) =>
+      db.generationJob.findMany({
+        where: { projectId },
+        orderBy: { createdAt: "asc" },
+      });
+    const imageRequest = {
+      kind: "image" as const,
+      masterAssetUrl: "https://stub.local/plaque.png",
+      prompt: "a scene",
+      imageInputs: [],
+      negative: "",
+      model: {
+        provider: "openai" as const,
+        model: "gpt-image-2",
+        aspect: "1:1",
+        guidance: 7.5,
+        strength: 0.65,
+      },
+    };
+    const batch = (projectId: string, cardId: string, request: unknown) =>
+      repo.enqueueBatch({
+        makerId: a.makerId,
+        projectId,
+        mode: MODE as "live",
+        model: "openai gpt-image-2 medium 2K",
+        jobs: [
+          {
+            cardId,
+            request: request as Parameters<
+              typeof repo.enqueueBatch
+            >[0]["jobs"][number]["request"],
+            estimateMicros: 70_000,
+          },
+        ],
+      });
+    const asked = (studio: Studio, person = studio.ana) => studio.as(person);
+    const make = (
+      studio: Studio,
+      projectId: string,
+      slot = hero,
+      shownMaxMicros = 10_000_000,
+      person = studio.ana,
+    ) =>
+      queue.enqueueSetting(asked(studio, person), {
+        projectId,
+        ...slot,
+        shownMaxMicros,
+      });
+
+    describe("the marker column", () => {
+      it("a job keeps a marker record as written, and a job without one reads null", async () => {
+        const { projectId } = await fresh();
+        const found = await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "done",
+          outputUrl: SETTING_URL("kept"),
+          marker: markerRecord("found", "kept"),
+        });
+        const bare = await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.in-use",
+          status: "failed",
+        });
+        const rows = await db.generationJob.findMany({
+          where: { id: { in: [found.jobId, bare.jobId] } },
+          select: { id: true, marker: true },
+        });
+        const byId = new Map(rows.map((r) => [r.id, r.marker]));
+        expect(byId.get(found.jobId)).toEqual(markerRecord("found", "kept"));
+        expect(byId.get(bare.jobId)).toBeNull();
+      });
+    });
+
+    describe("the repository keeps settings and frames apart", () => {
+      it("a setting and a take of the same frame wait in the queue at once", async () => {
+        const { projectId } = await fresh();
+        await batch(projectId, "etsy.hero", imageRequest);
+        await batch(projectId, "setting:etsy.hero", settingRequest());
+        const jobs = await jobsOf(projectId);
+        expect(jobs.map((j) => [j.cardId, j.status]).sort()).toEqual([
+          ["etsy.hero", "queued"],
+          ["setting:etsy.hero", "queued"],
+        ]);
+      });
+
+      it("a second setting of the same frame is refused while the first waits, in the setting's words", async () => {
+        const { projectId } = await fresh();
+        await batch(projectId, "setting:etsy.hero", settingRequest());
+        await expect(
+          batch(projectId, "setting:etsy.hero", settingRequest()),
+        ).rejects.toMatchObject({
+          reason: "already-queued",
+          message: "The setting for this frame is already in the queue.",
+        });
+        expect(
+          (await jobsOf(projectId)).filter(
+            (j) => j.cardId === "setting:etsy.hero",
+          ),
+        ).toHaveLength(1);
+      });
+
+      it("the queue refuses a setting request on a frame's card id, and a frame's request on a setting card id", async () => {
+        const { projectId } = await fresh();
+        await expect(
+          batch(projectId, "etsy.lifestyle", settingRequest()),
+        ).rejects.toMatchObject({
+          reason: "not-in-plan",
+          message: "Only a frame set in a place has a setting of its own.",
+        });
+        await expect(
+          batch(projectId, "setting:etsy.lifestyle", imageRequest),
+        ).rejects.toMatchObject({
+          reason: "not-in-plan",
+          message: "Only the scenes switched on in the plan can be generated.",
+        });
+        // A frame that stands in no place has no setting either.
+        await expect(
+          batch(projectId, "setting:etsy.detail", settingRequest()),
+        ).rejects.toMatchObject({
+          reason: "not-in-plan",
+          message: "Only a frame set in a place has a setting of its own.",
+        });
+        expect(await jobsOf(projectId)).toEqual([]);
+      });
+
+      it("a project with no product, and a design, have no settings", async () => {
+        const { product } = await fresh();
+        const bare = await productlessProject(a, product);
+        await expect(
+          batch(bare, "setting:etsy.hero", settingRequest()),
+        ).rejects.toMatchObject({
+          reason: "not-in-plan",
+          message: "Only a planned project with a product has settings.",
+        });
+        const design = await db.project.create({
+          data: {
+            makerId: a.makerId,
+            name: "Setting test design",
+            type: "design",
+            phase: "generation",
+          },
+          select: { id: true },
+        });
+        await expect(
+          batch(design.id, "setting:etsy.hero", settingRequest()),
+        ).rejects.toMatchObject({
+          reason: "not-in-plan",
+          message: "Only a planned project with a product has settings.",
+        });
+        expect(await jobsOf(bare)).toEqual([]);
+        expect(await jobsOf(design.id)).toEqual([]);
+      });
+
+      it("a finished setting keeps its image and marker on the job and writes no card", async () => {
+        const { projectId } = await fresh();
+        const run = await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "running",
+          callStarted: true,
+        });
+        const marker = markerRecord("found", "landed");
+        expect(
+          await repo.completeJob(
+            run.jobId,
+            run.token,
+            SETTING_URL("landed"),
+            null,
+            undefined,
+            marker as never,
+          ),
+        ).toBe(true);
+        const job = await db.generationJob.findUniqueOrThrow({
+          where: { id: run.jobId },
+        });
+        expect(job).toMatchObject({
+          status: "done",
+          outputUrl: SETTING_URL("landed"),
+          marker,
+        });
+        const frame = await db.card.findUniqueOrThrow({
+          where: { projectId_cardId: { projectId, cardId: "etsy.hero" } },
+        });
+        expect(frame.outputs).toEqual([]);
+        expect(frame.status).toBe("draft");
+        expect(
+          await db.card.findMany({
+            where: { projectId, cardId: { startsWith: "setting:" } },
+          }),
+        ).toEqual([]);
+      });
+
+      it("a setting whose lease was lost writes nothing", async () => {
+        const { projectId } = await fresh();
+        const run = await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "running",
+          callStarted: true,
+        });
+        expect(
+          await repo.completeJob(
+            run.jobId,
+            "another-lease",
+            SETTING_URL("stale"),
+            null,
+            undefined,
+            markerRecord("found") as never,
+          ),
+        ).toBe(false);
+        const job = await db.generationJob.findUniqueOrThrow({
+          where: { id: run.jobId },
+        });
+        expect(job).toMatchObject({
+          status: "running",
+          outputUrl: null,
+          marker: null,
+        });
+      });
+
+      it("a setting whose project was deleted after its call keeps its job, with no project and no card", async () => {
+        const { projectId } = await fresh();
+        const run = await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "running",
+          callStarted: true,
+        });
+        await db.project.delete({ where: { id: projectId } });
+        const marker = markerRecord("missing");
+        expect(
+          await repo.completeJob(
+            run.jobId,
+            run.token,
+            SETTING_URL("orphan"),
+            null,
+            undefined,
+            marker as never,
+          ),
+        ).toBe(true);
+        const job = await db.generationJob.findUniqueOrThrow({
+          where: { id: run.jobId },
+        });
+        expect(job).toMatchObject({
+          status: "done",
+          projectId: null,
+          outputUrl: SETTING_URL("orphan"),
+          marker,
+        });
+      });
+
+      it("a setting whose batch was canceled after its call went out still lands", async () => {
+        const { projectId } = await fresh();
+        const run = await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "running",
+          callStarted: true,
+        });
+        await repo.cancelBatch(a.makerId, run.batchId);
+        const marker = markerRecord("cut-off");
+        expect(
+          await repo.completeJob(
+            run.jobId,
+            run.token,
+            SETTING_URL("canceled-late"),
+            null,
+            undefined,
+            marker as never,
+          ),
+        ).toBe(true);
+        const job = await db.generationJob.findUniqueOrThrow({
+          where: { id: run.jobId },
+        });
+        expect(job).toMatchObject({ status: "done", marker });
+      });
+
+      it("a setting of a frame switched off after the click still lands", async () => {
+        const { projectId } = await fresh();
+        const run = await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.in-use",
+          status: "running",
+          callStarted: true,
+        });
+        await projects.setSlotOff(
+          asked(a),
+          projectId,
+          { destinationId: "etsy", slotKey: "in-use" },
+          true,
+        );
+        const marker = markerRecord("found", "off");
+        expect(
+          await repo.completeJob(
+            run.jobId,
+            run.token,
+            SETTING_URL("off"),
+            null,
+            undefined,
+            marker as never,
+          ),
+        ).toBe(true);
+        expect(
+          await db.generationJob.findUniqueOrThrow({
+            where: { id: run.jobId },
+          }),
+        ).toMatchObject({ status: "done", marker });
+      });
+    });
+
+    describe("enqueueSetting", () => {
+      it("a frame on and set in a place queues one setting as a batch of one, priced as the button showed", async () => {
+        const { projectId } = await fresh();
+        const shown = await queue.estimateSetting(asked(a), {
+          projectId,
+          ...hero,
+        });
+        const queued = await make(a, projectId, hero, shown.maxMicros);
+        expect(queued.queued).toBe(1);
+        const batchRow = await db.generationBatch.findUniqueOrThrow({
+          where: { id: queued.batchId },
+        });
+        expect(batchRow).toMatchObject({ count: 1, projectId, mode: MODE });
+        const jobs = await jobsOf(projectId);
+        expect(jobs).toHaveLength(1);
+        expect(jobs[0]).toMatchObject({
+          cardId: "setting:etsy.hero",
+          status: "queued",
+          batchId: queued.batchId,
+          estimateMicros: shown.maxMicros,
+          memberId: a.ana.memberId,
+        });
+        expect(jobs[0].request).toMatchObject({
+          kind: "setting",
+          model: { provider: "openai", model: "gpt-image-2", size: "2k" },
+        });
+        expect(jobs[0].request).not.toHaveProperty("masterAssetUrl");
+        expect(jobs[0].request).not.toHaveProperty("look");
+      });
+
+      it("another studio's project is not found, and nothing is queued", async () => {
+        const { projectId } = await fresh(a);
+        const batchesOfB = () =>
+          db.generationBatch.count({ where: { makerId: b.makerId } });
+        const bBefore = await batchesOfB();
+        await expect(make(b, projectId)).rejects.toMatchObject({
+          reason: "not-in-plan",
+          message: "project not found",
+        });
+        await expect(
+          queue.estimateSetting(asked(b), { projectId, ...hero }),
+        ).rejects.toMatchObject({ message: "project not found" });
+        expect(await jobsOf(projectId)).toEqual([]);
+        expect(await batchesOfB()).toBe(bBefore);
+      });
+
+      it("a project with no product, a frame not set in a place, a version and a frame switched off are refused in their words", async () => {
+        const { product, projectId } = await fresh();
+        const bare = await productlessProject(a, product);
+        await expect(make(a, bare)).rejects.toMatchObject({
+          message: "Only a planned project with a product has settings.",
+        });
+        const inPlace = "Only a frame set in a place has a setting of its own.";
+        for (const slotKey of ["detail", "gift", "colours", "video"]) {
+          await expect(
+            make(a, projectId, { destinationId: "etsy", slotKey }),
+          ).rejects.toMatchObject({ message: inPlace });
+        }
+        for (const slotKey of ["story", "post", "in-place"]) {
+          await expect(
+            make(a, projectId, { destinationId: "instagram", slotKey }),
+          ).rejects.toMatchObject({ message: inPlace });
+        }
+        await projects.setSlotOff(
+          asked(a),
+          projectId,
+          { destinationId: "etsy", slotKey: "lifestyle" },
+          true,
+        );
+        await expect(
+          make(a, projectId, { destinationId: "etsy", slotKey: "lifestyle" }),
+        ).rejects.toMatchObject({
+          message: "Switch this frame on to make its setting.",
+        });
+        expect(await jobsOf(projectId)).toEqual([]);
+        expect(await jobsOf(bare)).toEqual([]);
+      });
+
+      it("a setting already waiting is refused, and nothing more is queued", async () => {
+        const { projectId } = await fresh();
+        await make(a, projectId);
+        await expect(make(a, projectId)).rejects.toMatchObject({
+          reason: "already-queued",
+          message: "The setting for this frame is already in the queue.",
+        });
+        expect(await jobsOf(projectId)).toHaveLength(1);
+      });
+
+      it("an estimate grown since it was shown is refused", async () => {
+        const { projectId } = await fresh();
+        const shown = await queue.estimateSetting(asked(a), {
+          projectId,
+          ...hero,
+        });
+        await expect(
+          make(a, projectId, hero, shown.maxMicros - 1),
+        ).rejects.toMatchObject({
+          reason: "estimate-changed",
+          message: "The estimate changed since it was shown; review it again.",
+        });
+        expect(await jobsOf(projectId)).toEqual([]);
+      });
+
+      it("over the cap the owner reads the cap and a member reads whom to ask", async () => {
+        const { projectId } = await fresh();
+        await db.maker.update({
+          where: { id: a.makerId },
+          data: { monthlyCapCents: 0 },
+        });
+        mode.current = "live";
+        try {
+          await expect(
+            make(a, projectId, hero, 10_000_000, a.ana),
+          ).rejects.toMatchObject({
+            reason: "cap",
+            message: "This batch would go over this month's spending cap.",
+          });
+          await expect(
+            make(a, projectId, hero, 10_000_000, a.bob),
+          ).rejects.toMatchObject({
+            reason: "cap",
+            message: "Over this month's limit: ask Ana.",
+          });
+        } finally {
+          mode.current = MODE;
+          await db.maker.update({
+            where: { id: a.makerId },
+            data: { monthlyCapCents: 10_000 },
+          });
+        }
+        expect(await jobsOf(projectId)).toEqual([]);
+      });
+
+      it("a model Kiln no longer offers is refused in the queue's words", async () => {
+        const { projectId } = await fresh();
+        await db.card.update({
+          where: { projectId_cardId: { projectId, cardId: "etsy.hero" } },
+          data: {
+            model: { provider: "openai", model: "gpt-image-9", aspect: "1:1" },
+          },
+        });
+        const refusal = make(a, projectId);
+        await expect(refusal).rejects.toMatchObject({ reason: "model" });
+        await expect(refusal).rejects.toThrow(/^etsy\.hero: /);
+        expect(await jobsOf(projectId)).toEqual([]);
+      });
+
+      it("the editor's own prompt and fields never reach the setting; it is built from the plan each time", async () => {
+        const { projectId } = await fresh();
+        const card = await db.card.findUniqueOrThrow({
+          where: { projectId_cardId: { projectId, cardId: "etsy.in-use" } },
+        });
+        const fields = card.fields as Record<string, { value?: string }>;
+        await db.card.update({
+          where: { projectId_cardId: { projectId, cardId: "etsy.in-use" } },
+          data: {
+            promptOverride: "A hand-written prompt about xyzzy",
+            fields: {
+              ...fields,
+              scene: { ...fields.scene, value: "an editor scene about plugh" },
+              composition: {
+                ...fields.composition,
+                value: "an editor composition about frobozz",
+              },
+            },
+          },
+        });
+        const inUse = { destinationId: "etsy", slotKey: "in-use" };
+        const first = await make(a, projectId, inUse);
+        const [job] = await db.generationJob.findMany({
+          where: { batchId: first.batchId },
+        });
+        const prompt = (job.request as { prompt: string }).prompt;
+        expect(prompt).toContain("solid matte magenta");
+        expect(prompt).toContain(KNOBS.light.stops.window.text);
+        for (const word of ["xyzzy", "plugh", "frobozz"]) {
+          expect(prompt).not.toContain(word);
+        }
+
+        // The plan changes; the next setting reads it.
+        await repo.cancelBatch(a.makerId, first.batchId);
+        const row = await db.project.findUniqueOrThrow({
+          where: { id: projectId },
+        });
+        await db.project.update({
+          where: { id: projectId },
+          data: {
+            plan: withSlotTuning(ProjectPlan.parse(row.plan), inUse, {
+              knob: "light",
+              stop: "warm",
+            }) as unknown as object,
+          },
+        });
+        const second = await make(a, projectId, inUse);
+        const [next] = await db.generationJob.findMany({
+          where: { batchId: second.batchId },
+        });
+        const again = (next.request as { prompt: string }).prompt;
+        expect(again).toContain(KNOBS.light.stops.warm.text);
+        expect(again).not.toContain(KNOBS.light.stops.window.text);
+      });
+
+      it("what is asked of the marker is the product at the click; editing it later changes nothing", async () => {
+        const { product, projectId } = await fresh();
+        const queued = await make(a, projectId);
+        const read = async () =>
+          (
+            await db.generationJob.findFirstOrThrow({
+              where: { batchId: queued.batchId },
+            })
+          ).request as { marker: typeof MARKER_ASK };
+        expect((await read()).marker).toMatchObject({
+          colour: "#ff00ff",
+          colourName: "magenta",
+          size: { w: 5, h: 3, d: 0.25, unit: "in" },
+          shape: "rounded rectangle plaque",
+          view: "front",
+        });
+        await settingProduct(a, product.sku, {
+          dimensions: { w: 9, h: 6, unit: "in" },
+          shape: "oval plaque",
+        });
+        expect((await read()).marker).toMatchObject({
+          size: { w: 5, h: 3, d: 0.25, unit: "in" },
+          shape: "rounded rectangle plaque",
+        });
+      });
+
+      it("the price shown before the click equals what the queue reserves", async () => {
+        const { projectId } = await fresh();
+        const card = await db.card.findUniqueOrThrow({
+          where: { projectId_cardId: { projectId, cardId: "etsy.hero" } },
+        });
+        const model = card.model as {
+          provider: "openai";
+          model: string;
+          aspect: string;
+          quality?: "medium";
+        };
+        const route = roleRoute(await getMakerRoutes(asked(a)), "final");
+        const shown = takeEstimate(
+          { ...model, aspect: "1:1", size: "2k" },
+          0,
+          route,
+        );
+        expect(shown).not.toBeNull();
+        const estimate = await queue.estimateSetting(asked(a), {
+          projectId,
+          ...hero,
+        });
+        expect(estimate.maxMicros).toBe(toMicros(shown?.max ?? 0));
+        const queued = await make(a, projectId, hero, estimate.maxMicros);
+        const job = await db.generationJob.findFirstOrThrow({
+          where: { batchId: queued.batchId },
+        });
+        expect(job.estimateMicros).toBe(toMicros(shown?.max ?? 0));
+      });
+
+      it("the scenes' queue, the chat's paid tools and the HTTP API refuse a setting card id", async () => {
+        const { projectId } = await fresh();
+        await expect(
+          queue.estimateProjectCards(asked(a), projectId, [
+            "setting:etsy.hero",
+          ]),
+        ).rejects.toThrow(
+          '"setting:etsy.hero" is not an image card of this project.',
+        );
+        await expect(
+          queue.enqueueProjectCards(asked(a), {
+            projectId,
+            cardIds: ["setting:etsy.hero"],
+          }),
+        ).rejects.toThrow(
+          '"setting:etsy.hero" is not an image card of this project.',
+        );
+        expect(await jobsOf(projectId)).toEqual([]);
+      });
+
+      it("making a setting cannot queue a frame's take", async () => {
+        const { projectId } = await fresh();
+        await make(a, projectId);
+        const jobs = await jobsOf(projectId);
+        expect(jobs.map((j) => j.cardId)).toEqual(["setting:etsy.hero"]);
+        expect(jobs.some((j) => j.cardId === "etsy.hero")).toBe(false);
+      });
+
+      it("a setting's cost counts in the month, the cap, the person's spend, the project's spend on Home and the provider's last call", async () => {
+        const { homeStats } = await import("@/server/home-repository");
+        const { providerHealth } = await import("@/server/provider-health");
+        const before = await repo.budget(b.makerId);
+        const { projectId } = await fresh(b);
+        const finishedAt = new Date();
+        await settingJob(b, {
+          mode: "live",
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "done",
+          memberId: b.bob.memberId,
+          actualMicros: 71_000,
+          outputUrl: SETTING_URL("spent"),
+          marker: markerRecord("found", "spent"),
+          finishedAt,
+        });
+        const after = await repo.budget(b.makerId);
+        expect(after.spentMicros - before.spentMicros).toBe(71_000);
+        const people = await repo.spendByMember(b.as(b.ana));
+        expect(
+          people.find((p) => p.memberId === b.bob.memberId)?.spentMicros,
+        ).toBe(71_000);
+        expect(
+          (await homeStats(b.makerId)).projects.get(projectId)?.spentMicros,
+        ).toBe(71_000);
+        const openai = (await providerHealth(b.as(b.ana))).find(
+          (h) => h.provider === "openai",
+        );
+        expect(openai?.lastOkAt).toBe(finishedAt.toISOString());
+      });
+    });
+  },
+);

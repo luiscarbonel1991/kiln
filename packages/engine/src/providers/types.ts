@@ -39,6 +39,19 @@ export const ImageGenInput = z.object({
 });
 export type ImageGenInput = z.infer<typeof ImageGenInput>;
 
+// prompt -> image, the queue's text-to-image (a frame's setting): no image goes
+// with it.
+export const ImageGenBytesInput = z.object({
+  prompt: z.string(),
+  negative: z.string().default(""),
+  model: ModelConfig,
+  // The marker's width and height (any unit): only the mock reads it, to draw it.
+  marker: z
+    .object({ w: z.number().positive(), h: z.number().positive() })
+    .optional(),
+});
+export type ImageGenBytesInput = z.infer<typeof ImageGenBytesInput>;
+
 // base + prompt (+ extra reference images) -> image (variants)
 export const ImageEditInput = z.object({
   masterAssetUrl: z.string(),

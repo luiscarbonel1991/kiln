@@ -14,6 +14,7 @@ import type { VideoSettings } from "@/domain/plan";
 import type { Product } from "@/domain/product";
 import { productUnderstanding } from "@/domain/product-understanding";
 import type { Recipe } from "@/domain/recipe";
+import { MarkerAsk } from "@/domain/scene-marker";
 import type { BaseUnderstanding } from "@/domain/understanding";
 import { aspectOf, VIDEO_MOTIONS, VideoSeconds } from "@/domain/video";
 
@@ -51,11 +52,29 @@ export const VideoGenerationRequest = z.object({
 });
 export type VideoGenerationRequest = z.infer<typeof VideoGenerationRequest>;
 
+// A frame's setting: the place alone, from text, with a blank marker where
+// the product goes (setting-request.ts). No reference image, no look, no test;
+// what the marker stands for is snapshotted here when it is queued.
+export const SettingGenerationRequest = z.object({
+  kind: z.literal("setting"),
+  prompt: z.string().min(1),
+  negative: z.string().default(""),
+  model: ModelConfig,
+  marker: MarkerAsk,
+});
+export type SettingGenerationRequest = z.infer<typeof SettingGenerationRequest>;
+
 export const GenerationRequest = z.discriminatedUnion("kind", [
   ImageGenerationRequest,
   VideoGenerationRequest,
+  SettingGenerationRequest,
 ]);
 export type GenerationRequest = z.infer<typeof GenerationRequest>;
+
+// The kind of model a request runs on: a setting is an image.
+export function modelKindOf(request: GenerationRequest): "image" | "video" {
+  return request.kind === "video" ? "video" : "image";
+}
 
 // A request's model as the maker reads it before spending: "GPT Image 2
 // medium 2K", "Gemini Omni 1.2 Flash 720p".

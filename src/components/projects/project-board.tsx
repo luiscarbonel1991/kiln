@@ -39,6 +39,7 @@ import {
   unnumbered,
 } from "@/components/projects/slot-frame";
 import { SlotModel } from "@/components/projects/slot-model";
+import { SlotSetting } from "@/components/projects/slot-setting";
 import { SlotTune } from "@/components/projects/slot-tune";
 import { TakeCheckChips } from "@/components/projects/take-check";
 import { VideoArt } from "@/components/projects/video-art";
@@ -57,7 +58,6 @@ import {
   textLayerColours,
 } from "@/domain/exact";
 import { waitingFrames } from "@/domain/frame-view";
-import { fromMicros } from "@/domain/generation-cost";
 import { destinationImageSize } from "@/domain/image-size";
 import { checkListing, listingDraft } from "@/domain/listing";
 import { etsyListingId } from "@/domain/live-listing";
@@ -78,6 +78,7 @@ import {
   skippedFrames,
   slotCardId,
   slotState,
+  takesPlace,
   type VideoSettings,
   videoSettings,
 } from "@/domain/plan";
@@ -94,12 +95,13 @@ import {
   type Product,
 } from "@/domain/product";
 import { lookLabel, sameLook } from "@/domain/product-look";
-import type { FrameCost, ProjectCost } from "@/domain/project-cost";
+import type { ProjectCost } from "@/domain/project-cost";
 import type { TakeCheck } from "@/domain/qc";
 import type { JobView } from "@/domain/queue";
 import { threeQuarterFor } from "@/domain/scene-reference";
 import { VIDEO_MOTIONS } from "@/domain/video";
 import { isRenderableUrl } from "@/lib/asset-url";
+import { frameCostLine, money } from "@/lib/frame-cost";
 import { planChangeLines } from "@/lib/plan-changes";
 import { plateHref } from "@/lib/plate-href";
 import { plural } from "@/lib/plural";
@@ -107,10 +109,10 @@ import { projectTypeLabel } from "@/lib/project-types";
 import { providerBlock } from "@/lib/provider-block";
 import { CATALOG } from "@/lib/recipes";
 import { dayLabel, resultsView } from "@/lib/results-view";
+import type { FrameSettingView } from "@/lib/setting-words";
 import {
   type TunePlace,
   type TuneView,
-  takesPlace,
   tuneLook,
   tuneView,
 } from "@/lib/slot-tune";
@@ -157,26 +159,11 @@ export function waitingCardIds(rows: ReturnType<typeof boardRows>): string[] {
   return waitingFrames(rows.flatMap((r) => r.slots));
 }
 
-// Cents, or a tenth of a cent for less than one (a text call is $0.004, not
-// "$0.00").
-const money = (micros: number) =>
-  `$${fromMicros(micros).toFixed(micros > 0 && micros < 10_000 ? 3 : 2)}`;
-
 // The wax mark a frame's print carries: only what a check that ran decided.
 const takeMark = (check: TakeCheck | null | undefined) =>
   check?.status === "passed" || check?.status === "failed"
     ? check.status
     : null;
-
-// "$0.12 · 2 takes": what a frame has cost, its re-rolls included; nothing
-// before its first take, nor in mock mode (nothing is paid there).
-function frameCostLine(
-  frame: FrameCost | undefined,
-  mode: "live" | "mock",
-): string | undefined {
-  if (mode !== "live" || !frame || frame.takes === 0) return undefined;
-  return `${money(frame.spentMicros)} · ${plural(frame.takes, "take")}`;
-}
 
 // The project's photo work so far: what it spent (every take, the rejected
 // ones too) and what each approved frame cost on average — the number a
@@ -267,12 +254,19 @@ export function ProjectBoard({
   prompts = {},
   checks = {},
   drafts = [],
+  settings = {},
 }: {
   projectId: string;
   board: Board & { plan: ProjectPlan };
   product: Product;
   jobs: Record<string, JobView>;
-  generation: { version: string; batch: BatchProgress | null };
+  // active: a job of the project, a setting's too, is still queued or
+  // running, so the page keeps polling.
+  generation: {
+    version: string;
+    batch: BatchProgress | null;
+    active: boolean;
+  };
   // This month's limit as the reader may know it: the owner's amounts, or a
   // member's whom to ask (monthLimit).
   limit: MonthLimit;
@@ -311,6 +305,8 @@ export function ProjectBoard({
   checks?: Record<string, TakeCheck | null>;
   // The Etsy drafts Kiln made from this project's destinations, newest first.
   drafts?: { destinationId: string; listingId: number }[];
+  // Each frame set in a place's setting alone, by card (frameSettings).
+  settings?: Record<string, FrameSettingView>;
 }) {
   const rows = boardRows(board, jobs);
   const frameCosts = new Map(
@@ -579,6 +575,7 @@ export function ProjectBoard({
                               : undefined
                           }
                           notes={notes}
+                          setting={settings[cardId] ?? null}
                           video={
                             video && card
                               ? {
@@ -969,7 +966,7 @@ export function ProjectBoard({
       <GenerationPoller
         projectId={projectId}
         version={generation.version}
-        active={generation.batch !== null}
+        active={generation.active}
       />
     </main>
   );
@@ -1060,6 +1057,7 @@ function SlotActions({
   model,
   frame,
   notes,
+  setting = null,
 }: {
   projectId: string;
   destinationId: string;
@@ -1096,6 +1094,8 @@ function SlotActions({
   // destination asks for.
   frame?: { aspect?: string; size?: ImageSize };
   notes: ProviderNote[];
+  // The frame's setting alone (a frame set in a place), else null.
+  setting?: FrameSettingView | null;
 }) {
   // A slot switched off keeps the caption it has when on, its other actions
   // hidden in place: the switch stays under the cursor and the frames below
@@ -1205,6 +1205,16 @@ function SlotActions({
             slotKey={slot.key}
             cardId={cardId}
             tune={tune}
+          />
+        ) : null,
+      )}
+      {keep(
+        setting ? (
+          <SlotSetting
+            projectId={projectId}
+            destinationId={destinationId}
+            slotKey={slot.key}
+            setting={setting}
           />
         ) : null,
       )}

@@ -80,7 +80,9 @@ export {
   buildGenerationRequest,
   buildVersionRequest,
   GenerationRequest,
+  modelKindOf,
   requestModelLabel,
+  SettingGenerationRequest,
 } from "@/domain/generation-request";
 export {
   HeroSetting,
@@ -149,6 +151,17 @@ export {
   MakerPreferences,
   readPreferences,
 } from "@/domain/maker-preferences";
+export {
+  AMBIGUOUS_SHARE,
+  findMarker,
+  isMarkerPixel,
+  MARKER_HUE,
+  type MarkerFinding,
+  MarkerTimeout,
+  MIN_CHROMA,
+  MIN_SATURATION,
+  NOISE_FLOOR,
+} from "@/domain/marker-pixels";
 export {
   bandLabel,
   briefIssues,
@@ -260,6 +273,7 @@ export {
   PlanDestination,
   PlanSlot,
   ProjectPlan,
+  parseSettingCardId,
   parseSlotCardId,
   parseSlotRecipeId,
   planCounts,
@@ -268,16 +282,22 @@ export {
   planVideos,
   replacementFrames,
   replan,
+  SETTING_CARD_PREFIX,
   type SlotRef,
   SlotRefusal,
   SlotState,
   type SlotView,
   sceneCardIds,
+  settingCardId,
+  settingCardIds,
+  settingFrames,
+  settingRefusal,
   shotListFor,
   skippedFrames,
   slotCardId,
   slotRecipeId,
   slotState,
+  takesPlace,
   unapproveSlot,
   type VideoSettings,
   versionSource,
@@ -392,9 +412,11 @@ export {
   compareLetterforms,
   type InkComponent,
   inkComponents,
+  type LabelledComponent,
   LETTER_TOLERANCE,
   type LetterComparison,
   type Letterform,
+  labelComponents,
   letterform,
   type PixelRect,
   type RgbaImage,
@@ -426,8 +448,10 @@ export { drawnIn, paintColours, recolourSvg } from "@/domain/recolour";
 export {
   GENERIC_USE,
   inSentence,
+  markerSceneCues,
   type SceneDefaults,
   type SceneSlot,
+  scenePlaces,
   sceneVariants,
   sizeCueIn,
 } from "@/domain/scene-direction";
@@ -455,6 +479,17 @@ export {
   type Stop,
 } from "@/domain/scene-knobs";
 export {
+  FINDER_ID,
+  MARKER_COLOUR,
+  MarkerAsk,
+  MarkerStatus,
+  markerAsk,
+  markerRecord,
+  readSceneMarker,
+  SceneMarker,
+  uncheckedMarker,
+} from "@/domain/scene-marker";
+export {
   kilnPick,
   LookReference,
   looksDown,
@@ -474,6 +509,11 @@ export {
   SEED_RECIPES,
   SEED_SHOT_LISTS,
 } from "@/domain/seed";
+export {
+  buildSettingRequest,
+  SETTING_NEGATIVE,
+  settingPlace,
+} from "@/domain/setting-request";
 export {
   bestSellers,
   countsAsSale,

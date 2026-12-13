@@ -8,6 +8,7 @@ import {
 import {
   GenerationRequest,
   type ImageGenerationRequest,
+  type SettingGenerationRequest,
   type VideoGenerationRequest,
 } from "@/domain/generation-request";
 import { PROVIDER_LABELS, type ProviderId } from "@/domain/model-defaults";
@@ -29,10 +30,12 @@ import {
   hadResponse,
   retryDecision,
 } from "@/domain/queue";
+import { type SceneMarker, uncheckedMarker } from "@/domain/scene-marker";
 import { ProviderKeyMissing } from "@/providers/errors";
 import type { ImageProvider, VideoProvider } from "@/providers/interfaces";
 import type { GenerationUsage } from "@/providers/types";
 import type { ClaimedJob, ProviderMode } from "@/server/generation-repository";
+import { imageSize } from "@/server/qc/decode";
 
 // The background generation worker: one per server process (a globalThis
 // singleton, started from src/instrumentation.ts), woken when a batch is
@@ -89,6 +92,8 @@ export interface WorkerDeps {
     outputUrl: string,
     check?: TakeCheck | null,
     note?: string,
+    // A setting's marker record (never a card's).
+    marker?: SceneMarker,
   ): Promise<boolean>;
   failJob(
     id: string,
@@ -124,6 +129,12 @@ export interface WorkerDeps {
     take: { url: string; bytes: Uint8Array; mime: string },
   ): Promise<TakeCheck | null>;
   checkTimeoutMs?: number;
+  // Where a setting's marker is, found in its image before it lands: free
+  // and local (server/setting-marker.ts).
+  markSetting?(
+    request: SettingGenerationRequest,
+    setting: { url: string; bytes: Uint8Array; mime: string },
+  ): Promise<SceneMarker>;
   // The paid look at a scene that landed (domain SceneLook), on the text
   // model the request names: one request, marked by `beforeCall`.
   lookAtScene?(
@@ -152,11 +163,12 @@ async function storeWithRetries(
   deps: WorkerDeps,
   bytes: Uint8Array,
   mime: string,
+  prefix = "cards",
 ): Promise<string> {
   let last: unknown;
   for (let i = 0; i < STORE_ATTEMPTS; i++) {
     try {
-      return await deps.storeAsset(bytes, mime, "cards");
+      return await deps.storeAsset(bytes, mime, prefix);
     } catch (error) {
       last = error;
     }
@@ -190,6 +202,50 @@ async function checkLanding(
   } catch (error) {
     deps.log(`could not check the take of ${job.id}`, error);
     return uncheckedTake("the check could not run", at());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A setting's marker never costs the setting either: a marker step that
+// throws, stalls or is missing lands it unchecked, never as a failed job.
+// The stored setting's size from its header alone (no decode), for a record
+// written when the marker step could not finish; 0 x 0 only when even the
+// header cannot be read.
+function sceneSize(bytes: Uint8Array): { width: number; height: number } {
+  try {
+    const size = imageSize(bytes);
+    if (size && size.width > 0 && size.height > 0) return size;
+  } catch {
+    // A header that cannot be read leaves the size unknown.
+  }
+  return { width: 0, height: 0 };
+}
+
+async function markLanding(
+  deps: WorkerDeps,
+  job: ClaimedJob,
+  request: SettingGenerationRequest,
+  setting: { url: string; bytes: Uint8Array; mime: string },
+): Promise<SceneMarker> {
+  const at = () => new Date().toISOString();
+  const unchecked = (why: "timeout" | "error") =>
+    uncheckedMarker(request.marker, sceneSize(setting.bytes), why, at());
+  if (!deps.markSetting) return unchecked("error");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      deps.markSetting(request, setting),
+      new Promise<SceneMarker>((resolve) => {
+        timer = setTimeout(
+          () => resolve(unchecked("timeout")),
+          deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } catch (error) {
+    deps.log(`could not find the marker of ${job.id}`, error);
+    return unchecked("error");
   } finally {
     clearTimeout(timer);
   }
@@ -315,6 +371,50 @@ async function callImage(
       imageInputs: request.imageInputs,
       negative: request.negative,
       model: request.model,
+    },
+    { timeoutMs: deps.callTimeoutMs, beforeCall },
+  );
+  onPaid();
+  await recordPaidCost(
+    deps,
+    job,
+    result.usage,
+    result.usage
+      ? costFromUsage(
+          { provider: request.model.provider, model: result.model },
+          result.usage,
+        )
+      : null,
+  );
+  return {
+    bytes: result.bytes,
+    mime: result.mime,
+    refusal: result.refusal,
+  };
+}
+
+// A setting: the place alone, drawn from text, at the prices of the model
+// that answered.
+async function callSetting(
+  deps: WorkerDeps,
+  job: ClaimedJob,
+  request: SettingGenerationRequest,
+  beforeCall: () => Promise<void>,
+  onPaid: () => void,
+): Promise<Paid> {
+  const provider = deps.provider(request.model.provider);
+  if (!provider.generateBytes) {
+    throw Object.assign(
+      new Error(`${provider.id} cannot run queued settings`),
+      { name: "CapabilityError" },
+    );
+  }
+  const result = await provider.generateBytes(
+    {
+      prompt: request.prompt,
+      negative: request.negative,
+      model: request.model,
+      marker: { w: request.marker.size.w, h: request.marker.size.h },
     },
     { timeoutMs: deps.callTimeoutMs, beforeCall },
   );
@@ -486,13 +586,38 @@ export async function runJob(
     const result =
       parsed.kind === "video"
         ? await callVideo(deps, job, parsed, beforeCall, onPaid)
-        : await callImage(deps, job, parsed, beforeCall, onPaid);
+        : parsed.kind === "setting"
+          ? await callSetting(deps, job, parsed, beforeCall, onPaid)
+          : await callImage(deps, job, parsed, beforeCall, onPaid);
     if (!result.bytes) {
       throw new Error(
         result.refusal
           ? `${result.refusal}.`
           : "The provider returned no image.",
       );
+    }
+    // A setting is never a take: no check and no look, only its marker.
+    if (parsed.kind === "setting") {
+      const url = await storeWithRetries(
+        deps,
+        result.bytes,
+        result.mime,
+        "settings",
+      );
+      const marker = await markLanding(deps, job, parsed, {
+        url,
+        bytes: result.bytes,
+        mime: result.mime,
+      });
+      await deps.completeJob(
+        job.id,
+        job.leaseToken,
+        url,
+        null,
+        undefined,
+        marker,
+      );
+      return;
     }
     const url = await storeWithRetries(deps, result.bytes, result.mime);
     const read =

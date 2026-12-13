@@ -33,6 +33,7 @@ import { monthLimit } from "@/server/month-limit";
 import { productDrift } from "@/server/product-version";
 import { loadProjectBoard } from "@/server/project-repository";
 import { type ProviderHealth, providerHealth } from "@/server/provider-health";
+import { frameSettings } from "@/server/setting-view";
 import { resultsConnector } from "@/server/shop-connector";
 import { takeRoutes } from "@/server/take-routes";
 import { textWorstCase } from "@/server/text-calls";
@@ -185,6 +186,17 @@ export default makerPage(async function ProjectBoardPage(
           ask,
         )
       : null;
+  // The scenes' routes, read once: a take and a setting are priced on them.
+  const routes = await takeRoutes(maker);
+  // Each frame set in a place's setting alone, in this reader's words.
+  const settings =
+    plan && product
+      ? await frameSettings(maker, board.id, {
+          notes: health,
+          ask,
+          route: routes.final,
+        })
+      : {};
   const chat = chatOpen
     ? await chatPanelData(maker, { projectId: board.id })
     : null;
@@ -209,10 +221,11 @@ export default makerPage(async function ProjectBoardPage(
         today={new Date().toLocaleDateString("en-CA")}
         shop={(await resultsConnector(maker))?.label ?? null}
         cost={cost}
-        takeRoutes={await takeRoutes(maker)}
+        takeRoutes={routes}
         prompts={board.master ? await scenePrompts(maker, board.id) : {}}
         checks={checks}
         drafts={await projectDrafts(maker, board.id)}
+        settings={settings}
       />
     ) : (
       <main className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-24 text-center">
@@ -240,7 +253,7 @@ export default makerPage(async function ProjectBoardPage(
         <GenerationPoller
           projectId={board.id}
           version={generation.version}
-          active={generation.batch !== null}
+          active={generation.active}
         />
       </main>
     );

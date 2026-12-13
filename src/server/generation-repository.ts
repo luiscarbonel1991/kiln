@@ -17,7 +17,13 @@ import {
   routedRequest,
   sameModel,
 } from "@/domain/model-routing";
-import { generableCardIds, ProjectPlan } from "@/domain/plan";
+import {
+  generableCardIds,
+  ProjectPlan,
+  parseSettingCardId,
+  type SlotRef,
+  settingRefusal,
+} from "@/domain/plan";
 import type { CardSpend } from "@/domain/project-cost";
 import { readTakeCheck, type TakeCheck } from "@/domain/qc";
 import {
@@ -28,6 +34,7 @@ import {
   RETRY_BACKOFF_MS,
   readableFailure,
 } from "@/domain/queue";
+import type { SceneMarker } from "@/domain/scene-marker";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import { failureForReader } from "@/lib/provider-key-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
@@ -208,13 +215,46 @@ export async function enqueueBatch(input: {
       SELECT "plan", "type" FROM "Project"
       WHERE "id" = ${projectId} AND "makerId" = ${makerId} FOR UPDATE`;
     if (!project) throw new Error("project not found");
+    // A frame's setting runs under its own card id, and only a setting does:
+    // checked first, so neither kind can be queued under the other's id.
+    const settings: SlotRef[] = [];
+    for (const j of input.jobs) {
+      const ref = parseSettingCardId(j.cardId);
+      if ((ref !== null) !== (j.request.kind === "setting")) {
+        throw new QueueRefusal(
+          "not-in-plan",
+          ref
+            ? "Only the scenes switched on in the plan can be generated."
+            : "Only a frame set in a place has a setting of its own.",
+        );
+      }
+      if (ref) settings.push(ref);
+    }
+    if (settings.length > 0) {
+      const plan =
+        project.plan === null ? null : ProjectPlan.safeParse(project.plan);
+      const linked =
+        plan?.success &&
+        (await tx.projectProduct.count({ where: { projectId } })) > 0;
+      if (!plan?.success || !linked) {
+        throw new QueueRefusal(
+          "not-in-plan",
+          "Only a planned project with a product has settings.",
+        );
+      }
+      for (const ref of settings) {
+        const refusal = settingRefusal(plan.data, ref);
+        if (refusal) throw new QueueRefusal("not-in-plan", refusal);
+      }
+    }
+    const frames = input.jobs.filter((j) => j.request.kind !== "setting");
     if (project.plan === null && project.type === "design") {
       const drawings = await tx.card.findMany({
         where: { projectId, type: "image" },
         select: { cardId: true },
       });
       const allowed = new Set(drawings.map((c) => c.cardId));
-      if (input.jobs.some((j) => !allowed.has(j.cardId))) {
+      if (frames.some((j) => !allowed.has(j.cardId))) {
         throw new QueueRefusal(
           "not-in-plan",
           "Only the design's drawings can be drawn.",
@@ -229,7 +269,7 @@ export async function enqueueBatch(input: {
         );
       }
       const allowed = new Set(generableCardIds(plan.data));
-      if (input.jobs.some((j) => !allowed.has(j.cardId))) {
+      if (frames.some((j) => !allowed.has(j.cardId))) {
         throw new QueueRefusal(
           "not-in-plan",
           "Only the scenes switched on in the plan can be generated.",
@@ -257,7 +297,9 @@ export async function enqueueBatch(input: {
     if (fresh.length === 0) {
       throw new QueueRefusal(
         "already-queued",
-        "Every scene asked for is already in the queue.",
+        frames.length === 0
+          ? "The setting for this frame is already in the queue."
+          : "Every scene asked for is already in the queue.",
       );
     }
     const total = fresh.reduce((t, j) => t + j.estimateMicros, 0);
@@ -435,6 +477,8 @@ export async function completeJob(
   check?: TakeCheck | null,
   // A line kept with a finished job (a clip counted at its estimate, and why).
   note?: string,
+  // A setting's marker record. A setting writes no card: it is never a take.
+  marker?: SceneMarker,
 ): Promise<boolean> {
   const batchId = await db.$transaction(async (tx) => {
     const done = await tx.generationJob.updateMany({
@@ -447,6 +491,9 @@ export async function completeJob(
         leaseToken: null,
         leaseUntil: null,
         ...(check ? { takeCheck: check } : {}),
+        ...(marker
+          ? { marker: marker as unknown as Prisma.InputJsonValue }
+          : {}),
       },
     });
     if (done.count !== 1) return false;
@@ -454,7 +501,7 @@ export async function completeJob(
       where: { id },
       select: { projectId: true, cardId: true, batchId: true },
     });
-    if (job.projectId) {
+    if (job.projectId && parseSettingCardId(job.cardId) === null) {
       await tx.card.updateMany({
         where: { projectId: job.projectId, cardId: job.cardId },
         data: { outputs: [outputUrl], status: "done", vectorUrl: null },
@@ -889,7 +936,11 @@ export interface GenerationState {
     string,
     { status: string; outputs: string[]; vectorUrl: string | null }
   >;
+  // The scenes' running batch; a frame's setting is never it.
   batch: BatchProgress | null;
+  // Any job of the project queued or running, settings included: the board
+  // keeps polling while one is.
+  active: boolean;
 }
 
 // What the board and the slot editor poll: each card's latest job, the cards'
@@ -937,15 +988,16 @@ export async function projectGenerationState(
     where: { projectId, project: { makerId: maker.id } },
     select: { cardId: true, status: true, outputs: true, vectorUrl: true },
   });
-  const active = await db.generationJob.findFirst({
+  const waiting = await db.generationJob.findMany({
     where: {
       projectId,
       makerId: maker.id,
       status: { in: ACTIVE_JOB_STATUSES },
     },
     orderBy: { createdAt: "desc" },
-    select: { batchId: true },
+    select: { batchId: true, cardId: true },
   });
+  const active = waiting.find((j) => parseSettingCardId(j.cardId) === null);
   let batch: BatchProgress | null = null;
   if (active?.batchId) {
     const counts = await db.generationJob.groupBy({
@@ -994,9 +1046,12 @@ export async function projectGenerationState(
       ]),
     ),
     batch,
+    active: waiting.length > 0,
   };
   const version = createHash("sha1")
-    .update(JSON.stringify([state.jobs, state.cards, state.batch]))
+    .update(
+      JSON.stringify([state.jobs, state.cards, state.batch, state.active]),
+    )
     .digest("hex")
     .slice(0, 16);
   return { version, ...state };

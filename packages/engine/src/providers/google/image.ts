@@ -20,14 +20,17 @@ import type {
   ImageProvider,
 } from "@/providers/interfaces";
 import { mockEditCopy } from "@/providers/mock/edit-copy";
+import { drawMockSetting, mockSettingSize } from "@/providers/mock/setting";
 import { mockDelay, mockOutage, providerMode } from "@/providers/mode";
 import {
   GenerationResult,
   type GenerationUsage,
   type ImageComposeInput,
   type ImageEditInput,
+  type ImageGenBytesInput,
   type ImageGenInput,
 } from "@/providers/types";
+import { env } from "../../env";
 
 // Gemini images under the same money rules as OpenAI's: `beforeCall` right
 // before the one paid request (after the free reference fetches), no SDK retry
@@ -57,6 +60,12 @@ const MOCK_USAGE: GenerationUsage = {
   inputImageTokens: 1100,
   outputTokens: 1120,
   outputTextTokens: 0,
+};
+
+// A setting sends no image, so a mock one reads none.
+const MOCK_SETTING_USAGE: GenerationUsage = {
+  ...MOCK_USAGE,
+  inputImageTokens: 0,
 };
 
 // A direct (studio) call's bound; the queue passes its own.
@@ -177,7 +186,7 @@ async function stored(
   });
 }
 
-function editText(input: ImageEditInput): string {
+function editText(input: { prompt: string; negative: string }): string {
   return input.negative
     ? `${input.prompt}\nAvoid: ${input.negative}`
     : input.prompt;
@@ -260,6 +269,40 @@ export const googleImageProvider: ImageProvider = {
     const refs = await Promise.all(input.imageInputs.map((u) => fetchAsset(u)));
     const image = await callGemini(
       editContents(input, master, refs),
+      entry,
+      frameOf(input),
+      options,
+    );
+    return { ...image, model };
+  },
+  // The queue's text-to-image (a frame's setting): the prompt alone, no image.
+  async generateBytes(
+    input: ImageGenBytesInput,
+    options: { timeoutMs: number; beforeCall?: () => Promise<void> },
+  ): Promise<EditBytesResult> {
+    assertCapability(this, "generate");
+    const entry = modelOf(input);
+    const model = entry.id;
+    if (!hasGoogleKey()) {
+      // A setting Kiln draws itself, at the same size as OpenAI's mock: only a
+      // mock run marks its call (mock jobs never count).
+      mockOutage("google");
+      const mock = providerMode() === "mock";
+      if (mock) await options.beforeCall?.();
+      await mockDelay();
+      return {
+        bytes: drawMockSetting({
+          ...mockSettingSize(input.model),
+          marker: input.marker ?? { w: 1, h: 1 },
+          variant: env.KILN_MOCK_MARKER,
+        }).png,
+        mime: "image/png",
+        model,
+        usage: mock ? MOCK_SETTING_USAGE : undefined,
+      };
+    }
+    const image = await callGemini(
+      editText(input),
       entry,
       frameOf(input),
       options,

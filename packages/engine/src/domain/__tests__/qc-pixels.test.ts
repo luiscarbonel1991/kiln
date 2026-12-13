@@ -5,6 +5,7 @@ import {
   compareLetterforms,
   inkComponents,
   type Letterform,
+  labelComponents,
   letterform,
   type RgbaImage,
   stackedRun,
@@ -189,5 +190,93 @@ describe("compareLetterforms", () => {
     expect(
       compareLetterforms({ ...reference, height: 40 }, reference),
     ).not.toBeNull();
+  });
+});
+
+describe("labelComponents", () => {
+  // An 8 x 6 mask: a 4 x 2 block, an L of three pixels touching only at
+  // their corners, and one pixel on its own.
+  const W = 8;
+  const H = 6;
+  const on = [
+    [1, 1],
+    [2, 1],
+    [3, 1],
+    [4, 1],
+    [1, 2],
+    [2, 2],
+    [3, 2],
+    [4, 2],
+    [6, 4],
+    [7, 4],
+    [7, 5],
+    [0, 5],
+  ];
+  const mask = new Uint8Array(W * H);
+  for (const [x, y] of on) mask[y * W + x] = 1;
+
+  it("labelling a mask gives each 8-connected blob its box, area and four extreme pixels", () => {
+    const { labels, components } = labelComponents(mask, W, H);
+    expect(labels).toHaveLength(W * H);
+    expect(components).toHaveLength(3);
+    const byBox = (x: number, y: number) => {
+      const c = components.find(
+        (k: { x: number; y: number }) => k.x === x && k.y === y,
+      );
+      if (!c) throw new Error(`no blob at ${x},${y}`);
+      return c;
+    };
+    const block = byBox(1, 1);
+    expect(block).toMatchObject({ x: 1, y: 1, w: 4, h: 2, area: 8 });
+    expect(block.extremes).toEqual({
+      tl: [1, 1],
+      tr: [4, 1],
+      br: [4, 2],
+      bl: [1, 2],
+    });
+    const corner = byBox(6, 4);
+    expect(corner).toMatchObject({ x: 6, y: 4, w: 2, h: 2, area: 3 });
+    expect(corner.extremes.tl).toEqual([6, 4]);
+    expect(corner.extremes.tr).toEqual([7, 4]);
+    expect(corner.extremes.br).toEqual([7, 5]);
+    const lone = byBox(0, 5);
+    expect(lone).toMatchObject({ w: 1, h: 1, area: 1 });
+    expect(lone.extremes).toEqual({
+      tl: [0, 5],
+      tr: [0, 5],
+      br: [0, 5],
+      bl: [0, 5],
+    });
+
+    // Each pixel carries its blob's label; the ground carries none of them.
+    const labelAt = (x: number, y: number) => labels[y * W + x];
+    for (const [x, y] of on.slice(0, 8))
+      expect(labelAt(x, y)).toBe(block.label);
+    for (const [x, y] of on.slice(8, 11)) {
+      expect(labelAt(x, y)).toBe(corner.label);
+    }
+    expect(labelAt(0, 5)).toBe(lone.label);
+    expect(new Set([block.label, corner.label, lone.label]).size).toBe(3);
+    const ids = new Set(components.map((c: { label: number }) => c.label));
+    for (let i = 0; i < W * H; i++) {
+      if (!mask[i]) expect(ids.has(labels[i])).toBe(false);
+    }
+  });
+
+  it("a check passed in runs as the pass goes, and its throw stops it", () => {
+    const size = 200;
+    const full = new Uint8Array(size * size).fill(1);
+    let calls = 0;
+    labelComponents(full, size, size, () => {
+      calls++;
+    });
+    expect(calls).toBeGreaterThan(0);
+
+    class Stop extends Error {}
+    expect(() =>
+      labelComponents(full, size, size, () => {
+        throw new Stop("past its time");
+      }),
+    ).toThrow(Stop);
   });
 });

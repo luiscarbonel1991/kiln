@@ -81,4 +81,66 @@ describe.skipIf(!enabled)("projectSpend (database)", async () => {
     expect(spend.byCard.has("etsy.in-use")).toBe(false);
     expect(spend.directMicros).toBe(4_000 + 3_000);
   });
+  it("a finished setting is in its frame's spend and counted as one setting", async () => {
+    const { planProject } = await import("@/domain/plan");
+    const { projectCost } = await import("@/domain/project-cost");
+    const { SEED_DESTINATIONS, SEED_SHOT_LISTS } = await import(
+      "@/domain/seed"
+    );
+    const { CUTTING_BOARD } = await import(
+      "@/domain/__tests__/fixtures/cutting-board"
+    );
+    const maker = await getCurrentMaker();
+    const plan = planProject({
+      product: CUTTING_BOARD,
+      type: "listing-kit",
+      destinationIds: ["etsy"],
+      catalog: { destinations: SEED_DESTINATIONS, shotLists: SEED_SHOT_LISTS },
+    });
+    const project = await db.project.create({
+      data: {
+        makerId: maker.id,
+        name: "Setting cost test",
+        type: "listing-kit",
+        phase: "generation",
+        plan: plan as unknown as object,
+      },
+    });
+    created.push(project.id);
+    const job = (over: Record<string, unknown>) =>
+      db.generationJob.create({
+        data: {
+          makerId: maker.id,
+          projectId: project.id,
+          cardId: "etsy.hero",
+          mode: "live",
+          status: "done",
+          maxAttempts: 2,
+          estimateMicros: 70_000,
+          ...over,
+        },
+      });
+    await job({ actualMicros: 120_000, outputUrl: "https://x/hero.png" });
+    await job({
+      cardId: "setting:etsy.hero",
+      actualMicros: 70_000,
+      outputUrl: "https://x/settings/hero.png",
+      marker: {
+        v: 1,
+        finder: "colour-1",
+        status: "missing",
+        others: 0,
+        scene: { width: 2048, height: 2048 },
+        checkedAt: "2026-12-12T10:00:00.000Z",
+      },
+    });
+
+    const spend = await projectSpend(maker, project.id);
+    const cost = projectCost(plan, spend.byCard);
+    expect(
+      cost.destinations[0].frames.find((f) => f.slotKey === "hero"),
+    ).toMatchObject({ spentMicros: 190_000, takes: 1, settings: 1 });
+    expect(cost.otherMicros).toBe(0);
+    expect(cost.takes).toBe(1);
+  });
 });

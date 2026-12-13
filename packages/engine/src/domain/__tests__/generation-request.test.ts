@@ -4,6 +4,9 @@ import { assemblePrompt, buildPlanningContext } from "@/domain/cascade";
 import {
   buildGenerationRequest,
   buildVersionRequest,
+  GenerationRequest,
+  modelKindOf,
+  requestModelLabel,
 } from "@/domain/generation-request";
 import type { MasterAsset } from "@/domain/master-asset";
 import { SEED_BRAND, SEED_RECIPE } from "@/domain/seed";
@@ -123,5 +126,76 @@ describe("buildVersionRequest", () => {
     });
     expect(square.prompt).toContain("square 1:1 frame");
     expect(square.prompt).not.toContain("headline");
+  });
+});
+
+describe("a setting request", () => {
+  const setting = {
+    kind: "setting" as const,
+    prompt:
+      "A real photograph of a place, with nothing placed in it but one marker.",
+    negative: "text, logos, people, any other magenta or pink object",
+    model: {
+      provider: "openai" as const,
+      model: "gpt-image-2",
+      aspect: "4:5",
+      size: "2k" as const,
+      guidance: 7.5,
+      strength: 0.65,
+    },
+    marker: {
+      colour: "#ff00ff",
+      colourName: "magenta",
+      size: { w: 5, h: 3, unit: "in" as const },
+      shape: "rounded rectangle plaque",
+      view: "front" as const,
+      camera: null,
+      distance: null,
+      place: null,
+    },
+  };
+
+  it("a setting's model reads like a scene's: GPT Image 2 medium 2K", () => {
+    const parsed = GenerationRequest.parse(setting);
+    expect(parsed.kind).toBe("setting");
+    expect(requestModelLabel(parsed)).toBe("GPT Image 2 medium 2K");
+    // A model or aspect without 2K reads at 1K.
+    expect(
+      requestModelLabel(
+        GenerationRequest.parse({
+          ...setting,
+          model: { ...setting.model, aspect: "21:9" },
+        }),
+      ),
+    ).toBe("GPT Image 2 medium");
+    expect(modelKindOf(parsed)).toBe("image");
+  });
+
+  it("a setting's model is an image model; a video's a video model", () => {
+    const [card0] = buildCards({
+      master,
+      recipe: SEED_RECIPE,
+      planning: buildPlanningContext(understanding, SEED_RECIPE, SEED_BRAND),
+    });
+    expect(
+      modelKindOf(buildGenerationRequest({ card: card0, ...context })),
+    ).toBe("image");
+    expect(
+      modelKindOf(
+        GenerationRequest.parse({
+          kind: "video",
+          startFrameUrl: "https://storage.test/cards/hero.png",
+          prompt: "animate",
+          motion: "a slow push-in",
+          durationSec: 8,
+          model: {
+            provider: "google",
+            model: "gemini-omni-1.2-flash",
+            aspect: "9:16",
+          },
+        }),
+      ),
+    ).toBe("video");
+    expect(modelKindOf(GenerationRequest.parse(setting))).toBe("image");
   });
 });

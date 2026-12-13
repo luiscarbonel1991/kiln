@@ -12,6 +12,7 @@ import {
   buildVersionRequest,
   buildVideoRequest,
   type GenerationRequest,
+  modelKindOf,
   VideoNeedsScene,
 } from "@/domain/generation-request";
 import { destinationImageSize, sizeOn } from "@/domain/image-size";
@@ -32,12 +33,16 @@ import {
 } from "@/domain/model-routing";
 import {
   parseSlotCardId,
+  settingCardId,
+  settingRefusal,
   slotCardId,
+  slotRecipeId,
   versionSource,
   videoSettings,
 } from "@/domain/plan";
 import { projectProduct, slotProduct } from "@/domain/plan-look";
 import { SEED_BRAND } from "@/domain/seed";
+import { buildSettingRequest } from "@/domain/setting-request";
 import { cardReference } from "@/lib/card-reference";
 import { db, hasDatabase } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -74,6 +79,7 @@ import { loadProject, loadProjectBoard } from "@/server/project-repository";
 import { providerReach, withStarterKeys } from "@/server/provider-keys";
 import { checkProjectTake } from "@/server/qc/project-take";
 import { sceneLookPlan } from "@/server/scene-look";
+import { markSetting } from "@/server/setting-marker";
 
 // The queue's entry points for the app: estimate and enqueue a planned
 // project's cards, and the per-process worker.
@@ -128,11 +134,13 @@ export function runnableEntry(
   unlisted: UnlistedModels = NONE_UNLISTED,
 ): boolean {
   return (
-    checkModel(entry, request.kind).ok &&
+    checkModel(entry, modelKindOf(request)).ok &&
     canRunRequest(entry, request) &&
     (providerMode() === "mock" || hasProviderKey(entry.provider)) &&
     (request.kind === "image" ||
-      getVideoProvider(entry.provider) !== undefined) &&
+      (request.kind === "setting"
+        ? getImageProvider(entry.provider).generateBytes !== undefined
+        : getVideoProvider(entry.provider) !== undefined)) &&
     unlistedSince(unlisted, entry) === null
   );
 }
@@ -157,6 +165,26 @@ export function cardRoute(
     .filter((entry) => runnableEntry(entry, request, unlisted));
   const worst = worstCase(request, [start, ...next]);
   return { next, maxMicros: worst === null ? null : toMicros(worst) };
+}
+
+// A request's model as a batch lists it.
+function batchModelOf(request: GenerationRequest): BatchModel {
+  return {
+    provider: request.model.provider,
+    model: request.model.model,
+    label: modelLabel(request.model),
+    quality:
+      request.kind !== "video"
+        ? (imagePrice(request.model)?.quality ?? null)
+        : null,
+    resolution:
+      request.kind === "video"
+        ? (request.model.resolution ?? "720p")
+        : sizeOn(request.model, request.model.aspect) === "2k"
+          ? "2K"
+          : null,
+    count: 1,
+  };
 }
 
 // "openai gpt-image-2 medium", "google gemini-omni-1.2-flash 720p".
@@ -449,22 +477,7 @@ export async function estimateProjectCards(
   }
   const models = new Map<string, BatchModel>();
   for (const { request } of cards) {
-    const entry: BatchModel = {
-      provider: request.model.provider,
-      model: request.model.model,
-      label: modelLabel(request.model),
-      quality:
-        request.kind === "image"
-          ? (imagePrice(request.model)?.quality ?? null)
-          : null,
-      resolution:
-        request.kind === "video"
-          ? (request.model.resolution ?? "720p")
-          : sizeOn(request.model, request.model.aspect) === "2k"
-            ? "2K"
-            : null,
-      count: 1,
-    };
+    const entry = batchModelOf(request);
     const key = batchLabel(entry);
     const seen = models.get(key);
     if (seen) seen.count++;
@@ -565,6 +578,115 @@ export async function enqueueProjectCards(
   return result;
 }
 
+// A frame's setting (the place alone, with a marker where the product goes),
+// built from the plan and the product as they are now, never from the frame's
+// card (its editor prompt and fields describe the product scene), and priced
+// as a 2K scene of the frame's model with no references, along its route.
+async function settingEstimate(
+  maker: MakerRef,
+  input: { projectId: string; destinationId: string; slotKey: string },
+): Promise<CardEstimate> {
+  const loaded = await loadProjectBoard(maker, input.projectId);
+  if (!loaded) throw new QueueRefusal("not-in-plan", "project not found");
+  const plan = loaded.board.plan;
+  const product = loaded.product;
+  if (!plan || !product) {
+    throw new QueueRefusal(
+      "not-in-plan",
+      "Only a planned project with a product has settings.",
+    );
+  }
+  const ref = { destinationId: input.destinationId, slotKey: input.slotKey };
+  const refusal = settingRefusal(plan, ref);
+  if (refusal) throw new QueueRefusal("not-in-plan", refusal);
+  const frameId = slotCardId(ref.destinationId, ref.slotKey);
+  const card = loaded.board.cards.find((c) => c.id === frameId);
+  const destination = plan.destinations.find(
+    (d) => d.destinationId === ref.destinationId,
+  );
+  if (card?.type !== "image" || !destination) {
+    throw new QueueRefusal(
+      "not-in-plan",
+      "Only a frame set in a place has a setting of its own.",
+    );
+  }
+  const unlisted =
+    providerMode() === "live" && hasDatabase()
+      ? await readUnlisted(maker.id)
+      : NONE_UNLISTED;
+  // A refusal names the frame, not the setting's own id.
+  await assertRunnable(maker, card.model, "image", frameId, unlisted);
+  const request = buildSettingRequest({
+    plan,
+    ref,
+    product,
+    model: card.model,
+    defaults: findRecipe(
+      slotRecipeId(destination.shotListId, destination.destinationId),
+    )?.fieldDefaults,
+  });
+  const estimate = estimateGeneration(request.model, request.model.aspect, 0);
+  if (!estimate) {
+    throw new QueueRefusal(
+      "model",
+      `No pinned price for ${modelLabel(request.model)}.`,
+    );
+  }
+  const route = cardRoute(request, await getMakerRoutes(maker), unlisted);
+  return {
+    cardId: settingCardId(ref.destinationId, ref.slotKey),
+    request,
+    typicalMicros: toMicros(estimate.typical),
+    maxMicros: route.maxMicros ?? toMicros(estimate.max),
+    next: route.next,
+  };
+}
+
+// What a frame's setting costs, as its button shows it.
+export async function estimateSetting(
+  maker: MakerRef,
+  input: { projectId: string; destinationId: string; slotKey: string },
+): Promise<CardEstimate> {
+  return settingEstimate(maker, input);
+}
+
+// Queue one frame's setting, alone, as a batch of one, at no more than the
+// price the maker was shown; the queue refuses a frame's take here.
+export async function enqueueSetting(
+  maker: MakerRef,
+  input: {
+    projectId: string;
+    destinationId: string;
+    slotKey: string;
+    shownMaxMicros: number;
+  },
+): Promise<{ batchId: string; queued: number; skipped: string[] }> {
+  const result = await settingEstimate(maker, input)
+    .then((estimate) =>
+      enqueueBatch({
+        makerId: maker.id,
+        projectId: input.projectId,
+        mode: providerMode(),
+        model: `${batchLabel(batchModelOf(estimate.request))} ×1`,
+        jobs: [
+          {
+            cardId: estimate.cardId,
+            request: estimate.request,
+            estimateMicros: estimate.maxMicros,
+            next: estimate.next,
+          },
+        ],
+        shownMaxMicros: input.shownMaxMicros,
+        memberId: maker.member?.id ?? null,
+      }),
+    )
+    .catch(async (error) => {
+      throw await inMembersWords(maker, error);
+    });
+  ensureGenerationWorker()?.wake();
+  return result;
+}
+
 const globalForWorker = globalThis as unknown as {
   kilnGenerationWorker?: Worker;
   kilnGenerationWorkerCode?: string;
@@ -618,6 +740,8 @@ export function ensureGenerationWorker(): Worker | null {
       videoProvider: (id) => getVideoProvider(id),
       storeAsset,
       checkTake: (job, request, take) => checkProjectTake(job, request, take),
+      markSetting: (request, setting) =>
+        markSetting(request.marker, setting, { storeAsset }),
       lookAtScene: async (model, url, beforeCall) => {
         const seen = await getVisionProvider(model.provider).lookAtScene(
           { assetUrl: url },

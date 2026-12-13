@@ -1,4 +1,9 @@
-import { type ProjectPlan, slotCardId } from "@/domain/plan";
+import {
+  type ProjectPlan,
+  parseSettingCardId,
+  settingCardId,
+  slotCardId,
+} from "@/domain/plan";
 
 // What a project's photo work cost (the number a business prices into a
 // product): per frame, every take it took (re-rolls included); per destination
@@ -17,8 +22,11 @@ export interface CardSpend {
 export interface FrameCost {
   slotKey: string;
   label: string;
+  // Its takes and its settings (the place alone, never delivered), whose
+  // spend joins the frame's but which are not takes.
   spentMicros: number;
   takes: number;
+  settings: number;
   approved: boolean;
 }
 
@@ -56,13 +64,17 @@ export function projectCost(
       .filter((s) => !s.off && (s.fill === "scene" || s.fill === "video"))
       .map((s): FrameCost => {
         const id = slotCardId(d.destinationId, s.key);
+        const settingId = settingCardId(d.destinationId, s.key);
         counted.add(id);
+        counted.add(settingId);
         const card = spend.get(id);
+        const setting = spend.get(settingId);
         return {
           slotKey: s.key,
           label: s.label,
-          spentMicros: card?.spentMicros ?? 0,
+          spentMicros: (card?.spentMicros ?? 0) + (setting?.spentMicros ?? 0),
           takes: card?.takes ?? 0,
+          settings: setting?.takes ?? 0,
           approved: Boolean(s.approvedOutput),
         };
       });
@@ -83,7 +95,8 @@ export function projectCost(
   for (const [id, card] of spend) {
     if (counted.has(id)) continue;
     other += card.spentMicros;
-    otherTakes += card.takes;
+    // A setting is never a take.
+    if (parseSettingCardId(id) === null) otherTakes += card.takes;
   }
   const framesSpent = destinations.reduce((t, d) => t + d.spentMicros, 0);
   const approved = destinations.reduce((t, d) => t + d.approved, 0);

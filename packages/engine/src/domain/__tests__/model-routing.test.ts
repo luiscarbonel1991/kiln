@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { estimateGeneration, estimateVideo } from "@/domain/generation-cost";
-import type {
-  ImageGenerationRequest,
-  VideoGenerationRequest,
+import {
+  GenerationRequest,
+  type ImageGenerationRequest,
+  type SettingGenerationRequest,
+  type VideoGenerationRequest,
 } from "@/domain/generation-request";
 import {
   checkModel,
@@ -703,5 +705,74 @@ describe("takeEstimate and videoTakeEstimate", () => {
     expect(
       videoTakeEstimate(fast, 8, { models: [fast, full], fallback: true }),
     ).toBe(estimateVideo(full, 8));
+  });
+});
+
+describe("a setting along its route", () => {
+  const setting: SettingGenerationRequest = {
+    kind: "setting",
+    prompt:
+      "A real photograph of a place, with nothing placed in it but one marker.",
+    negative: "text, logos, people, any other magenta or pink object",
+    model: {
+      ...GPT_IMAGE,
+      aspect: "4:5",
+      size: "2k",
+      guidance: 7.5,
+      strength: 0.65,
+    },
+    marker: {
+      colour: "#ff00ff",
+      colourName: "magenta",
+      size: { w: 5, h: 3, unit: "in" },
+      shape: "rounded rectangle plaque",
+      view: "front",
+      camera: "eye",
+      distance: null,
+      place: "beside a front door",
+    },
+  };
+  const at2k = (entry: RouteEntry) =>
+    estimateGeneration({ ...entry, size: "2k" }, "4:5", 0);
+
+  it("a setting may run on a model that generates and is priced at its size, with no references", () => {
+    expect(canRunRequest(GPT_IMAGE, setting)).toBe(true);
+    expect(canRunRequest(FLASH_IMAGE, setting)).toBe(true);
+    expect(canRunRequest(PRO_IMAGE, setting)).toBe(true);
+    // A model Kiln has no price for cannot run it.
+    expect(
+      canRunRequest({ provider: "openai", model: "gpt-image-9" }, setting),
+    ).toBe(false);
+  });
+
+  it("its worst case along a route is the dearest model's 2K price", () => {
+    const gpt = at2k(GPT_IMAGE)?.max ?? 0;
+    const pro = at2k(PRO_IMAGE)?.max ?? 0;
+    expect(gpt).toBeGreaterThan(0);
+    expect(worstCase(setting, [GPT_IMAGE])).toBe(gpt);
+    expect(worstCase(setting, [GPT_IMAGE, PRO_IMAGE])).toBe(Math.max(gpt, pro));
+    // What the button shows is what the queue reserves.
+    const route = { models: [GPT_IMAGE, PRO_IMAGE], fallback: true };
+    expect(
+      takeEstimate({ ...GPT_IMAGE, aspect: "4:5", size: "2k" }, 0, route)?.max,
+    ).toBe(worstCase(setting, routeCandidates(route, GPT_IMAGE)));
+  });
+
+  it("moved down its route, a setting keeps its prompt and marker; only the model changes", () => {
+    const routed = routedRequest(setting, FLASH_IMAGE);
+    // Still a request the queue reads back.
+    expect(GenerationRequest.parse(routed)).toEqual(routed);
+    expect(routed.kind).toBe("setting");
+    expect(routed.prompt).toBe(setting.prompt);
+    expect(routed.negative).toBe(setting.negative);
+    expect(routed.marker).toEqual(setting.marker);
+    expect(routed.model).toEqual({
+      provider: "google",
+      model: "gemini-3.1-flash-image",
+      aspect: "4:5",
+      size: "2k",
+      guidance: 7.5,
+      strength: 0.65,
+    });
   });
 });

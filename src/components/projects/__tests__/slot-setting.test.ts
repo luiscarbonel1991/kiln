@@ -1,0 +1,351 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SettingPanel, SlotSetting } from "@/components/projects/slot-setting";
+import type { FrameSettingView } from "@/lib/setting-words";
+
+// The setting's trigger and panel as they are drawn. A closed popover is not
+// rendered to markup, so the panel's content is drawn on its own
+// (SettingPanel), with its state kept between renders as in
+// cutout-panel.test.ts: what a click sets is seen by the next render.
+const page = vi.hoisted(() => ({
+  slots: [] as unknown[],
+  at: 0,
+  asked: [] as Promise<unknown>[],
+  clicks: {} as Record<string, (() => void) | undefined>,
+  answer: { queued: 1 } as unknown,
+  look: { ok: true } as unknown,
+}));
+
+vi.mock("react", async (original) => {
+  const react = await original<typeof import("react")>();
+  const kept = <T>(first: T): [T, (next: T | ((was: T) => T)) => void] => {
+    const slot = page.at++;
+    if (!(slot in page.slots)) page.slots[slot] = first;
+    return [
+      page.slots[slot] as T,
+      (next) => {
+        page.slots[slot] =
+          typeof next === "function"
+            ? (next as (was: T) => T)(page.slots[slot] as T)
+            : next;
+      },
+    ];
+  };
+  const useState = <T>(initial: T | (() => T)) => {
+    const [first] = react.useState(initial);
+    return kept(first);
+  };
+  const useTransition = () => [
+    false,
+    (work: () => unknown) => {
+      page.asked.push(Promise.resolve(work()));
+    },
+  ];
+  return { ...react, useState, useTransition, useEffect: () => {} };
+});
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+}));
+vi.mock("@/app/actions/frame-setting", () => ({
+  makeSettingAction: async () => page.answer,
+  lookAgainSettingAction: async () => page.look,
+}));
+vi.mock("@/components/ui/button", async (original) => {
+  const real = await original<typeof import("@/components/ui/button")>();
+  const react = await import("react");
+  type Props = Parameters<typeof real.Button>[0] & { "data-testid"?: string };
+  return {
+    ...real,
+    Button: (props: Props) => {
+      const id = props["data-testid"];
+      if (id) page.clicks[id] = props.onClick as (() => void) | undefined;
+      return react.createElement(real.Button, props);
+    },
+  };
+});
+
+const root = join(import.meta.dirname, "..", "..", "..", "..");
+const URL = "https://storage.test/settings/hero.png";
+const CORNERS = {
+  tl: [600, 700] as [number, number],
+  tr: [1011, 702] as [number, number],
+  br: [1010, 947] as [number, number],
+  bl: [601, 946] as [number, number],
+};
+
+const view = (over: Partial<FrameSettingView> = {}): FrameSettingView => ({
+  state: "none",
+  button: "Setting only",
+  lines: [
+    "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.",
+  ],
+  sizeLine: "marker 5 x 3 in · facing the camera",
+  foundLine: null,
+  providers: null,
+  image: null,
+  outline: null,
+  price: { typical: 0.19, max: 0.27 },
+  make: "Make the setting",
+  replaces: false,
+  lookAgain: false,
+  ...over,
+});
+const FOUND = view({
+  state: "found",
+  button: "Setting · marker found",
+  lines: ["Kiln found where your product goes."],
+  foundLine: "marker 412 x 248 px in a 1600 x 2000 setting",
+  image: { url: URL, width: 1600, height: 2000 },
+  outline: CORNERS,
+  make: "Make another setting",
+  replaces: true,
+});
+const UNCHECKED = view({
+  state: "unchecked",
+  button: "Setting · not looked at",
+  lines: [
+    "Kiln could not look for the marker this time. Looking again is free.",
+  ],
+  image: { url: URL, width: 1600, height: 2000 },
+  lookAgain: true,
+});
+
+const props = (setting: FrameSettingView) => ({
+  projectId: "project-1",
+  destinationId: "etsy",
+  slotKey: "hero",
+  setting,
+});
+
+const text = (markup: string) =>
+  markup
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&");
+
+function draw(setting: FrameSettingView): string {
+  page.at = 0;
+  page.clicks = {};
+  return text(
+    renderToStaticMarkup(createElement(SettingPanel, props(setting))),
+  );
+}
+
+// The opening tag of the element with a test id.
+function tagOf(markup: string, testId: string): string {
+  const tag = markup.match(
+    new RegExp(`<[a-z]+\\b[^>]*data-testid="${testId}"[^>]*>`),
+  )?.[0];
+  if (!tag) throw new Error(`no ${testId} in the markup`);
+  return tag;
+}
+
+// The element with a test id, its content included (no nesting of its own
+// tag name inside).
+function elementOf(markup: string, testId: string): string {
+  const open = tagOf(markup, testId);
+  const name = open.match(/^<([a-z]+)/)?.[1];
+  const from = markup.indexOf(open);
+  const to = markup.indexOf(`</${name}>`, from);
+  return markup.slice(from, to + `</${name}>`.length);
+}
+
+beforeEach(() => {
+  page.slots = [];
+  page.asked = [];
+  page.answer = { queued: 1 };
+  page.look = { ok: true };
+});
+
+describe("the setting's control, as drawn", () => {
+  it("the trigger reads as a button with its state text, its test id and an accessible name", () => {
+    for (const setting of [view(), FOUND, UNCHECKED]) {
+      page.at = 0;
+      const markup = text(
+        renderToStaticMarkup(createElement(SlotSetting, props(setting))),
+      );
+      const trigger = elementOf(markup, "setting-etsy-hero-open");
+      expect(trigger.startsWith("<button")).toBe(true);
+      expect(trigger).toContain(setting.button);
+      const label = trigger.match(/aria-label="([^"]+)"/)?.[1];
+      const visible = trigger.replace(/<[^>]+>/g, "").trim();
+      expect(label ?? visible).not.toBe("");
+    }
+  });
+
+  it("the status line's live region is in the page before it has text", () => {
+    const markup = draw(view());
+    const status = elementOf(markup, "setting-etsy-hero-status");
+    expect(status).toMatch(/aria-live="polite"/);
+    expect(status.replace(/<[^>]+>/g, "").trim()).toBe("");
+  });
+
+  it("the empty status and alert regions are not hidden, so they are in the accessibility tree before their text", () => {
+    const markup = draw(view());
+    for (const testId of [
+      "setting-etsy-hero-status",
+      "setting-etsy-hero-alert",
+    ]) {
+      const tag = tagOf(markup, testId);
+      const classes = tag.match(/class="([^"]*)"/)?.[1] ?? "";
+      expect(classes.split(/\s+/)).not.toContain("hidden");
+      expect(classes).not.toMatch(/(^|\s)[\w:-]*:hidden\b/);
+      expect(classes).not.toMatch(/\b(sr-only|invisible)\b/);
+      // Neither the hidden attribute nor aria-hidden.
+      expect(tag).not.toMatch(/\shidden(\s|>|=)/);
+      expect(tag).not.toMatch(/aria-hidden="true"/);
+    }
+  });
+
+  it("a refusal is announced as an alert", async () => {
+    page.answer = {
+      error: "The setting for this frame is already in the queue.",
+    };
+    draw(view());
+    const make = page.clicks["setting-etsy-hero-make"];
+    expect(make).toBeTypeOf("function");
+    make?.();
+    await Promise.all(page.asked);
+    const markup = draw(view());
+    const alert = elementOf(markup, "setting-etsy-hero-alert");
+    expect(alert).toMatch(/role="alert"/);
+    expect(alert).toContain(
+      "The setting for this frame is already in the queue.",
+    );
+  });
+
+  it("a found marker is outlined from its corners over the setting, in the setting's own pixels", () => {
+    const markup = draw(FOUND);
+    const svg = markup.match(
+      /<svg\b[^>]*viewBox="0 0 1600 2000"[^>]*>[\s\S]*?<\/svg>/,
+    )?.[0];
+    if (!svg) throw new Error("no outline drawn in the setting's pixels");
+    expect(svg).toMatch(/preserveAspectRatio="none"/);
+    const points = svg.match(/<polygon\b[^>]*points="([^"]+)"/)?.[1];
+    expect(
+      points
+        ?.trim()
+        .split(/[\s,]+/)
+        .map(Number),
+    ).toEqual([600, 700, 1011, 702, 1010, 947, 601, 946]);
+    expect(svg).toMatch(/prov-recipe/);
+    // No outline without a found marker.
+    expect(draw(UNCHECKED)).not.toMatch(/<polygon\b/);
+  });
+
+  it("where the found marker sits is drawn as a measurement, in mono, not as a sentence", () => {
+    const markup = draw(FOUND);
+    const found = elementOf(markup, "setting-etsy-hero-found");
+    expect(found).toContain("marker 412 x 248 px in a 1600 x 2000 setting");
+    expect(found).toMatch(/class="[^"]*\bfont-mono\b/);
+    expect(elementOf(markup, "setting-etsy-hero-status")).not.toContain(
+      "412 x 248",
+    );
+    expect(draw(UNCHECKED)).not.toContain("setting-etsy-hero-found");
+  });
+
+  it("the setting opens full size from its thumbnail", () => {
+    const link = tagOf(draw(FOUND), "setting-etsy-hero-image");
+    expect(link.startsWith("<a")).toBe(true);
+    expect(link).toContain(`href="${URL}"`);
+    expect(link).toContain('target="_blank"');
+    expect(link).toMatch(/rel="[^"]*noopener/);
+  });
+
+  it("the thumbnail keeps the setting's own aspect: it never shrinks in the panel and its image covers it", () => {
+    const markup = draw(FOUND);
+    const link = tagOf(markup, "setting-etsy-hero-image");
+    expect(link).toMatch(/aspect-ratio:\s*1600 \/ 2000/);
+    // Sized by its height cap through its width, so the aspect always holds
+    // and the thumbnail gives way first on a short screen.
+    expect(link).toMatch(
+      /width:\s*min\(100%,\s*calc\(min\(17\.5rem,\s*32vh\)\s*\*\s*1600\s*\/\s*2000\)\)/,
+    );
+    expect(link).toMatch(/class="[^"]*\bshrink-0\b/);
+    // Framed as every render is, with the render shadow.
+    expect(link).toMatch(/class="[^"]*\bshadow-render\b/);
+    const img = elementOf(markup, "setting-etsy-hero-image").match(
+      /<img\b[^>]*>/,
+    )?.[0];
+    expect(img).toMatch(/class="[^"]*\bobject-cover\b/);
+  });
+
+  it("look again shows only when the marker was not looked at", () => {
+    expect(draw(UNCHECKED)).toContain(
+      'data-testid="setting-etsy-hero-look-again"',
+    );
+    for (const setting of [view(), FOUND]) {
+      expect(draw(setting)).not.toContain("setting-etsy-hero-look-again");
+    }
+  });
+
+  it("while a setting is being queued or looked at again, its button says so and waits", () => {
+    // Answers that never come: the moment between the click and the reply.
+    page.answer = new Promise(() => {});
+    draw(view());
+    page.clicks["setting-etsy-hero-make"]?.();
+    const make = elementOf(draw(view()), "setting-etsy-hero-make");
+    expect(make).toContain("Queuing…");
+    expect(make).toMatch(/disabled=""/);
+
+    page.slots = [];
+    page.look = new Promise(() => {});
+    draw(UNCHECKED);
+    page.clicks["setting-etsy-hero-look-again"]?.();
+    const look = elementOf(draw(UNCHECKED), "setting-etsy-hero-look-again");
+    expect(look).toContain("Looking…");
+    expect(look).toMatch(/disabled=""/);
+  });
+
+  it("the status region can take focus, for when the button it replaces goes", () => {
+    expect(tagOf(draw(view()), "setting-etsy-hero-status")).toMatch(
+      /tabindex="-1"/i,
+    );
+  });
+
+  it("the owner's blocked line ends on a link to where the key goes; a member's has none", () => {
+    const line =
+      "OpenAI has no API key: add one in Settings → Providers, or pick a Google model.";
+    const owner = draw(
+      view({
+        lines: [view().lines[0], line],
+        make: null,
+        providers: "/settings#providers",
+      }),
+    );
+    const link = elementOf(owner, "setting-etsy-hero-providers");
+    expect(link.startsWith("<a")).toBe(true);
+    expect(link).toContain('href="/settings#providers"');
+    expect(link).toContain("Open Settings → Providers");
+    const member = draw(
+      view({
+        lines: [
+          view().lines[0],
+          "You have no access to an OpenAI key; ask Ana, or pick a Google model.",
+        ],
+        make: null,
+      }),
+    );
+    expect(member).not.toContain("setting-etsy-hero-providers");
+  });
+
+  it("the make button carries its price and is gone when the panel offers none", () => {
+    const markup = draw(view());
+    const make = elementOf(markup, "setting-etsy-hero-make");
+    expect(make).toContain("Make the setting");
+    // As Tune prices a take: "≈ $0.19–0.27".
+    expect(make.replace(/<!-- -->/g, "")).toContain("≈ $0.19–0.27");
+    expect(draw(view({ make: null }))).not.toContain("setting-etsy-hero-make");
+  });
+
+  it("the file holds no raw hex colour", () => {
+    const source = readFileSync(
+      join(root, "src/components/projects/slot-setting.tsx"),
+      "utf8",
+    );
+    expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+});

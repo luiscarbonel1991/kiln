@@ -953,6 +953,22 @@ Mock runs use their own database (`KILN_MOCK_DATABASE_URL`, by default
 never lands on a real card or holds a real card's place in the queue. Import a
 product package there to try a flow.
 
+*Settings.* A frame set in a place offers **Setting only**: the place alone,
+with a blank magenta marker at the product's real size where the product goes.
+It is one paid image at 2K on the frame's model, priced on its button, and is
+never delivered. Kiln finds the marker by its colour, locally and for free
+(`packages/engine/src/domain/marker-pixels.ts`), and keeps its corners, its scale and a grey
+mask with the job (`GenerationJob.marker`); "Look again" runs the finder again
+at no cost. On a 2048 x 2048 setting (Apple M2 Max, Node 26), the median of 10
+runs is 184 ms to decode, 25 ms to find and 10 ms to write the mask. A mock
+setting is a plain room with one marker; `KILN_MOCK_MARKER` draws the cases
+Kiln refuses: `missing` (no marker), `two` (a second magenta shape) or `edge`
+(the marker runs off the frame).
+
+```bash
+KILN_MOCK_MARKER=two pnpm dev:mock
+```
+
 ## Optional modules
 
 Features outside Kiln's core live in `src/modules/<id>` and stay off unless the

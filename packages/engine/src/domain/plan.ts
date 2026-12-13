@@ -463,9 +463,23 @@ export const slotCardId = (destinationId: string, slotKey: string) =>
 export const slotRecipeId = (shotListId: string, destinationId: string) =>
   `${shotListId}@${destinationId}`;
 
+// A frame's setting (the place alone, with a marker where the product goes) is
+// a job of its own under its frame's id with a prefix, so it never takes the
+// frame's place in the queue and is never read as the frame.
+export const SETTING_CARD_PREFIX = "setting:";
+
+export const settingCardId = (destinationId: string, slotKey: string) =>
+  `${SETTING_CARD_PREFIX}${slotCardId(destinationId, slotKey)}`;
+
+export function parseSettingCardId(id: string): SlotRef | null {
+  if (!id.startsWith(SETTING_CARD_PREFIX)) return null;
+  return parseSlotCardId(id.slice(SETTING_CARD_PREFIX.length));
+}
+
 // "etsy.gift" -> { destinationId: "etsy", slotKey: "gift" } (destination ids
-// carry no dot).
+// carry no dot). A setting's id is never a frame's.
 export function parseSlotCardId(id: string): SlotRef | null {
+  if (id.startsWith(SETTING_CARD_PREFIX)) return null;
   const dot = id.indexOf(".");
   if (dot <= 0 || dot === id.length - 1) return null;
   return { destinationId: id.slice(0, dot), slotKey: id.slice(dot + 1) };
@@ -487,6 +501,46 @@ export function generableCardIds(plan: ProjectPlan): string[] {
       .filter((s) => (s.fill === "scene" || s.fill === "video") && !s.off)
       .map((s) => slotCardId(d.destinationId, s.key)),
   );
+}
+
+// A scene takes a place when its own scene names one, or when it offers a
+// setting (a hero, which stands in its place once it has one).
+export const takesPlace = (slot: PlanSlot) =>
+  slot.knobs?.setting !== undefined || (slot.scene ?? "").includes("{use}");
+
+const hasSetting = (slot: PlanSlot) =>
+  slot.fill === "scene" && !slot.versionOf && takesPlace(slot);
+
+// The frames that may have a setting of their own: scenes, not versions, that
+// stand in a place; on and off alike (the board hides an off one).
+export function settingFrames(plan: ProjectPlan): SlotRef[] {
+  return plan.destinations.flatMap((d) =>
+    d.slots
+      .filter(hasSetting)
+      .map((s) => ({ destinationId: d.destinationId, slotKey: s.key })),
+  );
+}
+
+// The setting card ids the queue may run: those frames switched on.
+export function settingCardIds(plan: ProjectPlan): string[] {
+  return plan.destinations.flatMap((d) =>
+    d.slots
+      .filter((s) => hasSetting(s) && !s.off)
+      .map((s) => settingCardId(d.destinationId, s.key)),
+  );
+}
+
+// Why this frame cannot have a setting now, in the maker's words; null when
+// it can.
+export function settingRefusal(plan: ProjectPlan, ref: SlotRef): string | null {
+  const slot = plan.destinations
+    .find((d) => d.destinationId === ref.destinationId)
+    ?.slots.find((s) => s.key === ref.slotKey);
+  if (!slot || !hasSetting(slot)) {
+    return "Only a frame set in a place has a setting of its own.";
+  }
+  if (slot.off) return "Switch this frame on to make its setting.";
+  return null;
 }
 
 export interface VideoSettings {

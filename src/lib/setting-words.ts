@@ -1,0 +1,180 @@
+// What a frame's setting panel says in each state: a pure function of what
+// the server hands the browser. An owner and a member read the same words;
+// only a refusal or a failure, made for the reader before it arrives,
+// differs. Nothing of the job, the request or the mask reaches the browser.
+
+import type { JobStatus } from "@/domain/queue";
+import type { SceneMarker } from "@/domain/scene-marker";
+
+export type SettingState =
+  | "none"
+  | "queued"
+  | "running"
+  | "retrying"
+  | "found"
+  | "missing"
+  | "ambiguous"
+  | "cut-off"
+  | "unchecked"
+  | "failed"
+  | "canceled";
+
+export const SETTING_TITLE = "The setting alone";
+export const SETTING_INTRO =
+  "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.";
+const REPLACES = "The new setting replaces this one.";
+const PROVIDERS_HREF = "/settings#providers";
+
+export const SETTING_BUTTON: Record<SettingState, string> = {
+  none: "Setting only",
+  canceled: "Setting only",
+  queued: "Setting · queued",
+  running: "Setting · making…",
+  retrying: "Setting · trying again…",
+  found: "Setting · marker found",
+  missing: "Setting · no clear marker",
+  ambiguous: "Setting · no clear marker",
+  "cut-off": "Setting · no clear marker",
+  unchecked: "Setting · not looked at",
+  failed: "Setting · failed",
+};
+
+const SAID: Partial<Record<SettingState, string>> = {
+  queued: "In the queue. You can leave this page.",
+  running: "Making the setting…",
+  retrying: "The first try failed; Kiln is trying once more.",
+  found: "Kiln found where your product goes.",
+  missing:
+    "Kiln could not find the magenta marker in this setting, so it cannot tell where your product goes. Make another one; nothing more is spent until you do.",
+  ambiguous:
+    "Kiln found more than one magenta shape here and cannot tell which is your product's place. Make another one.",
+  "cut-off":
+    "The marker runs off the edge of this setting, so your product would not fit in the frame. Make another one.",
+  unchecked:
+    "Kiln could not look for the marker this time. Looking again is free.",
+  canceled: "The setting was canceled before it started; nothing was spent.",
+};
+
+// The states of a finished setting, which show its image.
+const LANDED: SettingState[] = [
+  "found",
+  "missing",
+  "ambiguous",
+  "cut-off",
+  "unchecked",
+];
+const WAITING: SettingState[] = ["queued", "running", "retrying"];
+
+// The frame's setting from its latest job, with a frame's attempt rule
+// (slotState), and the marker of a finished one.
+export function settingState(
+  job: { status: JobStatus; attempt: number } | null,
+  marker: SceneMarker | null,
+): SettingState {
+  if (!job) return "none";
+  switch (job.status) {
+    case "queued":
+      return job.attempt >= 1 ? "retrying" : "queued";
+    case "running":
+      return job.attempt >= 2 ? "retrying" : "running";
+    case "failed":
+      return "failed";
+    case "canceled":
+      return "canceled";
+    case "done":
+      // A finished setting whose record no longer reads was not looked at.
+      return marker?.status ?? "unchecked";
+  }
+}
+
+type Corners = {
+  tl: [number, number];
+  tr: [number, number];
+  br: [number, number];
+  bl: [number, number];
+};
+
+// Everything the browser receives about a frame's setting.
+export interface FrameSettingView {
+  state: SettingState;
+  button: string;
+  lines: string[];
+  sizeLine: string | null;
+  // Where the found marker sits, in the setting's pixels: a measurement, not
+  // a sentence.
+  foundLine: string | null;
+  image: { url: string; width: number; height: number } | null;
+  outline: Corners | null;
+  price: { typical: number; max: number } | null;
+  // The make button's words; null when none is offered.
+  make: string | null;
+  replaces: boolean;
+  lookAgain: boolean;
+  // Where the owner adds or replaces the blocked provider's key; null for a
+  // member (whose line says whom to ask) and when nothing is blocked.
+  providers: string | null;
+}
+
+export function settingPanel(input: {
+  state: SettingState;
+  marker: SceneMarker | null;
+  url: string | null;
+  // The failure, already in the reader's words.
+  failure: string | null;
+  // Why the frame's provider cannot take the call now, in the reader's words.
+  blocked: string | null;
+  // The product's size, as dimensionsLabel writes it.
+  size: string;
+  // Where the setting stands (settingPlace); null leaves it out.
+  place?: string | null;
+  // Whether the reader is the studio's owner, who can add or replace a key.
+  owner?: boolean;
+  price: { typical: number; max: number } | null;
+}): FrameSettingView {
+  const { state, marker, url, price } = input;
+  const landed = LANDED.includes(state) && url !== null;
+  const found = state === "found" ? (marker?.found ?? null) : null;
+  const said: string[] = [];
+  if (state === "failed") {
+    // Two sentences: the reader's own failure sentence is not joined on.
+    said.push("The setting failed.");
+    if (input.failure) said.push(input.failure);
+  } else if (SAID[state]) {
+    said.push(SAID[state]);
+  }
+  // A frame whose provider cannot take a paid call is offered no button.
+  const blocked = WAITING.includes(state) ? null : input.blocked;
+  if (blocked) said.push(blocked);
+  const make =
+    WAITING.includes(state) || blocked || !price
+      ? null
+      : landed
+        ? "Make another setting"
+        : "Make the setting";
+  const replaces = landed && make !== null;
+  return {
+    state,
+    button: SETTING_BUTTON[state],
+    lines: [SETTING_INTRO, ...said, ...(replaces ? [REPLACES] : [])],
+    sizeLine: [`marker ${input.size}`, "facing the camera", input.place]
+      .filter(Boolean)
+      .join(" · "),
+    foundLine:
+      found && marker
+        ? `marker ${found.box.w} x ${found.box.h} px in a ${marker.scene.width} x ${marker.scene.height} setting`
+        : null,
+    image: landed
+      ? {
+          url,
+          width: marker?.scene.width ?? 0,
+          height: marker?.scene.height ?? 0,
+        }
+      : null,
+    outline: found ? found.corners : null,
+    price,
+    make,
+    replaces,
+    lookAgain: state === "unchecked" && landed,
+    providers: blocked && input.owner ? PROVIDERS_HREF : null,
+  };
+}

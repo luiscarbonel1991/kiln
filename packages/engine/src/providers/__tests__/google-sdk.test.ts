@@ -279,3 +279,59 @@ describe("the real Gemini SDK, the background a scene is asked for", () => {
     }
   });
 });
+
+describe("the real Gemini SDK, a setting from text alone", () => {
+  beforeEach(() => {
+    answer = () =>
+      json({
+        candidates: [
+          {
+            content: {
+              role: "model",
+              parts: [{ inlineData: { mimeType: "image/png", data: "aW1n" } }],
+            },
+            finishReason: "STOP",
+          },
+        ],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 },
+      });
+  });
+
+  it("a text-to-image setting goes to v1beta as one request, with the 2K size, the aspect, and Nano Banana 3's opaque background on the wire", async () => {
+    const result = await googleImageProvider.generateBytes?.(
+      {
+        prompt: "a real photograph of a place",
+        negative: "text, logos",
+        model: {
+          provider: "google",
+          model: "gemini-nano-banana-3",
+          aspect: "4:5",
+          size: "2k",
+          guidance: 7.5,
+          strength: 0.65,
+        },
+        marker: { w: 5, h: 3 },
+      },
+      { timeoutMs: 180_000 },
+    );
+    expect(Buffer.from(result?.bytes ?? []).toString()).toBe("img");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toContain(
+      "/v1beta/models/gemini-nano-banana-3:generateContent",
+    );
+    const body = (await sent[0].clone().json()) as {
+      contents: { parts: Record<string, unknown>[] }[];
+      generationConfig?: { imageConfig?: Record<string, unknown> };
+    };
+    expect(body.generationConfig?.imageConfig).toEqual({
+      aspectRatio: "3:4",
+      imageSize: "2K",
+      background: "OPAQUE",
+    });
+    // Text alone: no image goes with it.
+    const parts = body.contents.flatMap((c) => c.parts);
+    expect(parts.some((p) => "inlineData" in p)).toBe(false);
+    expect(JSON.stringify(parts)).toContain("a real photograph of a place");
+    expect(JSON.stringify(parts)).toContain("Avoid: text, logos");
+  });
+});
