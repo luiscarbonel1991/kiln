@@ -11,6 +11,8 @@ export interface BatchEnd {
   projectId: string | null;
   // A design's batch draws line art, which waits in the studio.
   design?: boolean;
+  // A frame's setting, queued alone: never a take to review.
+  setting?: boolean;
   count: number;
   done: number;
   failed: number;
@@ -23,7 +25,12 @@ export interface BatchEnd {
 // always sees the others ended.
 export async function finishBatch(batchId: string): Promise<BatchEnd | null> {
   const marked = await db.$queryRaw<
-    { projectId: string | null; count: number; type: string | null }[]
+    {
+      projectId: string | null;
+      count: number;
+      type: string | null;
+      setting: boolean | null;
+    }[]
   >`
     UPDATE "GenerationBatch" AS b SET "finishedAt" = now()
     WHERE b."id" = ${batchId} AND b."finishedAt" IS NULL
@@ -31,7 +38,9 @@ export async function finishBatch(batchId: string): Promise<BatchEnd | null> {
         SELECT 1 FROM "GenerationJob" AS j
         WHERE j."batchId" = b."id" AND j."status" IN ('queued', 'running'))
     RETURNING b."projectId", b."count",
-      (SELECT p."type" FROM "Project" AS p WHERE p."id" = b."projectId") AS "type"`;
+      (SELECT p."type" FROM "Project" AS p WHERE p."id" = b."projectId") AS "type",
+      (SELECT bool_and(j."cardId" LIKE 'setting:%') FROM "GenerationJob" AS j
+        WHERE j."batchId" = b."id") AS "setting"`;
   if (marked.length === 0) return null;
   const ended = await db.generationJob.groupBy({
     by: ["status"],
@@ -43,6 +52,7 @@ export async function finishBatch(batchId: string): Promise<BatchEnd | null> {
   return {
     projectId: marked[0].projectId,
     design: marked[0].type === "design",
+    setting: marked[0].setting === true,
     count: marked[0].count,
     done: n("done"),
     failed: n("failed"),
@@ -52,6 +62,13 @@ export async function finishBatch(batchId: string): Promise<BatchEnd | null> {
 
 export function batchWords(ended: BatchEnd): string {
   const { count, done, failed, canceled, design } = ended;
+  if (ended.setting) {
+    return done > 0
+      ? "The setting for a frame landed: it waits on the board."
+      : failed > 0
+        ? "The setting for a frame failed."
+        : "The setting for a frame was canceled.";
+  }
   const tail = [
     failed ? `${failed} failed` : null,
     canceled ? `${canceled} canceled` : null,

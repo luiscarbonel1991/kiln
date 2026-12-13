@@ -104,6 +104,24 @@ describe.skipIf(!enabled)("a batch that ends (database)", async () => {
     expect(await notices()).toHaveLength(before);
   });
 
+  it("a setting batch's end is noted once in the project's chat", async () => {
+    const before = (await notices()).length;
+    const { batch, jobs } = await batchOf(["setting:etsy.hero"]);
+    await queue.completeJob(
+      jobs[0].id,
+      "lease-setting:etsy.hero",
+      "https://x/settings/hero.png",
+    );
+    const { noteBatchEnd } = await import("@/server/batch-end");
+    await noteBatchEnd(batch.id);
+    const heard = (await notices()).slice(before);
+    expect(heard).toHaveLength(1);
+    expect(heard[0].parts[0]).toEqual({
+      type: "data-kiln-event",
+      data: { text: "The setting for a frame landed: it waits on the board." },
+    });
+  });
+
   it("says it in words", () => {
     const end = { projectId: "p", count: 5, done: 5, failed: 0, canceled: 0 };
     expect(batchWords(end)).toBe(
