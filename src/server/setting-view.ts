@@ -200,7 +200,7 @@ async function mountView(input: {
   approved: string | null;
 }): Promise<{
   view: MountView | null;
-  take: { url: string; width: number; height: number } | null;
+  take: FrameSettingView["image"];
 }> {
   // A mount made on an earlier setting says nothing of this one: a new
   // setting starts from zero.

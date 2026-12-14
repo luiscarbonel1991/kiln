@@ -124,7 +124,7 @@ export interface FrameSettingView {
   mount?: MountView | null;
   // The frame's take, at the size it was composed at, while the section is
   // mounted: the panel shows it in place of the setting.
-  mountedTake?: { url: string; width: number; height: number } | null;
+  mountedTake?: FrameSettingView["image"];
 }
 
 export function settingPanel(input: {
