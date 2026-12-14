@@ -426,9 +426,14 @@ describe("the setting's control, as drawn", () => {
     // Swapped, not added: the setting's own image is not drawn beside it.
     expect(markup).not.toContain(URL);
     expect(markup.match(/<img\b/g)).toHaveLength(1);
-    expect(elementOf(markup, "setting-etsy-hero-caption")).toContain(
-      "Your product on the setting",
-    );
+    const caption = elementOf(markup, "setting-etsy-hero-caption");
+    expect(caption).toContain("Your product on the setting");
+    // A caption under a picture, in the serif caption style, not mono.
+    const captionClasses = caption.match(/class="([^"]*)"/)?.[1] ?? "";
+    expect(captionClasses).toMatch(/\bfont-serif\b/);
+    expect(captionClasses).toMatch(/\btext-center\b/);
+    expect(captionClasses).toMatch(/\btext-on-surface-mid\b/);
+    expect(captionClasses).not.toMatch(/\bfont-mono\b/);
 
     // Not mounted (or with no take handed), the setting and its outline.
     for (const setting of [

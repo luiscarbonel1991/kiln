@@ -241,7 +241,7 @@ export function SettingPanel({
       {take ? (
         <p
           data-testid={`${id}-caption`}
-          className="text-center font-mono text-[0.625rem] text-on-surface-mid"
+          className="text-center font-serif text-[0.8rem] text-on-surface-mid"
         >
           Your product on the setting
         </p>
