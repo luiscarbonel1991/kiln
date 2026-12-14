@@ -2,18 +2,29 @@ import type { CutoutView } from "@/lib/cutout-words";
 import { env } from "@/lib/env";
 import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
 import { modelPresent, modelsDir } from "@/server/cutout/model-file";
-import { cutoutOf } from "@/server/cutout-repository";
+import { type CutoutRow, cutoutOf } from "@/server/cutout-repository";
 import type { MakerRef } from "@/server/maker-repository";
 import { getProduct } from "@/server/product-repository";
+
+// The cut-out of a product's saved photo that counts: the row made by the
+// segmenter this Kiln runs, or none (a replaced photo, or a mask another
+// segmenter made, such as the mock run's stand-in once the model runs, reads
+// as never cut out). null = cut-outs are off on this Kiln.
+export async function currentCutout(
+  maker: MakerRef,
+  productId: string,
+  photoUrl: string,
+): Promise<{ segmenter: string; row: CutoutRow | null } | null> {
+  const segmenter = currentSegmenterId();
+  if (cutoutMode() === "off" || segmenter === null) return null;
+  const found = await cutoutOf(maker, productId, photoUrl);
+  return { segmenter, row: found?.segmenter === segmenter ? found : null };
+}
 
 // What the product's page and its poll are handed about the cut-out of the
 // product's saved photo: the same for an owner and a member, and nothing of
 // the row, the disk or the reader. null = no such product in this studio,
-// or a product with no photo (no panel).
-//
-// Only a row of the saved photo, made by the segmenter this Kiln runs,
-// counts. A replaced photo, or a mask made by another segmenter (the mock
-// run's stand-in, once the model runs), reads as never cut out.
+// or a product with no photo (no panel). Only currentCutout's row counts.
 export async function productCutout(
   maker: MakerRef,
   productId: string,
@@ -22,9 +33,8 @@ export async function productCutout(
   if (product?.source.kind !== "photo") return null;
   const photoUrl = product.source.assetUrl;
 
-  const mode = cutoutMode();
-  const segmenter = currentSegmenterId();
-  if (mode === "off" || segmenter === null) {
+  const current = await currentCutout(maker, productId, photoUrl);
+  if (!current) {
     return {
       photoUrl,
       state: "off",
@@ -35,8 +45,8 @@ export async function productCutout(
     };
   }
 
-  const found = await cutoutOf(maker, productId, photoUrl);
-  const row = found?.segmenter === segmenter ? found : null;
+  const { segmenter, row } = current;
+  const mode = cutoutMode();
   return {
     photoUrl,
     state: row?.status ?? "none",

@@ -17,8 +17,7 @@ import {
   settingState,
 } from "@/lib/setting-words";
 import { providerMode } from "@/providers/mode";
-import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
-import { cutoutOf } from "@/server/cutout-repository";
+import { currentCutout } from "@/server/cutout-view";
 import type { MakerRef } from "@/server/maker-repository";
 import { lastMount, mountRefusal, mountSize } from "@/server/mount-repository";
 import { loadProjectBoard } from "@/server/project-repository";
@@ -26,19 +25,16 @@ import { latestSettingJobs } from "@/server/setting-repository";
 
 type CutoutState = Parameters<typeof mountSection>[0]["cutout"];
 
-// The product photo's cut-out by the segmenter this Kiln runs, as the mount
-// section reads it (productCutout's rule): one of another segmenter is none.
+// The product photo's cut-out that counts (currentCutout), as the mount
+// section reads it.
 async function cutoutState(
   maker: MakerRef,
   productId: string,
   photoUrl: string,
 ): Promise<CutoutState> {
-  const segmenter = currentSegmenterId();
-  if (cutoutMode() === "off" || segmenter === null) {
-    return { state: "off", reason: null };
-  }
-  const found = await cutoutOf(maker, productId, photoUrl);
-  const row = found?.segmenter === segmenter ? found : null;
+  const current = await currentCutout(maker, productId, photoUrl);
+  if (!current) return { state: "off", reason: null };
+  const { row } = current;
   return {
     state: row?.status ?? "none",
     reason: row?.status === "failed" ? (row.error ?? "other") : null,

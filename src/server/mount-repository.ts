@@ -25,8 +25,7 @@ import {
 } from "@/lib/mount-words";
 import { DESTINATIONS } from "@/lib/recipes";
 import { fetchAsset, storeAsset } from "@/providers/asset-bytes";
-import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
-import { cutoutOf } from "@/server/cutout-repository";
+import { currentCutout } from "@/server/cutout-view";
 import { targetSize } from "@/server/deliver/frames";
 import type { MakerRef } from "@/server/maker-repository";
 import { composeOnSetting } from "@/server/mount/compose";
@@ -161,10 +160,8 @@ async function mount(
     ? settingRefusal(board.plan, ref)
     : "Only a frame set in a place has a setting of its own.";
   if (refusal) throw new MountRefusal(refusal);
-  const segmenter = currentSegmenterId();
-  if (cutoutMode() === "off" || !segmenter) {
-    throw new MountRefusal(CUTOUTS_OFF);
-  }
+  const current = await currentCutout(maker, product.id, photoUrl);
+  if (!current) throw new MountRefusal(CUTOUTS_OFF);
 
   const setting = await settingOf(maker, projectId, ref);
   if (!setting) {
@@ -179,12 +176,8 @@ async function mount(
       "Kiln has no marker to mount on: make another setting.",
     );
   }
-  const cutout = await cutoutOf(maker, product.id, photoUrl);
-  if (
-    cutout?.status !== "done" ||
-    cutout.segmenter !== segmenter ||
-    !cutout.maskUrl
-  ) {
+  const cutout = current.row;
+  if (cutout?.status !== "done" || !cutout.maskUrl) {
     throw new MountRefusal(
       "Cut out your product's photo first, on its page; it is free.",
     );
