@@ -192,7 +192,7 @@ export function SlotMount({
                     light,
                   })
                 }
-                className="aria-pressed:bg-secondary aria-pressed:text-foreground"
+                className="aria-pressed:border-primary aria-pressed:text-primary"
               >
                 Keep what covers the marker
               </Button>
@@ -212,7 +212,7 @@ export function SlotMount({
                     light: light === "photo" ? "matched" : "photo",
                   })
                 }
-                className="aria-pressed:bg-secondary aria-pressed:text-foreground"
+                className="aria-pressed:border-primary aria-pressed:text-primary"
               >
                 Light as in the photo
               </Button>
