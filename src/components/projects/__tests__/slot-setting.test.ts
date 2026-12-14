@@ -396,6 +396,54 @@ describe("the setting's control, as drawn", () => {
     }
   });
 
+  it("once mounted, the panel's one picture is the frame's take at its own size, unoutlined, with its caption", () => {
+    const TAKE = "https://storage.test/mounts/hero.png";
+    const mounted: MountView = {
+      state: "mounted",
+      lines: ["Your product is mounted: it is this frame's take now."],
+      start: null,
+      replaces: null,
+      cutoutHref: null,
+      steps: true,
+      front: null,
+      light: "matched",
+      nudge: { dx: 0, dy: 0, size: 0 },
+      warnings: [],
+    };
+    const markup = draw({
+      ...FOUND,
+      mount: mounted,
+      mountedTake: { url: TAKE, width: 2000, height: 2500 },
+    } as FrameSettingView);
+    const picture = elementOf(markup, "setting-etsy-hero-image");
+    expect(picture).toContain(`href="${TAKE}"`);
+    expect(picture).toContain(`src="${TAKE}"`);
+    expect(picture).toContain('alt="Your product on the setting"');
+    expect(tagOf(markup, "setting-etsy-hero-image")).toContain(
+      "aspect-ratio:2000 / 2500",
+    );
+    expect(markup).not.toMatch(/<polygon\b/);
+    // Swapped, not added: the setting's own image is not drawn beside it.
+    expect(markup).not.toContain(URL);
+    expect(markup.match(/<img\b/g)).toHaveLength(1);
+    expect(elementOf(markup, "setting-etsy-hero-caption")).toContain(
+      "Your product on the setting",
+    );
+
+    // Not mounted (or with no take handed), the setting and its outline.
+    for (const setting of [
+      { ...FOUND, mount: { ...mounted, state: "ready", steps: false } },
+      { ...FOUND, mount: mounted, mountedTake: null },
+    ] as FrameSettingView[]) {
+      const plain = draw(setting);
+      expect(elementOf(plain, "setting-etsy-hero-image")).toContain(
+        `src="${URL}"`,
+      );
+      expect(plain).toMatch(/<polygon\b/);
+      expect(plain).not.toContain("setting-etsy-hero-caption");
+    }
+  });
+
   it("the mount section shows in the found state only, under the setting", () => {
     const mount: MountView = {
       state: "ready",

@@ -70,8 +70,9 @@ function thumbnailBox(width: number, height: number): CSSProperties {
   };
 }
 
-// What the panel shows: its words, the setting with its marker outlined, the
-// priced button and, when the marker was not looked at, a free second look.
+// What the panel shows: its words, the setting with its marker outlined (or,
+// once mounted, the frame's take), the priced button and, when the marker
+// was not looked at, a free second look.
 export function SettingPanel({
   projectId,
   destinationId,
@@ -125,7 +126,11 @@ export function SettingPanel({
     (setting.state === "none" && setting.make === null);
   // The mount's own button leads while it offers one, or its steps.
   const mountLeads = Boolean(setting.mount?.start || setting.mount?.steps);
-  const image = setting.image;
+  // Once mounted, the frame's take stands in for the setting, unoutlined:
+  // the steps are judged on it, and on a phone the popover covers the board.
+  const take =
+    setting.mount?.state === "mounted" ? (setting.mountedTake ?? null) : null;
+  const image = take ?? setting.image;
   const sized = image !== null && image.width > 0 && image.height > 0;
   return (
     <>
@@ -182,7 +187,11 @@ export function SettingPanel({
           target="_blank"
           rel="noopener noreferrer"
           data-testid={`${id}-image`}
-          aria-label="Open the setting full size"
+          aria-label={
+            take
+              ? "Open your product on the setting full size"
+              : "Open the setting full size"
+          }
           // shrink-0: a flex child of the scrolling popover would otherwise be
           // squeezed below its aspect, and the setting read as squashed.
           className={cn(
@@ -194,13 +203,17 @@ export function SettingPanel({
           {/* biome-ignore lint/performance/noImgElement: durable storage URL, not using next/image in this studio */}
           <img
             src={image.url}
-            alt="The setting, with its marker where the product goes"
+            alt={
+              take
+                ? "Your product on the setting"
+                : "The setting, with its marker where the product goes"
+            }
             className={cn(
               "block w-full",
               sized ? "absolute inset-0 h-full object-cover" : "h-auto",
             )}
           />
-          {setting.outline && sized ? (
+          {setting.outline && sized && !take ? (
             <svg
               viewBox={`0 0 ${image.width} ${image.height}`}
               preserveAspectRatio="none"
@@ -224,6 +237,14 @@ export function SettingPanel({
             </svg>
           ) : null}
         </a>
+      ) : null}
+      {take ? (
+        <p
+          data-testid={`${id}-caption`}
+          className="text-center font-mono text-[0.625rem] text-on-surface-mid"
+        >
+          Your product on the setting
+        </p>
       ) : null}
       {setting.foundLine ? (
         <p

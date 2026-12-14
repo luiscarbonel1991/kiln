@@ -172,31 +172,34 @@ export async function frameSettings(
       cameraAbove: camera ? ABOVE.has(camera) : false,
       oneK,
     });
+    const mounting =
+      cutout && state === "found" && marker && job?.landed
+        ? await mountView({
+            maker,
+            projectId,
+            frameId,
+            settingJobId: job.landed.jobId,
+            marker,
+            cutout,
+            size,
+            productHref: `/products/${product.id}`,
+            refusal: mountRefusal(marker, pinned),
+            frameBusy: busyCards.has(frameId),
+            outputs: card.outputs,
+            approved: slot?.approvedOutput ?? null,
+          })
+        : null;
     views[frameId] = {
       ...panel,
-      mount:
-        cutout && state === "found" && marker && job?.landed
-          ? await mountView({
-              maker,
-              projectId,
-              frameId,
-              settingJobId: job.landed.jobId,
-              marker,
-              cutout,
-              size,
-              productHref: `/products/${product.id}`,
-              refusal: mountRefusal(marker, pinned),
-              frameBusy: busyCards.has(frameId),
-              outputs: card.outputs,
-              approved: slot?.approvedOutput ?? null,
-            })
-          : null,
+      mount: mounting?.view ?? null,
+      mountedTake: mounting?.take ?? null,
     };
   }
   return views;
 }
 
-// A frame's mount section, on a found marker of a photo product.
+// A frame's mount section, on a found marker of a photo product, and the
+// take it composed while that take is the frame's.
 async function mountView(input: {
   maker: MakerRef;
   projectId: string;
@@ -211,13 +214,17 @@ async function mountView(input: {
   frameBusy: boolean;
   outputs: string[];
   approved: string | null;
-}): Promise<MountView | null> {
+}): Promise<{
+  view: MountView | null;
+  take: { url: string; width: number; height: number } | null;
+}> {
   // A mount made on an earlier setting says nothing of this one: a new
   // setting starts from zero.
   const found = await lastMount(input.maker, input.projectId, input.frameId);
   const last = found?.settingJobId === input.settingJobId ? found : null;
   const shown = input.outputs[0] ?? null;
-  return mountSection({
+  const mounted = last !== null && shown === last.outputUrl;
+  const view = mountSection({
     photo: true,
     setting: "found",
     size: input.size,
@@ -226,11 +233,22 @@ async function mountView(input: {
     refusal: input.refusal,
     frameBusy: input.frameBusy,
     take: !shown ? "none" : shown === input.approved ? "approved" : "take",
-    mounted: last !== null && shown === last.outputUrl,
+    mounted,
     last: last
       ? { choices: last.choices, warnings: last.record.warnings }
       : null,
     fill: input.marker.found?.fill ?? null,
     attempt: null,
   });
+  return {
+    view,
+    take:
+      mounted && view?.state === "mounted"
+        ? {
+            url: last.outputUrl,
+            width: last.record.canvas.width,
+            height: last.record.canvas.height,
+          }
+        : null,
+  };
 }

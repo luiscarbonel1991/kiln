@@ -389,6 +389,12 @@ describe.skipIf(!enabled)(
       });
       // A marker found and not covered (fill 0.97 or more): no front choice.
       expect(hero.mount?.front).toBeNull();
+      // The panel shows the take, at the size it was composed at.
+      expect(hero.mountedTake).toEqual({
+        url: mounted,
+        width: 2000,
+        height: 2500,
+      });
     });
 
     it("a frame whose setting is not found has no mount section", async () => {
@@ -574,6 +580,7 @@ describe.skipIf(!enabled)(
       });
       const after = (await settingsOf(a, a.ana, project))["etsy.hero"];
       expect(after.image?.url).toBe(SETTING_URL(`mount-view-newer-${stamp}`));
+      expect(after.mountedTake).toBeNull();
       expect(after.mount).toMatchObject({
         state: "ready",
         start: "Mount my product",

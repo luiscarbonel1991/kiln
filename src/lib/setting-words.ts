@@ -122,6 +122,9 @@ export interface FrameSettingView {
   // The "Your product on it" section, added by the board's reader on a found
   // marker of a photo product; settingPanel leaves it out.
   mount?: MountView | null;
+  // The frame's take, at the size it was composed at, while the section is
+  // mounted: the panel shows it in place of the setting.
+  mountedTake?: { url: string; width: number; height: number } | null;
 }
 
 export function settingPanel(input: {
