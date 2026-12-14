@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { FrameRef } from "@/lib/frame-ref";
 import { enqueueSetting } from "@/server/generation-queue";
 import { QueueRefusal } from "@/server/generation-repository";
 import { makerAction } from "@/server/guarded";
@@ -13,20 +14,7 @@ import { recheckSetting, SettingRefusal } from "@/server/setting-repository";
 // the queue builds and prices the setting from the saved plan and product,
 // so nothing paid for comes from the client.
 
-const Frame = z
-  .object({
-    projectId: z.string().min(1),
-    // Destination ids carry no dot (a card id is "<destination>.<slot>").
-    destinationId: z
-      .string()
-      .min(1)
-      .max(64)
-      .refine((id) => !id.includes("."), "a destination id has no dot"),
-    slotKey: z.string().min(1).max(64),
-  })
-  .strict();
-
-const Make = Frame.extend({
+const Make = FrameRef.extend({
   // The price the maker was shown; the server refuses a higher one.
   shownMaxMicros: z.number().int().min(0),
 }).strict();
@@ -50,7 +38,7 @@ export const makeSettingAction = makerAction(
 
 export const lookAgainSettingAction = makerAction(
   async (maker, input: unknown): Promise<{ ok: true } | { error: string }> => {
-    const { projectId, destinationId, slotKey } = Frame.parse(input);
+    const { projectId, destinationId, slotKey } = FrameRef.parse(input);
     try {
       await recheckSetting(maker, projectId, { destinationId, slotKey });
       refresh();

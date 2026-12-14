@@ -258,3 +258,362 @@ describe.skipIf(!enabled)(
     });
   },
 );
+
+describe.skipIf(!enabled)(
+  "the mount section as the board is handed it (database)",
+  async () => {
+    const { db } = await import("@/lib/db");
+    const { openStudio } = await import(
+      "@/server/__tests__/fixtures/studio-keys"
+    );
+    const { frameSettings } = await import("@/server/setting-view");
+    const { askedOf, cutoutRow, markedSetting, mountRecord, settingBytes } =
+      await import("@/server/__tests__/fixtures/mount-project");
+    const { currentSegmenterId } = await import("@/server/cutout/mode");
+
+    let a: Studio;
+    let b: Studio;
+    let projectId = "";
+    let settingId = "";
+    let cutoutId = "";
+    let mountId = "";
+    const stamp = Date.now();
+    const photoUrl = `https://stub.local/products/mount-view-${stamp}.png`;
+    const maskUrl = `https://stub.local/masks/mount-view-${stamp}.png`;
+    const cutoutMask = `https://stub.local/cutouts/mount-view-${stamp}.png`;
+    const mounted = `https://stub.local/mounts/mount-view-${stamp}.png`;
+    const notes = [
+      { provider: "openai" as const, keyPresent: true, lastError: null },
+      { provider: "google" as const, keyPresent: true, lastError: null },
+    ];
+
+    beforeAll(async () => {
+      mode.current = "live";
+      a = await openStudio(`mntv-a-${stamp}`);
+      b = await openStudio(`mntv-b-${stamp}`);
+      const product = await settingProduct(a, `MNTV-${stamp}`, {
+        source: { kind: "photo", assetUrl: photoUrl },
+      });
+      projectId = await plannedProject(a, product);
+      const { marker } = markedSetting(
+        settingBytes("wall"),
+        askedOf(5, 3),
+        maskUrl,
+      );
+      settingId = (
+        await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "done",
+          outputUrl: SETTING_URL(`mount-view-${stamp}`),
+          marker: marker as unknown as Parameters<
+            typeof settingJob
+          >[1]["marker"],
+        })
+      ).jobId;
+      await settingJob(a, {
+        mode: MODE,
+        projectId,
+        cardId: "setting:etsy.in-use",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-missing-${stamp}`),
+        marker: markerRecord("missing"),
+      });
+      cutoutId = await cutoutRow(a, {
+        productId: product.id,
+        photoUrl,
+        status: "done",
+        segmenter: currentSegmenterId() ?? "fake",
+        maskUrl: cutoutMask,
+      });
+      mountId = (
+        await db.productMount.create({
+          data: {
+            makerId: a.makerId,
+            projectId,
+            cardId: "etsy.hero",
+            settingJobId: settingId,
+            cutoutId,
+            outputUrl: mounted,
+            record: mountRecord({
+              setting: {
+                jobId: settingId,
+                model: { provider: "openai", model: "gpt-image-2" },
+                costMicros: 61_000,
+              },
+              cutout: {
+                id: cutoutId,
+                segmenter: currentSegmenterId() ?? "fake",
+                photoUrl,
+              },
+              nudge: { dx: 0.06, dy: -0.02, size: 0.04 },
+              front: "nothing",
+              light: { mode: "photo", gain: [1, 1, 1] },
+              warnings: ["small-at-1k"],
+            }),
+          },
+        })
+      ).id;
+      await db.card.update({
+        where: { projectId_cardId: { projectId, cardId: "etsy.hero" } },
+        data: { outputs: [mounted], status: "done" },
+      });
+    });
+    afterAll(async () => {
+      await closeSettingStudio(a);
+      await closeSettingStudio(b);
+    });
+
+    const settingsOf = (studio: Studio, person: Studio["ana"], id: string) =>
+      frameSettings(studio.as(person), id, { notes, ask: null, route: null });
+
+    it("an owner and a member are handed the same mount section", async () => {
+      const owner = await settingsOf(a, a.ana, projectId);
+      const member = await settingsOf(a, a.bob, projectId);
+      expect(owner["etsy.hero"].mount).not.toBeNull();
+      expect(member["etsy.hero"].mount).toEqual(owner["etsy.hero"].mount);
+    });
+
+    it("a mounted frame is handed its nudge in hundredths, its front and its light, and its warnings in words", async () => {
+      const hero = (await settingsOf(a, a.ana, projectId))["etsy.hero"];
+      expect(hero.mount).toMatchObject({
+        state: "mounted",
+        lines: ["Your product is mounted: it is this frame's take now."],
+        steps: true,
+        light: "photo",
+        nudge: { dx: 6, dy: -2, size: 4 },
+        warnings: [
+          "This setting is 1K and your product fills less than a quarter of it; a 2K setting keeps it sharper.",
+        ],
+      });
+      // A marker found and not covered (fill 0.97 or more): no front choice.
+      expect(hero.mount?.front).toBeNull();
+      // The panel shows the take, at the size it was composed at.
+      expect(hero.mountedTake).toEqual({
+        url: mounted,
+        width: 2000,
+        height: 2500,
+      });
+    });
+
+    it("a frame whose setting is not found has no mount section", async () => {
+      const settings = await settingsOf(a, a.ana, projectId);
+      expect(settings["etsy.in-use"].state).toBe("missing");
+      expect(settings["etsy.in-use"].mount).toBeNull();
+      expect(settings["etsy.lifestyle"].mount).toBeNull();
+    });
+
+    it("what the browser is handed holds no mask or cut-out address, no photo address, no job, cut-out or mount id and no record", async () => {
+      const sent = JSON.stringify(await settingsOf(a, a.bob, projectId));
+      for (const hidden of [
+        "masks/",
+        "cutouts/",
+        photoUrl,
+        settingId,
+        cutoutId,
+        mountId,
+        '"settingJobId"',
+        '"cutoutId"',
+        '"record"',
+        '"gain"',
+        '"segmenter"',
+      ]) {
+        expect(sent).not.toContain(hidden);
+      }
+    });
+
+    it("another studio's project is handed nothing", async () => {
+      expect(await settingsOf(b, b.ana, projectId)).toEqual({});
+    });
+
+    it("a photo product's frames say when the setting is seen from above (the slot's stop before one is made, the landed one's after) and when the model makes 1K", async () => {
+      const CAMERA =
+        "Seen from above, your front photo may not sit right in this setting; set the camera to eye level in Tune.";
+      const ONE_K =
+        "This model makes the setting at 1K; your product will be sharper on a 2K model.";
+      const { ProjectPlan, withSlotTuning } = await import("@/domain/plan");
+      const product = await settingProduct(a, `MNTV-CAM-${stamp}`, {
+        source: { kind: "photo", assetUrl: photoUrl },
+      });
+      const project = await plannedProject(a, product);
+      // The lifestyle (no setting yet) and the in-use are tuned to look down.
+      let plan = ProjectPlan.parse(
+        (await db.project.findUniqueOrThrow({ where: { id: project } })).plan,
+      );
+      for (const slotKey of ["lifestyle", "in-use"]) {
+        plan = withSlotTuning(
+          plan,
+          { destinationId: "etsy", slotKey },
+          { knob: "camera", stop: "above" },
+        );
+      }
+      await db.project.update({
+        where: { id: project },
+        data: { plan: plan as unknown as object },
+      });
+      // The hero's setting was asked from above; the in-use's at eye level.
+      const { marker } = markedSetting(
+        settingBytes("wall"),
+        askedOf(5, 3, { camera: "above" }),
+        maskUrl,
+      );
+      await settingJob(a, {
+        mode: MODE,
+        projectId: project,
+        cardId: "setting:etsy.hero",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-above-${stamp}`),
+        marker: marker as unknown as Parameters<typeof settingJob>[1]["marker"],
+      });
+      await settingJob(a, {
+        mode: MODE,
+        projectId: project,
+        cardId: "setting:etsy.in-use",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-eye-${stamp}`),
+        marker: markerRecord("missing"),
+      });
+      // The lifestyle and the in-use are made on a model that makes 1K only.
+      for (const cardId of ["etsy.lifestyle", "etsy.in-use"]) {
+        const card = await db.card.findUniqueOrThrow({
+          where: { projectId_cardId: { projectId: project, cardId } },
+        });
+        await db.card.update({
+          where: { projectId_cardId: { projectId: project, cardId } },
+          data: {
+            model: {
+              ...(card.model as Record<string, unknown>),
+              provider: "google",
+              model: "gemini-3.1-flash-lite-image",
+            },
+          },
+        });
+      }
+
+      const settings = await settingsOf(a, a.ana, project);
+      const lifestyle = settings["etsy.lifestyle"];
+      expect(lifestyle.state).toBe("none");
+      expect(lifestyle.lines).toContain(CAMERA);
+      expect(lifestyle.lines).toContain(ONE_K);
+      // Landed, the setting's own ask decides, not the slot's stop.
+      const inUse = settings["etsy.in-use"];
+      expect(inUse.state).toBe("missing");
+      expect(inUse.lines).not.toContain(CAMERA);
+      expect(inUse.lines).toContain(ONE_K);
+      const hero = settings["etsy.hero"];
+      expect(hero.state).toBe("found");
+      expect(hero.lines).toContain(CAMERA);
+    });
+
+    it("a newer setting that lands after a mount starts from zero: the button, what it replaces, no steps", async () => {
+      const product = await settingProduct(a, `MNTV-NEW-${stamp}`, {
+        source: { kind: "photo", assetUrl: photoUrl },
+      });
+      const project = await plannedProject(a, product);
+      const newCutout = await cutoutRow(a, {
+        productId: product.id,
+        photoUrl,
+        status: "done",
+        segmenter: currentSegmenterId() ?? "fake",
+        maskUrl: cutoutMask,
+      });
+      const { marker } = markedSetting(
+        settingBytes("wall"),
+        askedOf(5, 3),
+        maskUrl,
+      );
+      const asMarker = marker as unknown as Parameters<
+        typeof settingJob
+      >[1]["marker"];
+      const older = (
+        await settingJob(a, {
+          mode: MODE,
+          projectId: project,
+          cardId: "setting:etsy.hero",
+          status: "done",
+          outputUrl: SETTING_URL(`mount-view-older-${stamp}`),
+          marker: asMarker,
+          finishedAt: new Date(Date.now() - 60_000),
+        })
+      ).jobId;
+      const take = `https://stub.local/mounts/mount-view-older-${stamp}.png`;
+      await db.productMount.create({
+        data: {
+          makerId: a.makerId,
+          projectId: project,
+          cardId: "etsy.hero",
+          settingJobId: older,
+          cutoutId: newCutout,
+          outputUrl: take,
+          record: mountRecord({
+            setting: {
+              jobId: older,
+              model: { provider: "openai", model: "gpt-image-2" },
+              costMicros: 61_000,
+            },
+            nudge: { dx: 0.06, dy: -0.02, size: 0.04 },
+            front: "nothing",
+            light: { mode: "photo", gain: [1, 1, 1] },
+            warnings: ["small-at-1k"],
+          }),
+        },
+      });
+      await db.card.update({
+        where: {
+          projectId_cardId: { projectId: project, cardId: "etsy.hero" },
+        },
+        data: { outputs: [take], status: "done" },
+      });
+      // Mounted on the older setting, the frame reads as mounted.
+      const before = (await settingsOf(a, a.ana, project))["etsy.hero"];
+      expect(before.mount?.state).toBe("mounted");
+
+      // A newer setting lands; the frame's take is still the old mount.
+      await settingJob(a, {
+        mode: MODE,
+        projectId: project,
+        cardId: "setting:etsy.hero",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-newer-${stamp}`),
+        marker: asMarker,
+      });
+      const after = (await settingsOf(a, a.ana, project))["etsy.hero"];
+      expect(after.image?.url).toBe(SETTING_URL(`mount-view-newer-${stamp}`));
+      expect(after.mountedTake).toBeNull();
+      expect(after.mount).toMatchObject({
+        state: "ready",
+        start: "Mount my product",
+        replaces: "It replaces this frame's take.",
+        steps: false,
+        front: null,
+        light: null,
+        nudge: { dx: 0, dy: 0, size: 0 },
+        warnings: [],
+      });
+      expect(after.mount?.lines).toEqual([
+        "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.",
+      ]);
+    });
+
+    it("a frame with a take in the queue is handed no mount until it lands", async () => {
+      await settingJob(a, {
+        mode: MODE,
+        projectId,
+        cardId: "etsy.hero",
+        status: "queued",
+      });
+      const hero = (await settingsOf(a, a.ana, projectId))["etsy.hero"];
+      expect(hero.mount).toMatchObject({
+        state: "busy",
+        lines: [
+          "This frame has a take in the queue; mount your product when it lands.",
+        ],
+        start: null,
+        steps: false,
+      });
+      // Another studio's queue says nothing of this one's frames.
+      expect(await settingsOf(b, b.ana, projectId)).toEqual({});
+    });
+  },
+);

@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingPanel, SlotSetting } from "@/components/projects/slot-setting";
+import type { MountView } from "@/lib/mount-words";
 import type { FrameSettingView } from "@/lib/setting-words";
 
 // The setting's trigger and panel as they are drawn. A closed popover is not
@@ -53,6 +54,9 @@ vi.mock("@/app/actions/frame-setting", () => ({
   makeSettingAction: async () => page.answer,
   lookAgainSettingAction: async () => page.look,
 }));
+vi.mock("@/app/actions/frame-mount", () => ({
+  mountProductAction: async () => ({ ok: true }),
+}));
 vi.mock("@/components/ui/button", async (original) => {
   const real = await original<typeof import("@/components/ui/button")>();
   const react = await import("react");
@@ -76,23 +80,25 @@ const CORNERS = {
   bl: [601, 946] as [number, number],
 };
 
-const view = (over: Partial<FrameSettingView> = {}): FrameSettingView => ({
-  state: "none",
-  button: "Setting only",
-  lines: [
-    "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.",
-  ],
-  sizeLine: "marker 5 x 3 in · facing the camera",
-  foundLine: null,
-  providers: null,
-  image: null,
-  outline: null,
-  price: { typical: 0.19, max: 0.27 },
-  make: "Make the setting",
-  replaces: false,
-  lookAgain: false,
-  ...over,
-});
+const view = (over: Partial<FrameSettingView> = {}): FrameSettingView =>
+  ({
+    state: "none",
+    button: "Setting only",
+    lines: [
+      "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.",
+    ],
+    sizeLine: "marker 5 x 3 in · facing the camera",
+    foundLine: null,
+    providers: null,
+    image: null,
+    outline: null,
+    price: { typical: 0.19, max: 0.27 },
+    make: "Make the setting",
+    replaces: false,
+    lookAgain: false,
+    mount: null,
+    ...over,
+  }) as FrameSettingView;
 const FOUND = view({
   state: "found",
   button: "Setting · marker found",
@@ -347,5 +353,154 @@ describe("the setting's control, as drawn", () => {
       "utf8",
     );
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+
+  it('while the mount offers a start or the steps, "Make another setting" steps back to an outline, its price kept', () => {
+    const ready: MountView = {
+      state: "ready",
+      lines: [],
+      start: "Mount my product",
+      replaces: null,
+      cutoutHref: null,
+      steps: false,
+      front: null,
+      light: null,
+      nudge: { dx: 0, dy: 0, size: 0 },
+      warnings: [],
+    };
+    const mounted: MountView = {
+      ...ready,
+      state: "mounted",
+      start: null,
+      steps: true,
+      light: "matched",
+    };
+    const refused: MountView = { ...ready, state: "refused", start: null };
+    const variantOf = (setting: FrameSettingView) =>
+      tagOf(draw(setting), "setting-etsy-hero-make").match(
+        /data-variant="([^"]+)"/,
+      )?.[1];
+    for (const mount of [ready, mounted]) {
+      const setting = { ...FOUND, mount } as FrameSettingView;
+      expect(variantOf(setting)).toBe("outline");
+      expect(elementOf(draw(setting), "setting-etsy-hero-make")).toContain(
+        "≈ $0.19–0.27",
+      );
+    }
+    for (const setting of [
+      FOUND,
+      { ...FOUND, mount: refused } as FrameSettingView,
+      view(),
+    ]) {
+      expect(variantOf(setting)).toBe("default");
+    }
+  });
+
+  it("once mounted, the panel's one picture is the frame's take at its own size, unoutlined, with its caption", () => {
+    const TAKE = "https://storage.test/mounts/hero.png";
+    const mounted: MountView = {
+      state: "mounted",
+      lines: ["Your product is mounted: it is this frame's take now."],
+      start: null,
+      replaces: null,
+      cutoutHref: null,
+      steps: true,
+      front: null,
+      light: "matched",
+      nudge: { dx: 0, dy: 0, size: 0 },
+      warnings: [],
+    };
+    const markup = draw({
+      ...FOUND,
+      mount: mounted,
+      mountedTake: { url: TAKE, width: 2000, height: 2500 },
+    } as FrameSettingView);
+    const picture = elementOf(markup, "setting-etsy-hero-image");
+    expect(picture).toContain(`href="${TAKE}"`);
+    expect(picture).toContain(`src="${TAKE}"`);
+    expect(picture).toContain('alt="Your product on the setting"');
+    expect(tagOf(markup, "setting-etsy-hero-image")).toContain(
+      "aspect-ratio:2000 / 2500",
+    );
+    // Smaller than the setting, so on a phone the steps show under it; its
+    // width still follows from the aspect.
+    expect(tagOf(markup, "setting-etsy-hero-image")).toContain(
+      "width:min(100%, calc(min(11rem, 22vh) * 2000 / 2500))",
+    );
+    expect(markup).not.toMatch(/<polygon\b/);
+    // Swapped, not added: the setting's own image is not drawn beside it.
+    expect(markup).not.toContain(URL);
+    expect(markup.match(/<img\b/g)).toHaveLength(1);
+    const caption = elementOf(markup, "setting-etsy-hero-caption");
+    expect(caption).toContain("Your product on the setting");
+    // A caption under a picture, in the serif caption style, not mono.
+    const captionClasses = caption.match(/class="([^"]*)"/)?.[1] ?? "";
+    expect(captionClasses).toMatch(/\bfont-serif\b/);
+    expect(captionClasses).toMatch(/\btext-center\b/);
+    expect(captionClasses).toMatch(/\btext-on-surface-mid\b/);
+    expect(captionClasses).not.toMatch(/\bfont-mono\b/);
+
+    // The mount section says it is mounted; the marker's finding is not
+    // said again above the take. The lines as the panel's words give them:
+    // the intro, the finding, the note by the button.
+    const said = {
+      ...FOUND,
+      lines: [
+        view().lines[0],
+        "Kiln found where your product goes.",
+        "The new setting replaces this one.",
+      ],
+      mountedTake: { url: TAKE, width: 2000, height: 2500 },
+    };
+    const statusOf = (setting: FrameSettingView) =>
+      elementOf(draw(setting), "setting-etsy-hero-status");
+    expect(
+      statusOf({ ...said, mount: mounted } as FrameSettingView),
+    ).not.toContain("Kiln found where your product goes.");
+    expect(
+      statusOf({
+        ...said,
+        mount: { ...mounted, state: "ready", steps: false },
+      } as FrameSettingView),
+    ).toContain("Kiln found where your product goes.");
+
+    // Not mounted (or with no take handed), the setting and its outline.
+    for (const setting of [
+      { ...FOUND, mount: { ...mounted, state: "ready", steps: false } },
+      { ...FOUND, mount: mounted, mountedTake: null },
+    ] as FrameSettingView[]) {
+      const plain = draw(setting);
+      expect(elementOf(plain, "setting-etsy-hero-image")).toContain(
+        `src="${URL}"`,
+      );
+      expect(tagOf(plain, "setting-etsy-hero-image")).toContain(
+        "width:min(100%, calc(min(17.5rem, 32vh) * 1600 / 2000))",
+      );
+      expect(plain).toMatch(/<polygon\b/);
+      expect(plain).not.toContain("setting-etsy-hero-caption");
+    }
+  });
+
+  it("the mount section shows in the found state only, under the setting", () => {
+    const mount: MountView = {
+      state: "ready",
+      lines: [
+        "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.",
+      ],
+      start: "Mount my product",
+      replaces: null,
+      cutoutHref: null,
+      steps: false,
+      front: null,
+      light: null,
+      nudge: { dx: 0, dy: 0, size: 0 },
+      warnings: [],
+    };
+    const found = draw({ ...FOUND, mount } as FrameSettingView);
+    expect(found).toContain('data-testid="mount-etsy-hero-start"');
+    expect(found).toContain("Mount my product");
+    for (const setting of [view(), UNCHECKED, FOUND]) {
+      expect(draw(setting)).not.toContain("mount-etsy-hero-start");
+    }
   });
 });

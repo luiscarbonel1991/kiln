@@ -253,6 +253,7 @@ export function ProjectBoard({
   takeRoutes = NO_TAKE_ROUTES,
   prompts = {},
   checks = {},
+  composed = {},
   drafts = [],
   settings = {},
 }: {
@@ -303,6 +304,9 @@ export function ProjectBoard({
   // What Kiln read in each scene's shown take, by card: null when the job
   // that made it left no check; absent when no job made it.
   checks?: Record<string, TakeCheck | null>;
+  // The scenes whose shown take Kiln composed from the product's photo, by
+  // card: the setting's model label.
+  composed?: Record<string, string>;
   // The Etsy drafts Kiln made from this project's destinations, newest first.
   drafts?: { destinationId: string; listingId: number }[];
   // Each frame set in a place's setting alone, by card (frameSettings).
@@ -512,7 +516,7 @@ export function ProjectBoard({
                           : slot.aspect
                       }
                       view={view}
-                      check={takeMark(checks[cardId])}
+                      check={composed[cardId] ? null : takeMark(checks[cardId])}
                       mark={
                         earlier.includes(cardId)
                           ? "earlier version of the product"
@@ -558,6 +562,7 @@ export function ProjectBoard({
                           hasReference={board.master !== null}
                           look={frameLookOf(slot)}
                           check={checks[cardId]}
+                          composed={composed[cardId] ?? null}
                           blocked={
                             card
                               ? providerBlock(
@@ -1058,6 +1063,7 @@ function SlotActions({
   frame,
   notes,
   setting = null,
+  composed = null,
 }: {
   projectId: string;
   destinationId: string;
@@ -1096,6 +1102,9 @@ function SlotActions({
   notes: ProviderNote[];
   // The frame's setting alone (a frame set in a place), else null.
   setting?: FrameSettingView | null;
+  // The setting's model label when Kiln composed the shown take from the
+  // product's photo; it has no check of its own.
+  composed?: string | null;
 }) {
   // A slot switched off keeps the caption it has when on, its other actions
   // hidden in place: the switch stays under the cursor and the frames below
@@ -1302,7 +1311,17 @@ function SlotActions({
         ) : null,
       )}
       {keep(
-        check !== undefined &&
+        composed &&
+          (view.state === "to-review" ||
+            view.state === "approved" ||
+            view.state === "delivered") ? (
+          <span
+            data-testid={`slot-composed-${cardId}`}
+            className="font-mono text-[0.6rem] text-prov-image [overflow-wrap:anywhere]"
+          >
+            composed · your photo on a {composed} setting
+          </span>
+        ) : check !== undefined &&
           (view.state === "to-review" ||
             view.state === "approved" ||
             view.state === "delivered") ? (

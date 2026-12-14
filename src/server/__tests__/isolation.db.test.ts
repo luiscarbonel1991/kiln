@@ -1302,7 +1302,12 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
       const own = await generation.outputFacts(b.maker, b.projectId, [
         b.output,
       ]);
-      expect(own.get(b.output)).toEqual({ productHash: "hash-b", check: null });
+      expect(own.get(b.output)).toEqual({
+        productHash: "hash-b",
+        check: null,
+        composed: false,
+        composedOn: null,
+      });
       const theirs = await generation.outputFacts(a.maker, b.projectId, [
         b.output,
       ]);

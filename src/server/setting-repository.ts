@@ -187,8 +187,13 @@ export interface SettingJobRow {
   attempt: number;
   error: string | null;
   provider: ProviderId | null;
-  // The latest finished setting with an image, which may be older.
-  landed: { outputUrl: string; marker: SceneMarker | null } | null;
+  // The latest finished setting with an image, which may be older: the one
+  // a mount is made on.
+  landed: {
+    jobId: string;
+    outputUrl: string;
+    marker: SceneMarker | null;
+  } | null;
 }
 
 export async function latestSettingJobs(
@@ -213,8 +218,10 @@ export async function latestSettingJobs(
       WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
         AND "batchId" IS NOT NULL AND "cardId" LIKE ${prefix}
       ORDER BY "cardId", "createdAt" DESC`,
-    db.$queryRaw<{ cardId: string; outputUrl: string; marker: unknown }[]>`
-      SELECT DISTINCT ON ("cardId") "cardId", "outputUrl", "marker"
+    db.$queryRaw<
+      { id: string; cardId: string; outputUrl: string; marker: unknown }[]
+    >`
+      SELECT DISTINCT ON ("cardId") "id", "cardId", "outputUrl", "marker"
       FROM "GenerationJob"
       WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
         AND "cardId" LIKE ${prefix} AND "status" = 'done'
@@ -235,6 +242,7 @@ export async function latestSettingJobs(
           provider: provider.success ? provider.data : null,
           landed: last
             ? {
+                jobId: last.id,
                 outputUrl: last.outputUrl,
                 marker: readSceneMarker(last.marker),
               }

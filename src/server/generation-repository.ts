@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { canAfford } from "@/domain/generation-cost";
-import { GenerationRequest } from "@/domain/generation-request";
+import {
+  GenerationRequest,
+  SettingGenerationRequest,
+} from "@/domain/generation-request";
 import {
   AnsweredModelId,
   modelEntry,
@@ -40,6 +43,7 @@ import { failureForReader } from "@/lib/provider-key-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
 import { noteBatchEnd } from "@/server/batch-end";
 import type { MakerRef } from "@/server/maker-repository";
+import { mountsOf } from "@/server/mount-records";
 import { memberAsk } from "@/server/studio-owner";
 
 // Persistence for the background generation queue. Every closing write on a
@@ -1073,6 +1077,9 @@ export interface OutputSource {
   fallback?: { from: string; reason: string };
   // What Kiln read in it before it landed (an image take).
   check?: SourceCheck;
+  // Kiln composed it, free: the product's photo on the setting this source
+  // names, cut out by `segmenter`.
+  composed?: { segmenter: string; composer: string };
 }
 
 export interface SourceCheck {
@@ -1086,12 +1093,36 @@ export interface OutputFacts {
   // The product version it was made from: null for a job from before
   // versions were kept.
   productHash: string | null;
-  // What Kiln read in it: null for a take from before the check (or a video).
+  // What Kiln read in it: null for a take from before the check (or a video),
+  // and for a composed one (its product is the photo's own pixels).
   check: TakeCheck | null;
+  // Kiln composed it from the product's photo on a setting.
+  composed: boolean;
+  // The setting's model, by its label, when composed.
+  composedOn: string | null;
 }
 
-// What is known of each of these outputs from the job that finished with it;
-// an output no job made (a studio edit) is absent.
+// The cards of this studio's project with a job queued or running.
+export async function busyCards(
+  maker: MakerRef,
+  projectId: string,
+): Promise<Set<string>> {
+  assertDatabaseUrl();
+  const jobs = await db.generationJob.findMany({
+    where: {
+      makerId: maker.id,
+      projectId,
+      status: { in: ACTIVE_JOB_STATUSES },
+    },
+    select: { cardId: true },
+    distinct: ["cardId"],
+  });
+  return new Set(jobs.map((j) => j.cardId));
+}
+
+// What is known of each of these outputs from the job that finished with it,
+// or the mount that composed it; an output neither made (a studio edit) is
+// absent.
 export async function outputFacts(
   maker: MakerRef,
   projectId: string,
@@ -1099,30 +1130,37 @@ export async function outputFacts(
 ): Promise<Map<string, OutputFacts>> {
   assertDatabaseUrl();
   if (outputs.length === 0) return new Map();
-  const jobs = await db.generationJob.findMany({
-    where: {
-      projectId,
-      makerId: maker.id,
-      status: "done",
-      outputUrl: { in: outputs },
-    },
-    select: { outputUrl: true, productHash: true, takeCheck: true },
-  });
-  return new Map(
-    jobs.flatMap((job) =>
-      job.outputUrl
-        ? [
-            [
-              job.outputUrl,
-              {
-                productHash: job.productHash,
-                check: readTakeCheck(job.takeCheck),
-              },
-            ] as const,
-          ]
-        : [],
-    ),
-  );
+  const [jobs, mounts] = await Promise.all([
+    db.generationJob.findMany({
+      where: {
+        projectId,
+        makerId: maker.id,
+        status: "done",
+        outputUrl: { in: outputs },
+      },
+      select: { outputUrl: true, productHash: true, takeCheck: true },
+    }),
+    mountsOf(maker, projectId, outputs),
+  ]);
+  const facts = new Map<string, OutputFacts>();
+  for (const job of jobs) {
+    if (!job.outputUrl) continue;
+    facts.set(job.outputUrl, {
+      productHash: job.productHash,
+      check: readTakeCheck(job.takeCheck),
+      composed: false,
+      composedOn: null,
+    });
+  }
+  for (const [outputUrl, { record }] of mounts) {
+    facts.set(outputUrl, {
+      productHash: record.product.hash,
+      check: null,
+      composed: true,
+      composedOn: modelLabel(record.setting.model),
+    });
+  }
+  return facts;
 }
 
 // What a project spent, card by card, under the budget's rule (live jobs, a
@@ -1269,6 +1307,39 @@ export async function outputSources(
             },
           }
         : {}),
+    });
+  }
+  // A composed take: the setting it stands on (its prompt, the model that
+  // answered, its measured cost), mounted by Kiln for nothing.
+  const mounts = await mountsOf(maker, projectId, outputs);
+  const settings = mounts.size
+    ? await db.generationJob.findMany({
+        where: {
+          makerId: maker.id,
+          projectId,
+          id: { in: [...mounts.values()].map((m) => m.settingJobId) },
+        },
+        select: { id: true, request: true },
+      })
+    : [];
+  const prompts = new Map(
+    settings.map((job) => [
+      job.id,
+      SettingGenerationRequest.safeParse(job.request).data?.prompt ?? "",
+    ]),
+  );
+  for (const [outputUrl, { settingJobId, record }] of mounts) {
+    sources.set(outputUrl, {
+      prompt: prompts.get(settingJobId) ?? "",
+      provider: record.setting.model.provider,
+      model: record.setting.model.model,
+      label: modelLabel(record.setting.model),
+      costMicros: record.setting.costMicros,
+      generatedAt: record.mountedAt,
+      composed: {
+        segmenter: record.cutout.segmenter,
+        composer: record.composer,
+      },
     });
   }
   return sources;

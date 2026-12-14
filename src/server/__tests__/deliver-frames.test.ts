@@ -1,6 +1,34 @@
 import { execFileSync } from "node:child_process";
 import { Resvg } from "@resvg/resvg-js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// Every ImageMagick run the delivery starts, by its arguments (the real
+// runs go ahead).
+const magickRuns = vi.hoisted(() => [] as string[][]);
+vi.mock("node:child_process", async (original) => {
+  const real = await original<typeof import("node:child_process")>();
+  const { promisify } = await import("node:util");
+  const record = (args: unknown[]) => {
+    if (args[0] === "magick" && Array.isArray(args[1])) {
+      magickRuns.push(args[1] as string[]);
+    }
+  };
+  const execFile = ((...args: unknown[]) => {
+    record(args);
+    return (real.execFile as unknown as (...a: unknown[]) => unknown)(...args);
+  }) as unknown as typeof real.execFile;
+  const promised = promisify(real.execFile) as unknown as (
+    ...a: unknown[]
+  ) => Promise<unknown>;
+  Object.defineProperty(execFile, promisify.custom, {
+    value: (...args: unknown[]) => {
+      record(args);
+      return promised(...args);
+    },
+  });
+  return { ...real, execFile, default: { ...real, execFile } };
+});
+
 import { sizeSpecLayout } from "@/components/projects/size-spec-layout";
 import { exactView } from "@/domain/exact";
 import { imageSize, rasterType } from "@/domain/image-type";
@@ -193,5 +221,55 @@ describe.skipIf(!hasMagick)("scenes to files", { timeout: 30_000 }, () => {
     // Read from the file's header: an identify through a pipe could hang.
     expect(imageSize(jpg)).toEqual({ width: 2000, height: 2500 });
     expect(rasterType(jpg)).toBe("image/jpeg");
+  });
+
+  it("a scene already 2000 x 2500 is not resampled: the JPEG decodes to the same pixels, give or take its compression and the unsharp", async () => {
+    // A mounted take, composed at its delivery size.
+    const source = execFileSync(
+      "magick",
+      ["-seed", "3", "-size", "2000x2500", "plasma:fractal", "png:-"],
+      { maxBuffer: 64 << 20 },
+    );
+    magickRuns.length = 0;
+    const jpg = await upscaleScene(source, { width: 2000, height: 2500 });
+    expect(imageSize(jpg)).toEqual({ width: 2000, height: 2500 });
+    expect(rasterType(jpg)).toBe("image/jpeg");
+    const run = magickRuns.find((args) => args.includes("-quality"));
+    expect(run).toBeDefined();
+    expect(run).not.toContain("-resize");
+    expect(run).not.toContain("-extent");
+    // The light unsharp and quality 92 still apply.
+    expect(run).toContain("-unsharp");
+    expect(run?.[(run?.indexOf("-quality") ?? -2) + 1]).toBe("92");
+    const rgb = (bytes: Uint8Array) =>
+      execFileSync("magick", ["-", "-depth", "8", "rgb:-"], {
+        input: bytes,
+        maxBuffer: 64 << 20,
+      });
+    const only = execFileSync(
+      "magick",
+      ["-", "-unsharp", "0x0.75+0.6+0.008", "-quality", "92", "jpeg:-"],
+      { input: source, maxBuffer: 64 << 20 },
+    );
+    const got = rgb(jpg);
+    const want = rgb(only);
+    let sum = 0;
+    for (let i = 0; i < got.length; i++) sum += Math.abs(got[i] - want[i]);
+    expect(sum / got.length).toBeLessThanOrEqual(1);
+  });
+
+  it("a smaller one is still upscaled", async () => {
+    const source = execFileSync("magick", [
+      "-size",
+      "1024x1536",
+      "gradient:#C46A47-#355E3B",
+      "png:-",
+    ]);
+    magickRuns.length = 0;
+    const jpg = await upscaleScene(source, { width: 2000, height: 2500 });
+    expect(imageSize(jpg)).toEqual({ width: 2000, height: 2500 });
+    const run = magickRuns.find((args) => args.includes("-quality"));
+    expect(run).toContain("-resize");
+    expect(run).toContain("-extent");
   });
 });

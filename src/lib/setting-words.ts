@@ -5,6 +5,7 @@
 
 import type { JobStatus } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
+import type { MountView } from "@/lib/mount-words";
 
 export type SettingState =
   | "none"
@@ -23,6 +24,12 @@ export const SETTING_TITLE = "The setting alone";
 export const SETTING_INTRO =
   "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.";
 const REPLACES = "The new setting replaces this one.";
+export const SETTING_FOUND = "Kiln found where your product goes.";
+// Before anything is spent, for a product made from a photo.
+const CAMERA_ABOVE =
+  "Seen from above, your front photo may not sit right in this setting; set the camera to eye level in Tune.";
+const ONE_K =
+  "This model makes the setting at 1K; your product will be sharper on a 2K model.";
 const PROVIDERS_HREF = "/settings#providers";
 
 export const SETTING_BUTTON: Record<SettingState, string> = {
@@ -43,7 +50,7 @@ const SAID: Partial<Record<SettingState, string>> = {
   queued: "In the queue. You can leave this page.",
   running: "Making the setting…",
   retrying: "The first try failed; Kiln is trying once more.",
-  found: "Kiln found where your product goes.",
+  found: SETTING_FOUND,
   missing:
     "Kiln could not find the magenta marker in this setting, so it cannot tell where your product goes. Make another one; nothing more is spent until you do.",
   ambiguous:
@@ -113,6 +120,12 @@ export interface FrameSettingView {
   // Where the owner adds or replaces the blocked provider's key; null for a
   // member (whose line says whom to ask) and when nothing is blocked.
   providers: string | null;
+  // The "Your product on it" section, added by the board's reader on a found
+  // marker of a photo product; settingPanel leaves it out.
+  mount?: MountView | null;
+  // The frame's take, at the size it was composed at, while the section is
+  // mounted: the panel shows it in place of the setting.
+  mountedTake?: FrameSettingView["image"];
 }
 
 export function settingPanel(input: {
@@ -130,6 +143,12 @@ export function settingPanel(input: {
   // Whether the reader is the studio's owner, who can add or replace a key.
   owner?: boolean;
   price: { typical: number; max: number } | null;
+  // A product made from a photo, which a mount lays on the setting: whether
+  // the setting would be seen from above, and whether its model makes it at
+  // 1K.
+  photo?: boolean;
+  cameraAbove?: boolean;
+  oneK?: boolean;
 }): FrameSettingView {
   const { state, marker, url, price } = input;
   const landed = LANDED.includes(state) && url !== null;
@@ -152,10 +171,17 @@ export function settingPanel(input: {
         ? "Make another setting"
         : "Make the setting";
   const replaces = landed && make !== null;
+  const ahead =
+    input.photo && (state === "none" || LANDED.includes(state))
+      ? [
+          ...(input.cameraAbove ? [CAMERA_ABOVE] : []),
+          ...(input.oneK ? [ONE_K] : []),
+        ]
+      : [];
   return {
     state,
     button: SETTING_BUTTON[state],
-    lines: [SETTING_INTRO, ...said, ...(replaces ? [REPLACES] : [])],
+    lines: [SETTING_INTRO, ...said, ...ahead, ...(replaces ? [REPLACES] : [])],
     sizeLine: [`marker ${input.size}`, "facing the camera", input.place]
       .filter(Boolean)
       .join(" · "),

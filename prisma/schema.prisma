@@ -449,6 +449,7 @@ model Project {
   batches       GenerationBatch[]
   jobs          GenerationJob[]
   chatSessions  ChatSession[]
+  mounts        ProductMount[]
 
   @@index([makerId])
 }
@@ -499,6 +500,25 @@ model PhotoCutout {
   @@unique([productId, photoUrl])
   @@index([makerId])
   @@index([status, queuedAt])
+}
+
+// A take Kiln composed from the product's photo on a frame's setting (free,
+// never a job), with its record (Zod MountRecord); the job and cut-out ids
+// are plain columns, since the record outlives them.
+model ProductMount {
+  id           String   @id @default(cuid())
+  makerId      String
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  cardId       String
+  settingJobId String
+  cutoutId     String
+  outputUrl    String   @unique
+  record       Json
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([makerId])
+  @@index([projectId, cardId])
 }
 
 // The products a project uses, in order. A product in use cannot be deleted.

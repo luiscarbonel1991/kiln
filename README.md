@@ -1112,6 +1112,28 @@ to 5.6 GB of memory; earlier probes that ran the model inside one long-lived pro
 peaked at 7.4 to 8.4 GB, which is where the 8 GB comes from. No other machine was
 measured, so nothing here promises what another one takes or needs.
 
+#### Mounting the product on its setting
+
+Once a frame's setting has a marker Kiln found and the product's photo is cut out,
+"Mount my product" in the setting's panel lays the photo over the marker at the
+product's real size, matches the setting's light, adds a contact shadow and writes the
+picture as the frame's take, at its delivery size. It is free and local: no provider,
+no key, no spend. Small steps (the arrows, Smaller, Larger), what stands in front and
+the light each mount again. A mounted take is reviewed, approved and delivered like
+any take; its README line says it was composed by Kiln and on which setting.
+
+- **The pixel work** resamples the photo and the setting once each, in ImageMagick
+  (Lanczos), and composes in the server's process; the PNG is compressed off the
+  event loop. Each `magick` call carries `-limit time 30` beside a 30 s timeout, so a
+  child stops itself even if the server that started it is gone. A mount that takes
+  over 20 s is stopped and says so; nothing is written.
+- **Two mounts at a time** on the server, and one at a time per studio; a third is
+  refused with a sentence and can be tried again at once.
+- **What it refuses**, each in a sentence: a product not made from a photo, a setting
+  whose marker was not found, seen from an angle or not the product's shape, a
+  product whose size changed since the setting was made, a photo not cut out yet and
+  a frame with a take in the queue.
+
 ## Hosting
 
 Kiln runs on a long-running Node host (Docker, a VPS, Railway, Fly, Render) with its

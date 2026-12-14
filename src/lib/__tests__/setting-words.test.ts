@@ -544,3 +544,123 @@ describe("the panel, state by reader", () => {
     );
   });
 });
+
+describe("before spending, for a product made from a photo", () => {
+  const CAMERA =
+    "Seen from above, your front photo may not sit right in this setting; set the camera to eye level in Tune.";
+  const ONE_K =
+    "This model makes the setting at 1K; your product will be sharper on a 2K model.";
+  const LANDED_STATES = [
+    "found",
+    "missing",
+    "ambiguous",
+    "cut-off",
+    "unchecked",
+  ] as const;
+
+  // The panel's input with the photo product's facts; passed as a value, so
+  // the new fields ride along with the old ones.
+  const photoPanel = (
+    state: SettingState,
+    facts: { photo: boolean; cameraAbove: boolean; oneK: boolean },
+    over: Partial<Parameters<typeof settingPanel>[0]> = {},
+  ) => {
+    const input = {
+      state,
+      marker: (LANDED_STATES as readonly string[]).includes(state)
+        ? marker(state as SceneMarker["status"])
+        : null,
+      url: (LANDED_STATES as readonly string[]).includes(state) ? URL : null,
+      failure: state === "failed" ? "OpenAI answered 503" : null,
+      blocked: null,
+      size: SIZE,
+      price: PRICE,
+      ...facts,
+      ...over,
+    };
+    return settingPanel(input);
+  };
+
+  it("a photo product's panel adds the camera line when the stop is above, the 1K line when the model makes 1K, in none and landed only", () => {
+    for (const state of ["none", ...LANDED_STATES] as const) {
+      const both = photoPanel(state, {
+        photo: true,
+        cameraAbove: true,
+        oneK: true,
+      });
+      expect(both.lines).toContain(CAMERA);
+      expect(both.lines).toContain(ONE_K);
+      expect(
+        photoPanel(state, { photo: true, cameraAbove: true, oneK: false })
+          .lines,
+      ).toEqual(expect.arrayContaining([CAMERA]));
+      expect(
+        photoPanel(state, { photo: true, cameraAbove: true, oneK: false })
+          .lines,
+      ).not.toContain(ONE_K);
+      expect(
+        photoPanel(state, { photo: true, cameraAbove: false, oneK: true })
+          .lines,
+      ).not.toContain(CAMERA);
+      const neither = photoPanel(state, {
+        photo: true,
+        cameraAbove: false,
+        oneK: false,
+      });
+      expect(neither.lines).not.toContain(CAMERA);
+      expect(neither.lines).not.toContain(ONE_K);
+      // The make button and its price are as they were.
+      const plain = panel({
+        state,
+        marker:
+          both.state === "none" ? null : marker(state as SceneMarker["status"]),
+        url: state === "none" ? null : URL,
+      });
+      expect(both.make).toBe(plain.make);
+      expect(both.price).toEqual(plain.price);
+    }
+    // Never while one is on its way.
+    for (const state of ["queued", "running", "retrying"] as const) {
+      const waiting = photoPanel(state, {
+        photo: true,
+        cameraAbove: true,
+        oneK: true,
+      });
+      expect(waiting.lines).not.toContain(CAMERA);
+      expect(waiting.lines).not.toContain(ONE_K);
+    }
+  });
+
+  it("a product not from a photo adds neither", () => {
+    for (const state of ["none", ...LANDED_STATES] as const) {
+      const view = photoPanel(state, {
+        photo: false,
+        cameraAbove: true,
+        oneK: true,
+      });
+      expect(view.lines).not.toContain(CAMERA);
+      expect(view.lines).not.toContain(ONE_K);
+    }
+  });
+
+  it("a blocked provider still drops the button, apart from these lines", () => {
+    const blocked = providerBlock(
+      notes({ keyPresent: false }),
+      "openai",
+      "live",
+      null,
+    );
+    expect(blocked).not.toBeNull();
+    for (const state of ["none", "found"] as const) {
+      const view = photoPanel(
+        state,
+        { photo: true, cameraAbove: true, oneK: true },
+        { blocked },
+      );
+      expect(view.make).toBeNull();
+      expect(view.lines).toContain(blocked);
+      expect(view.lines).toContain(CAMERA);
+      expect(view.lines).toContain(ONE_K);
+    }
+  });
+});

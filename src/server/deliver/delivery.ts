@@ -24,6 +24,7 @@ import {
 import type { Product } from "@/domain/product";
 import type { DestinationCost } from "@/domain/project-cost";
 import { isStillsVideo } from "@/domain/video";
+import { segmenterName } from "@/lib/cutout-words";
 import type { PlateImage } from "@/lib/plate-href";
 import {
   asJpeg,
@@ -62,6 +63,9 @@ export interface SceneSource {
     scale?: string;
     unchecked?: string;
   };
+  // Kiln composed it, free: the product's photo on the setting this source
+  // names, cut out by `segmenter`.
+  composed?: { segmenter: string; composer: string };
 }
 
 // "Kiln's check passed", "Kiln's check failed: missing "0"".
@@ -74,7 +78,19 @@ const checkWords = (check: NonNullable<SceneSource["check"]>) =>
 
 // "Gemini 3.1 Flash Image (moved from GPT Image 2: OpenAI answered 503)".
 const sourceModel = (source: SceneSource) =>
-  `${source.label ?? source.model}${source.fallback ? ` (moved from ${source.fallback.from}: ${source.fallback.reason})` : ""}`;
+  source.composed
+    ? composedWords(source, source.composed)
+    : `${source.label ?? source.model}${source.fallback ? ` (moved from ${source.fallback.from}: ${source.fallback.reason})` : ""}`;
+
+// "composed by Kiln (free): your photo on a GPT Image 2 setting, cut out by
+// BiRefNet lite".
+function composedWords(
+  source: SceneSource,
+  composed: NonNullable<SceneSource["composed"]>,
+): string {
+  const by = segmenterName(composed.segmenter);
+  return `composed by Kiln (free): your photo on a ${source.label ?? source.model} setting${by ? `, cut out by ${by}` : ""}`;
+}
 
 export interface DeliveryInput {
   projectName: string;

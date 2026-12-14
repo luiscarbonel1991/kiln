@@ -10,6 +10,7 @@ import { SceneTextLayer } from "@/components/projects/scene-text-layer";
 import type { DestinationProfile } from "@/domain/destination";
 import type { ExactView } from "@/domain/exact";
 import { destinationTargetPx } from "@/domain/image-size";
+import { imageSize } from "@/domain/image-type";
 import type { PlateImage } from "@/lib/plate-href";
 import { toSvgMarkup } from "@/lib/svg-markup";
 
@@ -100,17 +101,25 @@ export async function upscaleScene(
     const out = join(dir, "out.jpg");
     await writeFile(src, bytes);
     const box = `${size.width}x${size.height}`;
+    // A take already at its size (a mounted one, composed at it) is not
+    // resampled again.
+    const actual = imageSize(bytes);
+    const fits = actual?.width === size.width && actual?.height === size.height;
     try {
       await execFileP("magick", [
         src,
-        "-filter",
-        "Lanczos",
-        "-resize",
-        `${box}^`,
-        "-gravity",
-        "center",
-        "-extent",
-        box,
+        ...(fits
+          ? []
+          : [
+              "-filter",
+              "Lanczos",
+              "-resize",
+              `${box}^`,
+              "-gravity",
+              "center",
+              "-extent",
+              box,
+            ]),
         "-unsharp",
         "0x0.75+0.6+0.008",
         "-quality",
