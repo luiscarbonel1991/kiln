@@ -1054,5 +1054,34 @@ describe.skipIf(!enabled)(
       // Another studio reads no mount of this project.
       expect(await lastMount(b.as(b.ana), f.projectId, "etsy.hero")).toBeNull();
     });
+
+    it("covering sent for a marker with fill 0.97 or more is recorded and mounted as nothing", {
+      timeout: 60_000,
+    }, async () => {
+      const { mountProduct, lastMount } = await mod();
+      const f = await fresh(a, "covering");
+      const fill = (
+        (
+          await db.generationJob.findUniqueOrThrow({
+            where: { id: f.settingJobId },
+          })
+        ).marker as { found?: { fill?: number } }
+      ).found?.fill;
+      expect(fill).toBeGreaterThanOrEqual(0.97);
+      const { outputUrl } = await mountProduct(
+        a.as(a.ana),
+        f.projectId,
+        HERO,
+        { ...FIRST, front: "covering" },
+        deps(),
+      );
+      const row = await db.productMount.findFirstOrThrow({
+        where: { makerId: a.makerId, outputUrl },
+      });
+      expect(readMountRecord(row.record)?.front).toBe("nothing");
+      expect(
+        (await lastMount(a.as(a.ana), f.projectId, "etsy.hero"))?.choices.front,
+      ).toBe("nothing");
+    });
   },
 );

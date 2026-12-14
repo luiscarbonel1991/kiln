@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   COMPOSER_ID,
+  COVERING_FILL_BELOW,
   type MountChoices,
   type MountRecord,
   markerRefusal,
@@ -114,7 +115,7 @@ async function mount(
   maker: MakerRef,
   projectId: string,
   ref: SlotRef,
-  choices: MountChoices,
+  sent: MountChoices,
   deps: {
     fetchAsset?: typeof fetchAsset;
     storeAsset?: typeof storeAsset;
@@ -169,6 +170,12 @@ async function mount(
   });
   if (active > 0) throw new MountRefusal(IN_QUEUE);
 
+  // Nothing covers a marker the setting shows whole, so "keep what covers"
+  // is not offered there; sent anyway, it mounts as nothing in front.
+  const choices: MountChoices =
+    sent.front === "covering" && found.fill >= COVERING_FILL_BELOW
+      ? { ...sent, front: "nothing" }
+      : sent;
   const asked = marker.asked.size;
   const size =
     VersionSize.safeParse(version?.snapshot).data?.dimensions ??
