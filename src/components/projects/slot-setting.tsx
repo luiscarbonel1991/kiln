@@ -8,6 +8,7 @@ import {
   lookAgainSettingAction,
   makeSettingAction,
 } from "@/app/actions/frame-setting";
+import { SlotMount } from "@/components/projects/slot-mount";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
 import { type FrameSettingView, SETTING_TITLE } from "@/lib/setting-words";
@@ -242,6 +243,14 @@ export function SettingPanel({
         >
           {doing === "look" ? "Looking…" : "Look again"}
         </Button>
+      ) : null}
+      {setting.state === "found" && setting.mount ? (
+        <SlotMount
+          projectId={projectId}
+          destinationId={destinationId}
+          slotKey={slotKey}
+          mount={setting.mount}
+        />
       ) : null}
       {setting.make && setting.price ? (
         <div className="flex items-center justify-end gap-3 border-border-soft border-t pt-3">

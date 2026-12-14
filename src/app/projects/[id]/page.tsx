@@ -160,6 +160,14 @@ export default makerPage(async function ProjectBoardPage(
       return fact && c.type === "image" ? [[c.id, fact.check]] : [];
     }),
   );
+  // The takes Kiln composed from the product's photo, by card: the setting's
+  // model label.
+  const composed = Object.fromEntries(
+    board.cards.flatMap((c) => {
+      const fact = c.outputs[0] ? facts.get(c.outputs[0]) : undefined;
+      return fact?.composedOn ? [[c.id, fact.composedOn]] : [];
+    }),
+  );
   const writeUsd = await textWorstCase(maker, "listingCopy");
   const listingPrice = writeUsd === null ? null : `≈ $${writeUsd.toFixed(2)}`;
   const generation = await projectGenerationState(maker, board.id);
@@ -224,6 +232,7 @@ export default makerPage(async function ProjectBoardPage(
         takeRoutes={routes}
         prompts={board.master ? await scenePrompts(maker, board.id) : {}}
         checks={checks}
+        composed={composed}
         drafts={await projectDrafts(maker, board.id)}
         settings={settings}
       />
