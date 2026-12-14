@@ -421,6 +421,85 @@ describe.skipIf(!enabled)(
       expect(await settingsOf(b, b.ana, projectId)).toEqual({});
     });
 
+    it("a photo product's frames say when the setting is seen from above (the slot's stop before one is made, the landed one's after) and when the model makes 1K", async () => {
+      const CAMERA =
+        "Seen from above, your front photo may not sit right in this setting; eye level is safest.";
+      const ONE_K =
+        "This model makes the setting at 1K; your product will be sharper on a 2K model.";
+      const { ProjectPlan, withSlotTuning } = await import("@/domain/plan");
+      const product = await settingProduct(a, `MNTV-CAM-${stamp}`, {
+        source: { kind: "photo", assetUrl: photoUrl },
+      });
+      const project = await plannedProject(a, product);
+      // The lifestyle (no setting yet) and the in-use are tuned to look down.
+      let plan = ProjectPlan.parse(
+        (await db.project.findUniqueOrThrow({ where: { id: project } })).plan,
+      );
+      for (const slotKey of ["lifestyle", "in-use"]) {
+        plan = withSlotTuning(
+          plan,
+          { destinationId: "etsy", slotKey },
+          { knob: "camera", stop: "above" },
+        );
+      }
+      await db.project.update({
+        where: { id: project },
+        data: { plan: plan as unknown as object },
+      });
+      // The hero's setting was asked from above; the in-use's at eye level.
+      const { marker } = markedSetting(
+        settingBytes("wall"),
+        askedOf(5, 3, { camera: "above" }),
+        maskUrl,
+      );
+      await settingJob(a, {
+        mode: MODE,
+        projectId: project,
+        cardId: "setting:etsy.hero",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-above-${stamp}`),
+        marker: marker as unknown as Parameters<typeof settingJob>[1]["marker"],
+      });
+      await settingJob(a, {
+        mode: MODE,
+        projectId: project,
+        cardId: "setting:etsy.in-use",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-eye-${stamp}`),
+        marker: markerRecord("missing"),
+      });
+      // The lifestyle and the in-use are made on a model that makes 1K only.
+      for (const cardId of ["etsy.lifestyle", "etsy.in-use"]) {
+        const card = await db.card.findUniqueOrThrow({
+          where: { projectId_cardId: { projectId: project, cardId } },
+        });
+        await db.card.update({
+          where: { projectId_cardId: { projectId: project, cardId } },
+          data: {
+            model: {
+              ...(card.model as Record<string, unknown>),
+              provider: "google",
+              model: "gemini-3.1-flash-lite-image",
+            },
+          },
+        });
+      }
+
+      const settings = await settingsOf(a, a.ana, project);
+      const lifestyle = settings["etsy.lifestyle"];
+      expect(lifestyle.state).toBe("none");
+      expect(lifestyle.lines).toContain(CAMERA);
+      expect(lifestyle.lines).toContain(ONE_K);
+      // Landed, the setting's own ask decides, not the slot's stop.
+      const inUse = settings["etsy.in-use"];
+      expect(inUse.state).toBe("missing");
+      expect(inUse.lines).not.toContain(CAMERA);
+      expect(inUse.lines).toContain(ONE_K);
+      const hero = settings["etsy.hero"];
+      expect(hero.state).toBe("found");
+      expect(hero.lines).toContain(CAMERA);
+    });
+
     it("a newer setting that lands after a mount starts from zero: the button, what it replaces, no steps", async () => {
       const product = await settingProduct(a, `MNTV-NEW-${stamp}`, {
         source: { kind: "photo", assetUrl: photoUrl },
