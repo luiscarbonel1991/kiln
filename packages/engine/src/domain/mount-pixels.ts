@@ -19,11 +19,12 @@ export class MountTimeout extends Error {
   }
 }
 
-// Three bytes a pixel.
+// Three bytes a pixel. `pixels`, when given, names the same bytes.
 export interface RgbImage {
   width: number;
   height: number;
   rgb: Uint8Array;
+  pixels?: Uint8Array;
 }
 
 type Point = [number, number];
