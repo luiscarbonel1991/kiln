@@ -802,6 +802,33 @@ describe.skipIf(!enabled)(
       expect((await heroCard(f.projectId)).outputs).toEqual([outputUrl]);
     });
 
+    it("a store that never answers is given up on, each try bounded: the maker's words, nothing written, and the studio's next mount goes on", {
+      timeout: 60_000,
+    }, async () => {
+      const { mountProduct } = await mod();
+      const f = await fresh(a, "hung-store");
+      const before = await written(a);
+      const hung = vi.fn(() => new Promise<string>(() => {}));
+      await expect(
+        mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, {
+          fetchAsset,
+          storeAsset: hung,
+          storeLimitMs: 50,
+        }),
+      ).rejects.toThrow(FAILED);
+      expect(hung).toHaveBeenCalledTimes(3);
+      expect(await written(a)).toEqual(before);
+      // The slots it held are free again.
+      const { outputUrl } = await mountProduct(
+        a.as(a.ana),
+        f.projectId,
+        HERO,
+        FIRST,
+        deps(),
+      );
+      expect((await heroCard(f.projectId)).outputs).toEqual([outputUrl]);
+    });
+
     it("a studio has one mount at a time: its second reads 'Kiln is already mounting a product; try again in a moment.'; another studio's goes on", {
       timeout: 120_000,
     }, async () => {

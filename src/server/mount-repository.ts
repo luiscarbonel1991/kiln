@@ -47,6 +47,9 @@ export class MountRefusal extends Error {
 }
 
 const STORE_ATTEMPTS = 3;
+// Each try at storing the composite: a hung store must not hold the
+// studio's mount and a server slot.
+const STORE_LIMIT_MS = 30_000;
 
 // Each mount holds up to three ImageMagick children for a few seconds: one
 // at a time per studio, two at a time on this server. Both are taken before
@@ -98,22 +101,36 @@ export function mountRefusal(
 async function storeComposite(
   store: typeof storeAsset,
   bytes: Uint8Array,
+  limitMs: number,
 ): Promise<string> {
   let last: unknown;
   for (let i = 0; i < STORE_ATTEMPTS; i++) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await store(bytes, "image/png", "mounts");
+      return await Promise.race([
+        store(bytes, "image/png", "mounts"),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("the store did not answer in time")),
+            limitMs,
+          );
+        }),
+      ]);
     } catch (error) {
       last = error;
+    } finally {
+      clearTimeout(timer);
     }
   }
   throw last;
 }
 
-// What a test may stand in for: the asset store and the clock.
+// What a test may stand in for: the asset store, its time limit and the
+// clock.
 export interface MountDeps {
   fetchAsset?: typeof fetchAsset;
   storeAsset?: typeof storeAsset;
+  storeLimitMs?: number;
   now?: () => number;
 }
 
@@ -275,7 +292,11 @@ async function mount(
       warnings: composed.warnings,
       mountedAt: new Date().toISOString(),
     };
-    outputUrl = await storeComposite(store, composed.png);
+    outputUrl = await storeComposite(
+      store,
+      composed.png,
+      deps.storeLimitMs ?? STORE_LIMIT_MS,
+    );
   } catch {
     throw new MountRefusal(MOUNT_FAILED);
   }
