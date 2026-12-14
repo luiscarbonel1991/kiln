@@ -287,6 +287,10 @@ async function mount(
         WHERE "id" = ${projectId} AND "makerId" = ${maker.id}
         FOR UPDATE`;
       if (locked.length === 0) throw new MountRefusal("project not found");
+      // lastMount orders by it: the database's clock, read after the lock
+      // wait, not the transaction's start or the server's clock.
+      const [{ at: createdAt }] = await tx.$queryRaw<{ at: Date }[]>`
+        SELECT clock_timestamp() AS "at"`;
       const busy = await tx.generationJob.count({
         where: {
           makerId: maker.id,
@@ -305,6 +309,7 @@ async function mount(
           cutoutId: cutout.id,
           outputUrl,
           record,
+          createdAt,
         },
       });
       const card = await tx.card.updateMany({

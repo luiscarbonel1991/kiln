@@ -1055,6 +1055,64 @@ describe.skipIf(!enabled)(
       expect(await lastMount(b.as(b.ana), f.projectId, "etsy.hero")).toBeNull();
     });
 
+    it("a mount is dated by the database's clock once it holds the project's lock, whatever the server's clock says", {
+      timeout: 60_000,
+    }, async () => {
+      const { mountProduct } = await mod();
+      const f = await fresh(a, "lock-wait");
+      // Once the composite is stored, another transaction holds the
+      // project's row for a while, so the mount's write waits for it, and
+      // the server's clock runs an hour behind the database's.
+      let released: Date | null = null;
+      let holding: Promise<void> = Promise.resolve();
+      const locking = vi.fn(
+        async (bytes: Uint8Array, mime: string, prefix: string) => {
+          let held = () => {};
+          const ready = new Promise<void>((resolve) => {
+            held = resolve;
+          });
+          holding = db.$transaction(
+            async (tx) => {
+              await tx.$queryRaw`
+                SELECT "id" FROM "Project" WHERE "id" = ${f.projectId}
+                FOR UPDATE`;
+              held();
+              await new Promise((resolve) => setTimeout(resolve, 400));
+              const [{ at }] = await tx.$queryRaw<{ at: Date }[]>`
+                SELECT clock_timestamp() AS "at"`;
+              released = at;
+            },
+            { timeout: 10_000 },
+          );
+          await ready;
+          const url = await storeAsset(bytes, mime, prefix);
+          vi.useFakeTimers({ toFake: ["Date"] });
+          vi.setSystemTime(Date.now() - 3_600_000);
+          return url;
+        },
+      );
+      let outputUrl = "";
+      try {
+        ({ outputUrl } = await mountProduct(
+          a.as(a.ana),
+          f.projectId,
+          HERO,
+          FIRST,
+          { fetchAsset, storeAsset: locking },
+        ));
+      } finally {
+        vi.useRealTimers();
+      }
+      await holding;
+      const row = await db.productMount.findFirstOrThrow({
+        where: { makerId: a.makerId, outputUrl },
+      });
+      expect(released).not.toBeNull();
+      expect(row.createdAt.getTime()).toBeGreaterThanOrEqual(
+        (released as unknown as Date).getTime(),
+      );
+    });
+
     it("covering sent for a marker with fill 0.97 or more is recorded and mounted as nothing", {
       timeout: 60_000,
     }, async () => {
