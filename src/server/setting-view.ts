@@ -3,11 +3,10 @@ import { sizeOn } from "@/domain/image-size";
 import { type Route, takeEstimate } from "@/domain/model-routing";
 import { settingCardId, settingFrames, slotCardId } from "@/domain/plan";
 import { dimensionsLabel } from "@/domain/product";
-import { ACTIVE_JOB_STATUSES, readableFailure } from "@/domain/queue";
+import { readableFailure } from "@/domain/queue";
 import { effectiveKnobs } from "@/domain/scene-knobs";
 import type { SceneMarker } from "@/domain/scene-marker";
 import { settingPlace } from "@/domain/setting-request";
-import { db } from "@/lib/db";
 import { type MountView, mountSection } from "@/lib/mount-words";
 import { providerBlock } from "@/lib/provider-block";
 import { failureForReader } from "@/lib/provider-key-words";
@@ -18,6 +17,7 @@ import {
 } from "@/lib/setting-words";
 import { providerMode } from "@/providers/mode";
 import { currentCutout } from "@/server/cutout-view";
+import { busyCards } from "@/server/generation-repository";
 import type { MakerRef } from "@/server/maker-repository";
 import { lastMount, mountRefusal, mountSize } from "@/server/mount-repository";
 import { loadProjectBoard } from "@/server/project-repository";
@@ -84,18 +84,9 @@ export async function frameSettings(
     photoUrl && anyFound
       ? await Promise.all([
           cutoutState(maker, product.id, photoUrl),
-          db.generationJob.findMany({
-            where: {
-              makerId: maker.id,
-              projectId,
-              status: { in: ACTIVE_JOB_STATUSES },
-            },
-            select: { cardId: true },
-            distinct: ["cardId"],
-          }),
+          busyCards(maker, projectId),
         ])
-      : [null, []];
-  const busyCards = new Set(busy.map((j) => j.cardId));
+      : [null, new Set<string>()];
   const pinned = mountSize(product, loaded.version);
   const mode = providerMode() === "mock" ? "mock" : "live";
   const views: Record<string, FrameSettingView> = {};
@@ -177,7 +168,7 @@ export async function frameSettings(
             size,
             productHref: `/products/${product.id}`,
             refusal: refusalOf(marker, pinned),
-            frameBusy: busyCards.has(frameId),
+            frameBusy: busy.has(frameId),
             outputs: card.outputs,
             approved: slot?.approvedOutput ?? null,
           })

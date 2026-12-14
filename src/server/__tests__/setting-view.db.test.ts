@@ -595,5 +595,25 @@ describe.skipIf(!enabled)(
         "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.",
       ]);
     });
+
+    it("a frame with a take in the queue is handed no mount until it lands", async () => {
+      await settingJob(a, {
+        mode: MODE,
+        projectId,
+        cardId: "etsy.hero",
+        status: "queued",
+      });
+      const hero = (await settingsOf(a, a.ana, projectId))["etsy.hero"];
+      expect(hero.mount).toMatchObject({
+        state: "busy",
+        lines: [
+          "This frame has a take in the queue; mount your product when it lands.",
+        ],
+        start: null,
+        steps: false,
+      });
+      // Another studio's queue says nothing of this one's frames.
+      expect(await settingsOf(b, b.ana, projectId)).toEqual({});
+    });
   },
 );

@@ -1102,6 +1102,24 @@ export interface OutputFacts {
   composedOn: string | null;
 }
 
+// The cards of this studio's project with a job queued or running.
+export async function busyCards(
+  maker: MakerRef,
+  projectId: string,
+): Promise<Set<string>> {
+  assertDatabaseUrl();
+  const jobs = await db.generationJob.findMany({
+    where: {
+      makerId: maker.id,
+      projectId,
+      status: { in: ACTIVE_JOB_STATUSES },
+    },
+    select: { cardId: true },
+    distinct: ["cardId"],
+  });
+  return new Set(jobs.map((j) => j.cardId));
+}
+
 // What is known of each of these outputs from the job that finished with it,
 // or the mount that composed it; an output neither made (a studio edit) is
 // absent.
