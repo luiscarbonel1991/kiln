@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ToggleGroup } from "radix-ui";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { mountProductAction } from "@/app/actions/frame-mount";
 import { Button } from "@/components/ui/button";
 import type { MountFront, MountLight } from "@/domain/mount";
@@ -113,16 +113,22 @@ export function SlotMount({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [mounting, setMounting] = useState(false);
+  // Focus lands here once a start is sent: the start button is replaced as
+  // the board refreshes.
+  const statusRef = useRef<HTMLDivElement>(null);
   const id = `mount-${destinationId}-${slotKey}`;
   const busy = pending || mounting;
   const front = mount.front ?? "nothing";
   const light = mount.light ?? "matched";
 
-  const send = (next: {
-    nudge: MountView["nudge"];
-    front: MountFront;
-    light: MountLight;
-  }) => {
+  const send = (
+    next: {
+      nudge: MountView["nudge"];
+      front: MountFront;
+      light: MountLight;
+    },
+    from: "start" | "step" = "step",
+  ) => {
     setMounting(true);
     startTransition(async () => {
       const result = await mountProductAction({
@@ -138,7 +144,12 @@ export function SlotMount({
         light: next.light,
       });
       setMounting(false);
-      setError("error" in result ? result.error : null);
+      if ("error" in result) {
+        setError(result.error);
+        return;
+      }
+      setError(null);
+      if (from === "start") statusRef.current?.focus();
     });
   };
   const moved = (axis: Axis, by: number) =>
@@ -151,14 +162,15 @@ export function SlotMount({
 
   // The intro reads as the section's text; every other state's sentence is
   // announced in the live region as the board refreshes into it. Mounting
-  // is said on the start button when there is one, else in the region.
+  // is said in the region; with a start button, which shows it, only to a
+  // screen reader, so it is seen once and announced once.
   const intro = mount.state === "ready" ? mount.lines : [];
-  const said =
-    mounting && !mount.start
-      ? [MOUNTING]
-      : mount.state === "ready"
-        ? []
-        : mount.lines;
+  const said = mounting
+    ? [MOUNTING]
+    : mount.state === "ready"
+      ? []
+      : mount.lines;
+  const unseen = mounting && Boolean(mount.start);
   const refused = mount.state === "refused" || mount.state === "cutout-failed";
   return (
     <section
@@ -174,9 +186,11 @@ export function SlotMount({
         </p>
       ))}
       <div
+        ref={statusRef}
+        tabIndex={-1}
         aria-live="polite"
         data-testid={`${id}-status`}
-        className="flex flex-col gap-1"
+        className="flex flex-col gap-1 outline-none"
       >
         {said.map((line) => (
           <p
@@ -185,6 +199,7 @@ export function SlotMount({
               NOTE,
               refused ? "text-fail" : "text-foreground",
               "[overflow-wrap:anywhere]",
+              unseen && "sr-only",
             )}
           >
             {line}
@@ -272,7 +287,7 @@ export function SlotMount({
             size="sm"
             data-testid={`${id}-start`}
             disabled={busy}
-            onClick={() => send({ nudge: mount.nudge, front, light })}
+            onClick={() => send({ nudge: mount.nudge, front, light }, "start")}
           >
             {mounting ? MOUNTING : mount.start}
           </Button>

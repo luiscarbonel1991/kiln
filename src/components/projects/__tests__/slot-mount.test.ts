@@ -18,6 +18,9 @@ const page = vi.hoisted(() => ({
   choose: {} as Record<string, ((value: string) => void) | undefined>,
   answer: { ok: true } as unknown,
   sent: [] as unknown[],
+  // The refs each render made, in order: a test hands one a stand-in to see
+  // what is focused, since a static render attaches none.
+  refs: [] as { current: unknown }[],
 }));
 
 vi.mock("react", async (original) => {
@@ -45,7 +48,12 @@ vi.mock("react", async (original) => {
       page.asked.push(Promise.resolve(work()));
     },
   ];
-  return { ...react, useState, useTransition, useEffect: () => {} };
+  const useRef = <T>(initial: T) => {
+    const ref = { current: initial };
+    page.refs.push(ref);
+    return ref;
+  };
+  return { ...react, useState, useTransition, useRef, useEffect: () => {} };
 });
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
@@ -138,6 +146,7 @@ function draw(mount: MountView): string {
   page.at = 0;
   page.clicks = {};
   page.choose = {};
+  page.refs = [];
   return text(
     renderToStaticMarkup(
       createElement(SlotMount, {
@@ -314,10 +323,45 @@ describe("the mount section, as drawn", () => {
     const start = elementOf(markup, "mount-etsy-hero-start");
     expect(start).toContain("Mounting your product…");
     expect(start).toMatch(/disabled=""/);
-    // The button says it; the status region stays empty beside it.
+    // Seen once, on the button; the status region says it to a screen
+    // reader only, so it is announced once.
     const status = elementOf(markup, "mount-etsy-hero-status");
-    expect(status.replace(/<[^>]+>/g, "").trim()).toBe("");
-    expect(markup.split("Mounting your product…")).toHaveLength(2);
+    expect(status.replace(/<[^>]+>/g, "").trim()).toBe(
+      "Mounting your product…",
+    );
+    expect(status).toMatch(
+      /<p class="[^"]*\bsr-only\b[^"]*">Mounting your product…<\/p>/,
+    );
+    const seen = markup.replace(
+      /<p class="[^"]*\bsr-only\b[^"]*">[^<]*<\/p>/g,
+      "",
+    );
+    expect(seen.split("Mounting your product…")).toHaveLength(2);
+  });
+
+  it("after a successful start, focus moves to the status region, which can take it", async () => {
+    const markup = draw(READY);
+    expect(tagOf(markup, "mount-etsy-hero-status")).toMatch(/tabindex="-1"/i);
+    const focused: string[] = [];
+    const statusRef = () =>
+      page.refs.find((ref) => ref.current === null) as { current: unknown };
+    statusRef().current = { focus: () => focused.push("status") };
+    page.clicks["mount-etsy-hero-start"]?.();
+    await Promise.all(page.asked);
+    expect(focused).toEqual(["status"]);
+
+    // A refusal keeps the button, and the focus on it.
+    focused.length = 0;
+    page.slots = [];
+    page.asked = [];
+    page.answer = {
+      error: "Kiln is already mounting a product; try again in a moment.",
+    };
+    draw(READY);
+    statusRef().current = { focus: () => focused.push("status") };
+    page.clicks["mount-etsy-hero-start"]?.();
+    await Promise.all(page.asked);
+    expect(focused).toEqual([]);
   });
 
   it("a step on a mounted take says it is mounting in the status region", () => {
