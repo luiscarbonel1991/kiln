@@ -1,9 +1,15 @@
 import type { ProviderNote } from "@/components/models/model-choice";
+import { sizeOn } from "@/domain/image-size";
 import { type Route, takeEstimate } from "@/domain/model-routing";
+import { markerRefusal } from "@/domain/mount";
 import { settingCardId, settingFrames, slotCardId } from "@/domain/plan";
 import { dimensionsLabel } from "@/domain/product";
-import { readableFailure } from "@/domain/queue";
+import { ACTIVE_JOB_STATUSES, readableFailure } from "@/domain/queue";
+import { effectiveKnobs } from "@/domain/scene-knobs";
+import type { SceneMarker } from "@/domain/scene-marker";
 import { settingPlace } from "@/domain/setting-request";
+import { db } from "@/lib/db";
+import { type MountView, mountSection } from "@/lib/mount-words";
 import { providerBlock } from "@/lib/provider-block";
 import { failureForReader } from "@/lib/provider-key-words";
 import {
@@ -12,9 +18,47 @@ import {
   settingState,
 } from "@/lib/setting-words";
 import { providerMode } from "@/providers/mode";
+import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
+import { cutoutOf } from "@/server/cutout-repository";
 import type { MakerRef } from "@/server/maker-repository";
+import { lastMount, mountSize, sizeChanged } from "@/server/mount-repository";
 import { loadProjectBoard } from "@/server/project-repository";
 import { latestSettingJobs } from "@/server/setting-repository";
+
+type CutoutState = Parameters<typeof mountSection>[0]["cutout"];
+
+// The product photo's cut-out by the segmenter this Kiln runs, as the mount
+// section reads it (productCutout's rule): one of another segmenter is none.
+async function cutoutState(
+  maker: MakerRef,
+  productId: string,
+  photoUrl: string,
+): Promise<CutoutState> {
+  const segmenter = currentSegmenterId();
+  if (cutoutMode() === "off" || segmenter === null) {
+    return { state: "off", reason: null };
+  }
+  const found = await cutoutOf(maker, productId, photoUrl);
+  const row = found?.segmenter === segmenter ? found : null;
+  return {
+    state: row?.status ?? "none",
+    reason: row?.status === "failed" ? (row.error ?? "other") : null,
+  };
+}
+
+// Why a found marker cannot take this product's photo, in the mount's order:
+// the size the setting was asked at, then the angle, then the shape.
+function mountRefusal(
+  marker: SceneMarker,
+  size: { w: number; h: number; unit: string },
+): "size" | "angle" | "shape" | null {
+  if (sizeChanged(size, marker.asked.size)) return "size";
+  const refusal = markerRefusal(marker);
+  return refusal === "angle" || refusal === "shape" ? refusal : null;
+}
+
+// Camera stops that look down on the product.
+const ABOVE = new Set(["above", "overhead"]);
 
 // What the board page is handed about each frame's setting, keyed by the
 // frame's card id: one entry per frame set in a place (on or off; the board
@@ -36,6 +80,30 @@ export async function frameSettings(
   if (!loaded || !plan || !product) return {};
   const jobs = await latestSettingJobs(maker, projectId);
   const size = dimensionsLabel(product.dimensions);
+  const photo = product.source.kind === "photo";
+  const photoUrl =
+    product.source.kind === "photo" ? product.source.assetUrl : null;
+  // Read only when a frame has a found marker to mount on.
+  const anyFound = [...jobs.values()].some(
+    (j) => j.status === "done" && j.landed?.marker?.status === "found",
+  );
+  const [cutout, busy] =
+    photoUrl && anyFound
+      ? await Promise.all([
+          cutoutState(maker, product.id, photoUrl),
+          db.generationJob.findMany({
+            where: {
+              makerId: maker.id,
+              projectId,
+              status: { in: ACTIVE_JOB_STATUSES },
+            },
+            select: { cardId: true },
+            distinct: ["cardId"],
+          }),
+        ])
+      : [null, []];
+  const busyCards = new Set(busy.map((j) => j.cardId));
+  const pinned = mountSize(product, loaded.version);
   const mode = providerMode() === "mock" ? "mock" : "live";
   const views: Record<string, FrameSettingView> = {};
   for (const ref of settingFrames(plan)) {
@@ -61,7 +129,21 @@ export async function frameSettings(
             )
           : readableFailure(job.error)
         : null;
-    views[frameId] = settingPanel({
+    // What the setting is asked to look like before one is made, and what
+    // the landed one was asked.
+    const camera =
+      state === "none"
+        ? slot?.knobs
+          ? effectiveKnobs(slot.knobs, slot.tuned, undefined, slot.learned)
+              .stops.camera
+          : undefined
+        : marker?.asked.camera;
+    const oneK =
+      sizeOn(
+        { ...card.model, size: "2k" },
+        slot?.aspect ?? card.model.aspect,
+      ) === "1k";
+    const panel = settingPanel({
       state,
       marker,
       url: job?.landed?.outputUrl ?? null,
@@ -86,7 +168,63 @@ export async function frameSettings(
         0,
         context.route,
       ),
+      photo,
+      cameraAbove: camera ? ABOVE.has(camera) : false,
+      oneK,
     });
+    views[frameId] = {
+      ...panel,
+      mount:
+        cutout && state === "found" && marker
+          ? await mountView({
+              maker,
+              projectId,
+              frameId,
+              marker,
+              cutout,
+              size,
+              productHref: `/products/${product.id}`,
+              refusal: mountRefusal(marker, pinned),
+              frameBusy: busyCards.has(frameId),
+              outputs: card.outputs,
+              approved: slot?.approvedOutput ?? null,
+            })
+          : null,
+    };
   }
   return views;
+}
+
+// A frame's mount section, on a found marker of a photo product.
+async function mountView(input: {
+  maker: MakerRef;
+  projectId: string;
+  frameId: string;
+  marker: SceneMarker;
+  cutout: CutoutState;
+  size: string;
+  productHref: string;
+  refusal: "size" | "angle" | "shape" | null;
+  frameBusy: boolean;
+  outputs: string[];
+  approved: string | null;
+}): Promise<MountView | null> {
+  const last = await lastMount(input.maker, input.projectId, input.frameId);
+  const shown = input.outputs[0] ?? null;
+  return mountSection({
+    photo: true,
+    setting: "found",
+    size: input.size,
+    productHref: input.productHref,
+    cutout: input.cutout,
+    refusal: input.refusal,
+    frameBusy: input.frameBusy,
+    take: !shown ? "none" : shown === input.approved ? "approved" : "take",
+    mounted: last !== null && shown === last.outputUrl,
+    last: last
+      ? { choices: last.choices, warnings: last.record.warnings }
+      : null,
+    fill: input.marker.found?.fill ?? null,
+    attempt: null,
+  });
 }

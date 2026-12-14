@@ -258,3 +258,167 @@ describe.skipIf(!enabled)(
     });
   },
 );
+
+describe.skipIf(!enabled)(
+  "the mount section as the board is handed it (database)",
+  async () => {
+    const { db } = await import("@/lib/db");
+    const { openStudio } = await import(
+      "@/server/__tests__/fixtures/studio-keys"
+    );
+    const { frameSettings } = await import("@/server/setting-view");
+    const { askedOf, cutoutRow, markedSetting, mountRecord, settingBytes } =
+      await import("@/server/__tests__/fixtures/mount-project");
+    const { currentSegmenterId } = await import("@/server/cutout/mode");
+
+    let a: Studio;
+    let b: Studio;
+    let projectId = "";
+    let settingId = "";
+    let cutoutId = "";
+    let mountId = "";
+    const stamp = Date.now();
+    const photoUrl = `https://stub.local/products/mount-view-${stamp}.png`;
+    const maskUrl = `https://stub.local/masks/mount-view-${stamp}.png`;
+    const cutoutMask = `https://stub.local/cutouts/mount-view-${stamp}.png`;
+    const mounted = `https://stub.local/mounts/mount-view-${stamp}.png`;
+    const notes = [
+      { provider: "openai" as const, keyPresent: true, lastError: null },
+      { provider: "google" as const, keyPresent: true, lastError: null },
+    ];
+
+    beforeAll(async () => {
+      mode.current = "live";
+      a = await openStudio(`mntv-a-${stamp}`);
+      b = await openStudio(`mntv-b-${stamp}`);
+      const product = await settingProduct(a, `MNTV-${stamp}`, {
+        source: { kind: "photo", assetUrl: photoUrl },
+      });
+      projectId = await plannedProject(a, product);
+      const { marker } = markedSetting(
+        settingBytes("wall"),
+        askedOf(5, 3),
+        maskUrl,
+      );
+      settingId = (
+        await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "done",
+          outputUrl: SETTING_URL(`mount-view-${stamp}`),
+          marker: marker as unknown as Parameters<
+            typeof settingJob
+          >[1]["marker"],
+        })
+      ).jobId;
+      await settingJob(a, {
+        mode: MODE,
+        projectId,
+        cardId: "setting:etsy.in-use",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-missing-${stamp}`),
+        marker: markerRecord("missing"),
+      });
+      cutoutId = await cutoutRow(a, {
+        productId: product.id,
+        photoUrl,
+        status: "done",
+        segmenter: currentSegmenterId() ?? "fake",
+        maskUrl: cutoutMask,
+      });
+      mountId = (
+        await db.productMount.create({
+          data: {
+            makerId: a.makerId,
+            projectId,
+            cardId: "etsy.hero",
+            settingJobId: settingId,
+            cutoutId,
+            outputUrl: mounted,
+            record: mountRecord({
+              setting: {
+                jobId: settingId,
+                model: { provider: "openai", model: "gpt-image-2" },
+                costMicros: 61_000,
+              },
+              cutout: {
+                id: cutoutId,
+                segmenter: currentSegmenterId() ?? "fake",
+                photoUrl,
+              },
+              nudge: { dx: 0.06, dy: -0.02, size: 0.04 },
+              front: "nothing",
+              light: { mode: "photo", gain: [1, 1, 1] },
+              warnings: ["small-at-1k"],
+            }),
+          },
+        })
+      ).id;
+      await db.card.update({
+        where: { projectId_cardId: { projectId, cardId: "etsy.hero" } },
+        data: { outputs: [mounted], status: "done" },
+      });
+    });
+    afterAll(async () => {
+      await closeSettingStudio(a);
+      await closeSettingStudio(b);
+    });
+
+    const settingsOf = (studio: Studio, person: Studio["ana"], id: string) =>
+      frameSettings(studio.as(person), id, { notes, ask: null, route: null });
+
+    it("an owner and a member are handed the same mount section", async () => {
+      const owner = await settingsOf(a, a.ana, projectId);
+      const member = await settingsOf(a, a.bob, projectId);
+      expect(owner["etsy.hero"].mount).not.toBeNull();
+      expect(member["etsy.hero"].mount).toEqual(owner["etsy.hero"].mount);
+    });
+
+    it("a mounted frame is handed its nudge in hundredths, its front and its light, and its warnings in words", async () => {
+      const hero = (await settingsOf(a, a.ana, projectId))["etsy.hero"];
+      expect(hero.mount).toMatchObject({
+        state: "mounted",
+        lines: ["Your product is mounted: it is this frame's take now."],
+        steps: true,
+        light: "photo",
+        nudge: { dx: 6, dy: -2, size: 4 },
+        warnings: [
+          "This setting is 1K and your product fills less than a quarter of it; a 2K setting keeps it sharper.",
+        ],
+      });
+      // A marker found and not covered (fill 0.97 or more): no front choice.
+      expect(hero.mount?.front).toBeNull();
+    });
+
+    it("a frame whose setting is not found has no mount section", async () => {
+      const settings = await settingsOf(a, a.ana, projectId);
+      expect(settings["etsy.in-use"].state).toBe("missing");
+      expect(settings["etsy.in-use"].mount).toBeNull();
+      expect(settings["etsy.lifestyle"].mount).toBeNull();
+    });
+
+    it("what the browser is handed holds no mask or cut-out address, no photo address, no job, cut-out or mount id and no record", async () => {
+      const sent = JSON.stringify(await settingsOf(a, a.bob, projectId));
+      for (const hidden of [
+        "masks/",
+        "cutouts/",
+        photoUrl,
+        settingId,
+        cutoutId,
+        mountId,
+        '"settingJobId"',
+        '"cutoutId"',
+        '"record"',
+        '"gain"',
+        '"segmenter"',
+      ]) {
+        expect(sent).not.toContain(hidden);
+      }
+    });
+
+    it("another studio's project is handed nothing", async () => {
+      expect(await settingsOf(b, b.ana, projectId)).toEqual({});
+    });
+  },
+);

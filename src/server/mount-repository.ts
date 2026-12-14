@@ -9,7 +9,7 @@ import {
   readMountRecord,
 } from "@/domain/mount";
 import { type SlotRef, settingRefusal, slotCardId } from "@/domain/plan";
-import { Unit } from "@/domain/product";
+import { type Dimensions, Unit } from "@/domain/product";
 import { ACTIVE_JOB_STATUSES } from "@/domain/queue";
 import { CUTOUTS_OFF } from "@/lib/cutout-words";
 import { assertDatabaseUrl, db } from "@/lib/db";
@@ -64,10 +64,23 @@ const VersionSize = z.object({
   }),
 });
 
-const sameSize = (
-  a: { w: number; h: number; unit: string },
-  b: { w: number; h: number; unit: string },
-) => a.w === b.w && a.h === b.h && a.unit === b.unit;
+type Size = { w: number; h: number; unit: string };
+
+// The size the project's product version was pinned at (the product's own
+// for a project from before versions), and whether a setting's marker was
+// asked at another: the depth is not compared, a marker is flat.
+export function mountSize(
+  product: { dimensions: Dimensions },
+  version: { snapshot: unknown } | null | undefined,
+): Size & { d?: number; unit: Dimensions["unit"] } {
+  return (
+    VersionSize.safeParse(version?.snapshot).data?.dimensions ??
+    product.dimensions
+  );
+}
+
+export const sizeChanged = (size: Size, asked: Size) =>
+  size.w !== asked.w || size.h !== asked.h || size.unit !== asked.unit;
 
 async function storeComposite(
   store: typeof storeAsset,
@@ -178,10 +191,8 @@ async function mount(
       ? { ...sent, front: "nothing" }
       : sent;
   const asked = marker.asked.size;
-  const size =
-    VersionSize.safeParse(version?.snapshot).data?.dimensions ??
-    product.dimensions;
-  if (!sameSize(size, asked)) {
+  const size = mountSize(product, version);
+  if (sizeChanged(size, asked)) {
     throw new MountRefusal(MOUNT_SIZE_CHANGED);
   }
   const shape = markerRefusal(marker);

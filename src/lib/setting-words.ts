@@ -5,6 +5,7 @@
 
 import type { JobStatus } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
+import type { MountView } from "@/lib/mount-words";
 
 export type SettingState =
   | "none"
@@ -118,6 +119,9 @@ export interface FrameSettingView {
   // Where the owner adds or replaces the blocked provider's key; null for a
   // member (whose line says whom to ask) and when nothing is blocked.
   providers: string | null;
+  // The "Your product on it" section, added by the board's reader on a found
+  // marker of a photo product; settingPanel leaves it out.
+  mount?: MountView | null;
 }
 
 export function settingPanel(input: {
