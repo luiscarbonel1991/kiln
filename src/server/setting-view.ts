@@ -1,7 +1,6 @@
 import type { ProviderNote } from "@/components/models/model-choice";
 import { sizeOn } from "@/domain/image-size";
 import { type Route, takeEstimate } from "@/domain/model-routing";
-import { markerRefusal } from "@/domain/mount";
 import { settingCardId, settingFrames, slotCardId } from "@/domain/plan";
 import { dimensionsLabel } from "@/domain/product";
 import { ACTIVE_JOB_STATUSES, readableFailure } from "@/domain/queue";
@@ -21,7 +20,7 @@ import { providerMode } from "@/providers/mode";
 import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
 import { cutoutOf } from "@/server/cutout-repository";
 import type { MakerRef } from "@/server/maker-repository";
-import { lastMount, mountSize, sizeChanged } from "@/server/mount-repository";
+import { lastMount, mountRefusal, mountSize } from "@/server/mount-repository";
 import { loadProjectBoard } from "@/server/project-repository";
 import { latestSettingJobs } from "@/server/setting-repository";
 
@@ -46,15 +45,13 @@ async function cutoutState(
   };
 }
 
-// Why a found marker cannot take this product's photo, in the mount's order:
-// the size the setting was asked at, then the angle, then the shape.
-function mountRefusal(
+// The mount's refusal on a found marker, which is never "none".
+function refusalOf(
   marker: SceneMarker,
-  size: { w: number; h: number; unit: string },
+  size: Parameters<typeof mountRefusal>[1],
 ): "size" | "angle" | "shape" | null {
-  if (sizeChanged(size, marker.asked.size)) return "size";
-  const refusal = markerRefusal(marker);
-  return refusal === "angle" || refusal === "shape" ? refusal : null;
+  const refusal = mountRefusal(marker, size);
+  return refusal === "none" ? null : refusal;
 }
 
 // Camera stops that look down on the product.
@@ -183,7 +180,7 @@ export async function frameSettings(
             cutout,
             size,
             productHref: `/products/${product.id}`,
-            refusal: mountRefusal(marker, pinned),
+            refusal: refusalOf(marker, pinned),
             frameBusy: busyCards.has(frameId),
             outputs: card.outputs,
             approved: slot?.approvedOutput ?? null,

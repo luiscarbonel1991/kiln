@@ -11,6 +11,7 @@ import {
 import { type SlotRef, settingRefusal, slotCardId } from "@/domain/plan";
 import { type Dimensions, Unit } from "@/domain/product";
 import { ACTIVE_JOB_STATUSES } from "@/domain/queue";
+import type { SceneMarker } from "@/domain/scene-marker";
 import { CUTOUTS_OFF } from "@/lib/cutout-words";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import {
@@ -79,8 +80,21 @@ export function mountSize(
   );
 }
 
-export const sizeChanged = (size: Size, asked: Size) =>
+const sizeChanged = (size: Size, asked: Size) =>
   size.w !== asked.w || size.h !== asked.h || size.unit !== asked.unit;
+
+// Why a setting's marker cannot take this product's photo, in the mount's
+// order: no marker found, then the size the setting was asked at, then the
+// angle, then the shape. null when it can.
+export function mountRefusal(
+  marker: SceneMarker,
+  size: Size,
+): "none" | "size" | "angle" | "shape" | null {
+  const refusal = markerRefusal(marker);
+  if (refusal === "none") return "none";
+  if (sizeChanged(size, marker.asked.size)) return "size";
+  return refusal;
+}
 
 async function storeComposite(
   store: typeof storeAsset,
@@ -158,7 +172,9 @@ async function mount(
   }
   const marker = setting.marker;
   const found = marker?.status === "found" ? marker.found : undefined;
-  if (!marker || !found || markerRefusal(marker) === "none") {
+  const size = mountSize(product, version);
+  const refused = marker ? mountRefusal(marker, size) : "none";
+  if (!marker || !found || refused === "none") {
     throw new MountRefusal(
       "Kiln has no marker to mount on: make another setting.",
     );
@@ -191,15 +207,13 @@ async function mount(
       ? { ...sent, front: "nothing" }
       : sent;
   const asked = marker.asked.size;
-  const size = mountSize(product, version);
-  if (sizeChanged(size, asked)) {
+  if (refused === "size") {
     throw new MountRefusal(MOUNT_SIZE_CHANGED);
   }
-  const shape = markerRefusal(marker);
-  if (shape === "angle") {
+  if (refused === "angle") {
     throw new MountRefusal(MOUNT_ANGLE);
   }
-  if (shape === "shape") {
+  if (refused === "shape") {
     throw new MountRefusal(
       mountShapeWords(`${asked.w} x ${asked.h} ${asked.unit}`),
     );
