@@ -110,16 +110,19 @@ async function storeComposite(
   throw last;
 }
 
+// What a test may stand in for: the asset store and the clock.
+export interface MountDeps {
+  fetchAsset?: typeof fetchAsset;
+  storeAsset?: typeof storeAsset;
+  now?: () => number;
+}
+
 export async function mountProduct(
   maker: MakerRef,
   projectId: string,
   ref: SlotRef,
   choices: MountChoices,
-  deps: {
-    fetchAsset?: typeof fetchAsset;
-    storeAsset?: typeof storeAsset;
-    now?: () => number;
-  } = {},
+  deps: MountDeps = {},
 ): Promise<{ outputUrl: string }> {
   assertDatabaseUrl();
   if (mounting.has(maker.id)) {
@@ -143,11 +146,7 @@ async function mount(
   projectId: string,
   ref: SlotRef,
   sent: MountChoices,
-  deps: {
-    fetchAsset?: typeof fetchAsset;
-    storeAsset?: typeof storeAsset;
-    now?: () => number;
-  },
+  deps: MountDeps,
 ): Promise<{ outputUrl: string }> {
   const loaded = await loadProjectBoard(maker, projectId);
   if (!loaded) throw new MountRefusal("project not found");
