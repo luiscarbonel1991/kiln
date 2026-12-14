@@ -1,4 +1,4 @@
-import { isMarkerPixel, NOISE_FLOOR } from "@/domain/marker-pixels";
+import { NOISE_FLOOR } from "@/domain/marker-pixels";
 import {
   type MountChoices,
   type MountWarning,
@@ -9,6 +9,7 @@ import {
 import {
   type Corners,
   composeMount,
+  growMask,
   lightGain,
   MountTimeout,
 } from "@/domain/mount-pixels";
@@ -39,59 +40,6 @@ export interface ComposedMount {
   shadow: { radiusPx: number; opacity: number };
   residual: { filledPx: number; magentaPx: number };
   warnings: MountWarning[];
-}
-
-// The marker's mask on the canvas, grown into the marker-coloured pixels
-// touching it: the setting is resized with Lanczos and its mask point by
-// point, so the marker's edge on the canvas can fall a pixel or two outside.
-function growMask(
-  rgb: Uint8Array,
-  mask: Uint8Array,
-  width: number,
-  height: number,
-): void {
-  let x0 = width;
-  let y0 = height;
-  let x1 = -1;
-  let y1 = -1;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0, i = y * width; x < width; x++, i++) {
-      if (mask[i] === 0) continue;
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y);
-      y1 = Math.max(y1, y);
-    }
-  }
-  if (x1 < 0) return;
-  for (let pass = 0; pass < MASK_GROW_PX; pass++) {
-    const next: number[] = [];
-    const ya = Math.max(0, y0 - pass);
-    const yb = Math.min(height - 1, y1 + pass);
-    const xa = Math.max(0, x0 - pass);
-    const xb = Math.min(width - 1, x1 + pass);
-    for (let y = ya; y <= yb; y++) {
-      for (let x = xa; x <= xb; x++) {
-        const i = y * width + x;
-        if (mask[i] === 0) continue;
-        for (const [nx, ny] of [
-          [x - 1, y],
-          [x + 1, y],
-          [x, y - 1],
-          [x, y + 1],
-        ]) {
-          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-          const j = ny * width + nx;
-          if (mask[j] !== 0) continue;
-          if (isMarkerPixel(rgb[3 * j], rgb[3 * j + 1], rgb[3 * j + 2])) {
-            next.push(j);
-          }
-        }
-      }
-    }
-    if (next.length === 0) return;
-    for (const j of next) mask[j] = 255;
-  }
 }
 
 // The frame the product is resampled into: its own size, or, tilted, the
@@ -161,8 +109,8 @@ export async function composeOnSetting(
     inTime();
 
     const { width, height } = canvas;
-    growMask(scene.rgb, scene.mask, width, height);
     const image = { width, height, rgb: scene.rgb };
+    growMask(image, scene.mask, MASK_GROW_PX);
     const gain: [number, number, number] =
       choices.light === "photo" ? [1, 1, 1] : lightGain(image, scene.mask);
     const scale = placement.canvasScale;

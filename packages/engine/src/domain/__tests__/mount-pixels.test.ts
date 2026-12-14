@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { isMarkerPixel, NOISE_FLOOR } from "@/domain/marker-pixels";
-import { composeMount, lightGain, MountTimeout } from "@/domain/mount-pixels";
+import {
+  composeMount,
+  growMask,
+  lightGain,
+  MountTimeout,
+} from "@/domain/mount-pixels";
 import type { PixelRect } from "@/domain/qc-pixels";
 
 // Settings and products drawn here as arrays, three bytes a pixel for the
@@ -479,5 +484,38 @@ describe("composeMount", () => {
         deadline: Number.POSITIVE_INFINITY,
       }).magentaPx,
     ).toBe(0);
+  });
+});
+
+describe("growMask", () => {
+  const MAGENTA: Rgb = [255, 0, 255];
+  const GREY: Rgb = [128, 128, 128];
+
+  it("grows the marker's mask into the marker-coloured pixels touching it, one pixel a pass, up to its passes", () => {
+    const c = canvasOf(40, 20, GREY);
+    // The marker painted 6 px wider on the right than its mask says.
+    paint(c, { x: 10, y: 5, w: 16, h: 10 }, MAGENTA);
+    const mask = maskOf(40, 20, [{ x: 10, y: 5, w: 10, h: 10 }]);
+    growMask(c, mask, 4);
+    for (let x = 20; x < 24; x++) expect(mask[10 * 40 + x]).toBe(255);
+    // Four passes: the last two marker columns are left out.
+    expect(mask[10 * 40 + 24]).toBe(0);
+    expect(mask[10 * 40 + 25]).toBe(0);
+    // Never into a pixel that is not marker-coloured.
+    expect(mask[10 * 40 + 9]).toBe(0);
+    expect(mask[4 * 40 + 15]).toBe(0);
+  });
+
+  it("an empty mask stays empty, and a canvas with nothing to grow into is unchanged", () => {
+    const c = canvasOf(20, 20, MAGENTA);
+    const empty = new Uint8Array(20 * 20);
+    growMask(c, empty, 4);
+    expect(empty.every((v) => v === 0)).toBe(true);
+
+    const grey = canvasOf(20, 20, GREY);
+    const mask = maskOf(20, 20, [{ x: 5, y: 5, w: 4, h: 4 }]);
+    const before = mask.slice();
+    growMask(grey, mask, 4);
+    expect(mask).toEqual(before);
   });
 });

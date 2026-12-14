@@ -27,6 +27,73 @@ export interface RgbImage {
 }
 
 type Point = [number, number];
+
+// The box of a mask's set pixels, inclusive; null when none is set.
+function maskExtent(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  check?: () => void,
+): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = width;
+  let y0 = height;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < height; y++) {
+    check?.();
+    for (let i = y * width, x = 0; x < width; x++, i++) {
+      if (mask[i] === 0) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+// The marker's mask on the canvas, grown in place into the marker-coloured
+// pixels touching it, one pixel a pass for up to `passes`: the setting is
+// resized with Lanczos and its mask point by point, so the marker's edge on
+// the canvas can fall a pixel or two outside.
+export function growMask(
+  canvas: RgbImage,
+  mask: Uint8Array,
+  passes: number,
+): void {
+  const { width, height, rgb } = canvas;
+  const extent = maskExtent(mask, width, height);
+  if (!extent) return;
+  for (let pass = 0; pass < passes; pass++) {
+    const next: number[] = [];
+    const ya = Math.max(0, extent.y0 - pass);
+    const yb = Math.min(height - 1, extent.y1 + pass);
+    const xa = Math.max(0, extent.x0 - pass);
+    const xb = Math.min(width - 1, extent.x1 + pass);
+    for (let y = ya; y <= yb; y++) {
+      for (let x = xa; x <= xb; x++) {
+        const i = y * width + x;
+        if (mask[i] === 0) continue;
+        for (const [nx, ny] of [
+          [x - 1, y],
+          [x + 1, y],
+          [x, y - 1],
+          [x, y + 1],
+        ]) {
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const j = ny * width + nx;
+          if (mask[j] !== 0) continue;
+          if (isMarkerPixel(rgb[3 * j], rgb[3 * j + 1], rgb[3 * j + 2])) {
+            next.push(j);
+          }
+        }
+      }
+    }
+    if (next.length === 0) return;
+    for (const j of next) mask[j] = 255;
+  }
+}
+
 export interface Corners {
   tl: Point;
   tr: Point;
@@ -202,21 +269,19 @@ export function composeMount(input: ComposeInput): {
     );
 
   // The marker's extent and its size each way.
-  let mx0 = W;
-  let my0 = H;
-  let mx1 = -1;
-  let my1 = -1;
-  for (let y = 0; y < H; y++) {
-    check?.();
-    for (let i = y * W, x = 0; x < W; x++, i++) {
-      if (mask[i] === 0) continue;
-      if (x < mx0) mx0 = x;
-      if (x > mx1) mx1 = x;
-      if (y < my0) my0 = y;
-      if (y > my1) my1 = y;
-    }
-  }
-  const hasMarker = mx1 >= 0;
+  const extent = maskExtent(mask, W, H, check);
+  const hasMarker = extent !== null;
+  const {
+    x0: mx0,
+    y0: my0,
+    x1: mx1,
+    y1: my1,
+  } = extent ?? {
+    x0: W,
+    y0: H,
+    x1: -1,
+    y1: -1,
+  };
   const edge = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   const markerW = (edge(quad.tl, quad.tr) + edge(quad.bl, quad.br)) / 2 + 1;
   const markerH = (edge(quad.tl, quad.bl) + edge(quad.tr, quad.br)) / 2 + 1;

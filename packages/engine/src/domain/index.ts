@@ -291,6 +291,7 @@ export {
   type ComposeInput,
   type Corners as MountCorners,
   composeMount,
+  growMask,
   lightGain,
   MountTimeout,
   type RgbImage,
