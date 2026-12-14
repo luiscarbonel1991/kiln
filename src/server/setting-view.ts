@@ -175,11 +175,12 @@ export async function frameSettings(
     views[frameId] = {
       ...panel,
       mount:
-        cutout && state === "found" && marker
+        cutout && state === "found" && marker && job?.landed
           ? await mountView({
               maker,
               projectId,
               frameId,
+              settingJobId: job.landed.jobId,
               marker,
               cutout,
               size,
@@ -200,6 +201,8 @@ async function mountView(input: {
   maker: MakerRef;
   projectId: string;
   frameId: string;
+  // The landed setting the section is about.
+  settingJobId: string;
   marker: SceneMarker;
   cutout: CutoutState;
   size: string;
@@ -209,7 +212,10 @@ async function mountView(input: {
   outputs: string[];
   approved: string | null;
 }): Promise<MountView | null> {
-  const last = await lastMount(input.maker, input.projectId, input.frameId);
+  // A mount made on an earlier setting says nothing of this one: a new
+  // setting starts from zero.
+  const found = await lastMount(input.maker, input.projectId, input.frameId);
+  const last = found?.settingJobId === input.settingJobId ? found : null;
   const shown = input.outputs[0] ?? null;
   return mountSection({
     photo: true,

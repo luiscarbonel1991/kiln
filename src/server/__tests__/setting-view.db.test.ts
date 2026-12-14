@@ -420,5 +420,94 @@ describe.skipIf(!enabled)(
     it("another studio's project is handed nothing", async () => {
       expect(await settingsOf(b, b.ana, projectId)).toEqual({});
     });
+
+    it("a newer setting that lands after a mount starts from zero: the button, what it replaces, no steps", async () => {
+      const product = await settingProduct(a, `MNTV-NEW-${stamp}`, {
+        source: { kind: "photo", assetUrl: photoUrl },
+      });
+      const project = await plannedProject(a, product);
+      const newCutout = await cutoutRow(a, {
+        productId: product.id,
+        photoUrl,
+        status: "done",
+        segmenter: currentSegmenterId() ?? "fake",
+        maskUrl: cutoutMask,
+      });
+      const { marker } = markedSetting(
+        settingBytes("wall"),
+        askedOf(5, 3),
+        maskUrl,
+      );
+      const asMarker = marker as unknown as Parameters<
+        typeof settingJob
+      >[1]["marker"];
+      const older = (
+        await settingJob(a, {
+          mode: MODE,
+          projectId: project,
+          cardId: "setting:etsy.hero",
+          status: "done",
+          outputUrl: SETTING_URL(`mount-view-older-${stamp}`),
+          marker: asMarker,
+          finishedAt: new Date(Date.now() - 60_000),
+        })
+      ).jobId;
+      const take = `https://stub.local/mounts/mount-view-older-${stamp}.png`;
+      await db.productMount.create({
+        data: {
+          makerId: a.makerId,
+          projectId: project,
+          cardId: "etsy.hero",
+          settingJobId: older,
+          cutoutId: newCutout,
+          outputUrl: take,
+          record: mountRecord({
+            setting: {
+              jobId: older,
+              model: { provider: "openai", model: "gpt-image-2" },
+              costMicros: 61_000,
+            },
+            nudge: { dx: 0.06, dy: -0.02, size: 0.04 },
+            front: "nothing",
+            light: { mode: "photo", gain: [1, 1, 1] },
+            warnings: ["small-at-1k"],
+          }),
+        },
+      });
+      await db.card.update({
+        where: {
+          projectId_cardId: { projectId: project, cardId: "etsy.hero" },
+        },
+        data: { outputs: [take], status: "done" },
+      });
+      // Mounted on the older setting, the frame reads as mounted.
+      const before = (await settingsOf(a, a.ana, project))["etsy.hero"];
+      expect(before.mount?.state).toBe("mounted");
+
+      // A newer setting lands; the frame's take is still the old mount.
+      await settingJob(a, {
+        mode: MODE,
+        projectId: project,
+        cardId: "setting:etsy.hero",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-newer-${stamp}`),
+        marker: asMarker,
+      });
+      const after = (await settingsOf(a, a.ana, project))["etsy.hero"];
+      expect(after.image?.url).toBe(SETTING_URL(`mount-view-newer-${stamp}`));
+      expect(after.mount).toMatchObject({
+        state: "ready",
+        start: "Mount my product",
+        replaces: "It replaces this frame's take.",
+        steps: false,
+        front: null,
+        light: null,
+        nudge: { dx: 0, dy: 0, size: 0 },
+        warnings: [],
+      });
+      expect(after.mount?.lines).toEqual([
+        "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.",
+      ]);
+    });
   },
 );
