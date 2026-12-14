@@ -13,6 +13,15 @@ import { Unit } from "@/domain/product";
 import { ACTIVE_JOB_STATUSES } from "@/domain/queue";
 import { CUTOUTS_OFF } from "@/lib/cutout-words";
 import { assertDatabaseUrl, db } from "@/lib/db";
+import {
+  MOUNT_ANGLE,
+  MOUNT_FAILED,
+  MOUNT_IN_QUEUE,
+  MOUNT_SERVER_BUSY,
+  MOUNT_SIZE_CHANGED,
+  MOUNT_STUDIO_BUSY,
+  mountShapeWords,
+} from "@/lib/mount-words";
 import { DESTINATIONS } from "@/lib/recipes";
 import { fetchAsset, storeAsset } from "@/providers/asset-bytes";
 import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
@@ -37,10 +46,6 @@ export class MountRefusal extends Error {
   }
 }
 
-const FAILED =
-  "Kiln could not mount your product this time; nothing was spent. Try again.";
-const IN_QUEUE =
-  "This frame has a take in the queue; mount your product when it lands.";
 const STORE_ATTEMPTS = 3;
 
 // Each mount holds up to three ImageMagick children for a few seconds: one
@@ -92,14 +97,10 @@ export async function mountProduct(
 ): Promise<{ outputUrl: string }> {
   assertDatabaseUrl();
   if (mounting.has(maker.id)) {
-    throw new MountRefusal(
-      "Kiln is already mounting a product; try again in a moment.",
-    );
+    throw new MountRefusal(MOUNT_STUDIO_BUSY);
   }
   if (serverMounts >= SERVER_MOUNTS) {
-    throw new MountRefusal(
-      "Kiln is busy mounting other products; try again in a moment.",
-    );
+    throw new MountRefusal(MOUNT_SERVER_BUSY);
   }
   mounting.add(maker.id);
   serverMounts++;
@@ -168,7 +169,7 @@ async function mount(
       status: { in: ACTIVE_JOB_STATUSES },
     },
   });
-  if (active > 0) throw new MountRefusal(IN_QUEUE);
+  if (active > 0) throw new MountRefusal(MOUNT_IN_QUEUE);
 
   // Nothing covers a marker the setting shows whole, so "keep what covers"
   // is not offered there; sent anyway, it mounts as nothing in front.
@@ -181,19 +182,15 @@ async function mount(
     VersionSize.safeParse(version?.snapshot).data?.dimensions ??
     product.dimensions;
   if (!sameSize(size, asked)) {
-    throw new MountRefusal(
-      "Your product's size changed since this setting was made; make another setting.",
-    );
+    throw new MountRefusal(MOUNT_SIZE_CHANGED);
   }
   const shape = markerRefusal(marker);
   if (shape === "angle") {
-    throw new MountRefusal(
-      "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting at eye level.",
-    );
+    throw new MountRefusal(MOUNT_ANGLE);
   }
   if (shape === "shape") {
     throw new MountRefusal(
-      `The marker came out a different shape from your product (${asked.w} x ${asked.h} ${asked.unit}), so your product would not fit it. Make another setting.`,
+      mountShapeWords(`${asked.w} x ${asked.h} ${asked.unit}`),
     );
   }
 
@@ -263,7 +260,7 @@ async function mount(
     };
     outputUrl = await storeComposite(store, composed.png);
   } catch {
-    throw new MountRefusal(FAILED);
+    throw new MountRefusal(MOUNT_FAILED);
   }
 
   try {
@@ -281,7 +278,7 @@ async function mount(
           status: { in: ACTIVE_JOB_STATUSES },
         },
       });
-      if (busy > 0) throw new MountRefusal(IN_QUEUE);
+      if (busy > 0) throw new MountRefusal(MOUNT_IN_QUEUE);
       await tx.productMount.create({
         data: {
           makerId: maker.id,
@@ -297,11 +294,11 @@ async function mount(
         where: { projectId, cardId },
         data: { outputs: [outputUrl], status: "done", vectorUrl: null },
       });
-      if (card.count !== 1) throw new MountRefusal(FAILED);
+      if (card.count !== 1) throw new MountRefusal(MOUNT_FAILED);
     });
   } catch (error) {
     if (error instanceof MountRefusal) throw error;
-    throw new MountRefusal(FAILED);
+    throw new MountRefusal(MOUNT_FAILED);
   }
   return { outputUrl };
 }

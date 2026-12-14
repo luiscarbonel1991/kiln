@@ -23,6 +23,11 @@ export const SETTING_TITLE = "The setting alone";
 export const SETTING_INTRO =
   "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.";
 const REPLACES = "The new setting replaces this one.";
+// Before anything is spent, for a product made from a photo.
+const CAMERA_ABOVE =
+  "Seen from above, your front photo may not sit right in this setting; eye level is safest.";
+const ONE_K =
+  "This model makes the setting at 1K; your product will be sharper on a 2K model.";
 const PROVIDERS_HREF = "/settings#providers";
 
 export const SETTING_BUTTON: Record<SettingState, string> = {
@@ -130,6 +135,12 @@ export function settingPanel(input: {
   // Whether the reader is the studio's owner, who can add or replace a key.
   owner?: boolean;
   price: { typical: number; max: number } | null;
+  // A product made from a photo, which a mount lays on the setting: whether
+  // the setting would be seen from above, and whether its model makes it at
+  // 1K.
+  photo?: boolean;
+  cameraAbove?: boolean;
+  oneK?: boolean;
 }): FrameSettingView {
   const { state, marker, url, price } = input;
   const landed = LANDED.includes(state) && url !== null;
@@ -152,10 +163,17 @@ export function settingPanel(input: {
         ? "Make another setting"
         : "Make the setting";
   const replaces = landed && make !== null;
+  const ahead =
+    input.photo && (state === "none" || LANDED.includes(state))
+      ? [
+          ...(input.cameraAbove ? [CAMERA_ABOVE] : []),
+          ...(input.oneK ? [ONE_K] : []),
+        ]
+      : [];
   return {
     state,
     button: SETTING_BUTTON[state],
-    lines: [SETTING_INTRO, ...said, ...(replaces ? [REPLACES] : [])],
+    lines: [SETTING_INTRO, ...said, ...ahead, ...(replaces ? [REPLACES] : [])],
     sizeLine: [`marker ${input.size}`, "facing the camera", input.place]
       .filter(Boolean)
       .join(" · "),
