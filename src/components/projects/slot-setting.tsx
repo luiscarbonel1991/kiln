@@ -123,6 +123,8 @@ export function SettingPanel({
   const refused =
     setting.state === "failed" ||
     (setting.state === "none" && setting.make === null);
+  // The mount's own button leads while it offers one, or its steps.
+  const mountLeads = Boolean(setting.mount?.start || setting.mount?.steps);
   const image = setting.image;
   const sized = image !== null && image.width > 0 && image.height > 0;
   return (
@@ -262,6 +264,7 @@ export function SettingPanel({
           <Button
             type="button"
             size="sm"
+            variant={mountLeads ? "outline" : "default"}
             data-testid={`${id}-make`}
             disabled={busy}
             onClick={make}

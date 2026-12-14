@@ -355,6 +355,47 @@ describe("the setting's control, as drawn", () => {
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 
+  it('while the mount offers a start or the steps, "Make another setting" steps back to an outline, its price kept', () => {
+    const ready: MountView = {
+      state: "ready",
+      lines: [],
+      start: "Mount my product",
+      replaces: null,
+      cutoutHref: null,
+      steps: false,
+      front: null,
+      light: null,
+      nudge: { dx: 0, dy: 0, size: 0 },
+      warnings: [],
+    };
+    const mounted: MountView = {
+      ...ready,
+      state: "mounted",
+      start: null,
+      steps: true,
+      light: "matched",
+    };
+    const refused: MountView = { ...ready, state: "refused", start: null };
+    const variantOf = (setting: FrameSettingView) =>
+      tagOf(draw(setting), "setting-etsy-hero-make").match(
+        /data-variant="([^"]+)"/,
+      )?.[1];
+    for (const mount of [ready, mounted]) {
+      const setting = { ...FOUND, mount } as FrameSettingView;
+      expect(variantOf(setting)).toBe("outline");
+      expect(elementOf(draw(setting), "setting-etsy-hero-make")).toContain(
+        "≈ $0.19–0.27",
+      );
+    }
+    for (const setting of [
+      FOUND,
+      { ...FOUND, mount: refused } as FrameSettingView,
+      view(),
+    ]) {
+      expect(variantOf(setting)).toBe("default");
+    }
+  });
+
   it("the mount section shows in the found state only, under the setting", () => {
     const mount: MountView = {
       state: "ready",
