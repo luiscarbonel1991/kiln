@@ -67,13 +67,16 @@ const MODEL_NAMES: Record<string, string> = {
   "birefnet-lite@de15b22": "BiRefNet lite",
 };
 
+// The model a segmenter id names, or null.
+export function segmenterName(segmenter: string): string | null {
+  return Object.hasOwn(MODEL_NAMES, segmenter) ? MODEL_NAMES[segmenter] : null;
+}
+
 function doneWords(segmenter: string): string {
   if (segmenter === FAKE) {
     return "A stand-in mask (mock mode). The real cut-out runs with KILN_CUTOUT=local.";
   }
-  const model = Object.hasOwn(MODEL_NAMES, segmenter)
-    ? MODEL_NAMES[segmenter]
-    : null;
+  const model = segmenterName(segmenter);
   return model
     ? `Cut out by ${model} on this Kiln. The pixels are your photo's own.`
     : "Cut out on this Kiln. The picture is still your photo's own.";

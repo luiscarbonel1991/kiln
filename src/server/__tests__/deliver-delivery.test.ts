@@ -312,6 +312,42 @@ describe.skipIf(!hasMagick)("buildDelivery", { timeout: 30_000 }, () => {
     });
   });
 
+  it("a composed take's manifest and README say how it was made and what the setting cost", async () => {
+    const result = await buildDelivery(
+      input({
+        sourceOf: (url: string) =>
+          url === HERO
+            ? {
+                prompt: "A real photograph of a place.",
+                provider: "openai",
+                model: "gpt-image-2",
+                label: "GPT Image 2",
+                costMicros: 61_000,
+                generatedAt: "2026-12-13T11:00:00.000Z",
+                composed: {
+                  segmenter: "birefnet-lite@de15b22",
+                  composer: "mount-1",
+                },
+              }
+            : undefined,
+      }),
+    );
+    const files = unzipSync(result.zip);
+    const folder = "botanical-coaster-launch-etsy";
+    const readme = strFromU8(files[`${folder}/README.txt`]);
+    expect(readme).toContain(
+      "composed by Kiln (free): your photo on a GPT Image 2 setting, cut out by BiRefNet lite",
+    );
+    const manifest = JSON.parse(strFromU8(files[`${folder}/manifest.json`]));
+    expect(manifest.files[1].source).toMatchObject({
+      model: "gpt-image-2",
+      label: "GPT Image 2",
+      costMicros: 61_000,
+      generatedAt: "2026-12-13T11:00:00.000Z",
+      composed: { segmenter: "birefnet-lite@de15b22", composer: "mount-1" },
+    });
+  });
+
   it("says what Kiln's check read in each approved scene", async () => {
     const result = await buildDelivery(
       input({
