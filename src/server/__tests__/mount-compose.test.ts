@@ -219,7 +219,6 @@ describe.skipIf(!hasMagick)("a mount, end to end", { timeout: 60_000 }, () => {
           width: CANVAS.width,
           height: CANVAS.height,
           rgb: canvas.rgb,
-          pixels: canvas.rgb,
         },
         canvas.mask,
       );

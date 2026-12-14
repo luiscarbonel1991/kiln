@@ -10,25 +10,24 @@ import type { PixelRect } from "@/domain/qc-pixels";
 type Rgb = [number, number, number];
 type Point = [number, number];
 
-// The setting at the canvas size. Its bytes are named both ways (rgb and
-// pixels), the same array: the pass writes into it.
+// The setting at the canvas size: the pass writes into its bytes.
 interface Canvas {
   width: number;
   height: number;
   rgb: Uint8Array;
-  pixels: Uint8Array;
 }
 
 function canvasOf(width: number, height: number, fill: Rgb): Canvas {
   const rgb = new Uint8Array(width * height * 3);
   for (let i = 0; i < width * height; i++) rgb.set(fill, i * 3);
-  return { width, height, rgb, pixels: rgb };
+  return { width, height, rgb };
 }
 
-const copyOf = (c: Canvas): Canvas => {
-  const rgb = c.rgb.slice();
-  return { width: c.width, height: c.height, rgb, pixels: rgb };
-};
+const copyOf = (c: Canvas): Canvas => ({
+  width: c.width,
+  height: c.height,
+  rgb: c.rgb.slice(),
+});
 
 function paint(c: Canvas, box: PixelRect, colour: Rgb) {
   for (let y = box.y; y < box.y + box.h; y++) {
