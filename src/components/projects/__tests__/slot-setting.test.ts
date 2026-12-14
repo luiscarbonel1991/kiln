@@ -440,6 +440,30 @@ describe("the setting's control, as drawn", () => {
     expect(captionClasses).toMatch(/\btext-on-surface-mid\b/);
     expect(captionClasses).not.toMatch(/\bfont-mono\b/);
 
+    // The mount section says it is mounted; the marker's finding is not
+    // said again above the take. The lines as the panel's words give them:
+    // the intro, the finding, the note by the button.
+    const said = {
+      ...FOUND,
+      lines: [
+        view().lines[0],
+        "Kiln found where your product goes.",
+        "The new setting replaces this one.",
+      ],
+      mountedTake: { url: TAKE, width: 2000, height: 2500 },
+    };
+    const statusOf = (setting: FrameSettingView) =>
+      elementOf(draw(setting), "setting-etsy-hero-status");
+    expect(
+      statusOf({ ...said, mount: mounted } as FrameSettingView),
+    ).not.toContain("Kiln found where your product goes.");
+    expect(
+      statusOf({
+        ...said,
+        mount: { ...mounted, state: "ready", steps: false },
+      } as FrameSettingView),
+    ).toContain("Kiln found where your product goes.");
+
     // Not mounted (or with no take handed), the setting and its outline.
     for (const setting of [
       { ...FOUND, mount: { ...mounted, state: "ready", steps: false } },

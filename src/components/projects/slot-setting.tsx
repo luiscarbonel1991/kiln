@@ -11,7 +11,11 @@ import {
 import { SlotMount } from "@/components/projects/slot-mount";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
-import { type FrameSettingView, SETTING_TITLE } from "@/lib/setting-words";
+import {
+  type FrameSettingView,
+  SETTING_FOUND,
+  SETTING_TITLE,
+} from "@/lib/setting-words";
 import { cn } from "@/lib/utils";
 
 const NOTE = "font-sans text-[0.7rem] leading-snug";
@@ -124,9 +128,13 @@ export function SettingPanel({
   };
   const busy = pending || doing !== null;
   // The intro first; the note that a new setting replaces this one sits by
-  // the button.
+  // the button. Once mounted, the mount section says so, and the marker's
+  // finding is not said again.
   const [intro, ...rest] = setting.lines;
-  const body = setting.replaces ? rest.slice(0, -1) : rest;
+  const mounted = setting.mount?.state === "mounted";
+  const body = (setting.replaces ? rest.slice(0, -1) : rest).filter(
+    (line) => !(mounted && line === SETTING_FOUND),
+  );
   const replaces = setting.replaces ? rest.at(-1) : null;
   const refused =
     setting.state === "failed" ||

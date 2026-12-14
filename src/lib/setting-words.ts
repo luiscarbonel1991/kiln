@@ -24,6 +24,7 @@ export const SETTING_TITLE = "The setting alone";
 export const SETTING_INTRO =
   "The place alone, at your product's real size: a blank magenta marker stands where the product goes. The setting is never delivered.";
 const REPLACES = "The new setting replaces this one.";
+export const SETTING_FOUND = "Kiln found where your product goes.";
 // Before anything is spent, for a product made from a photo.
 const CAMERA_ABOVE =
   "Seen from above, your front photo may not sit right in this setting; set the camera to eye level in Tune.";
@@ -49,7 +50,7 @@ const SAID: Partial<Record<SettingState, string>> = {
   queued: "In the queue. You can leave this page.",
   running: "Making the setting…",
   retrying: "The first try failed; Kiln is trying once more.",
-  found: "Kiln found where your product goes.",
+  found: SETTING_FOUND,
   missing:
     "Kiln could not find the magenta marker in this setting, so it cannot tell where your product goes. Make another one; nothing more is spent until you do.",
   ambiguous:
