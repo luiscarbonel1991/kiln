@@ -86,7 +86,7 @@ export async function composeOnSetting(
 
   const run = async (): Promise<ComposedMount> => {
     inTime();
-    const box = await cutoutBox(input.cutoutMask);
+    const box = await cutoutBox(input.cutoutMask, controller.signal);
     inTime();
     const placement = placeProduct({
       marker,

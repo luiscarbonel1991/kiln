@@ -62,24 +62,31 @@ function source(bytes: Uint8Array, file: string): string {
 
 // The cut-out's box: its mask's pixels at 128 or over, in the photo's upright
 // pixels. A black border first, so a mask that touches the photo's edge still
-// trims against black.
-export async function cutoutBox(mask: Uint8Array): Promise<PixelRect> {
+// trims against black. The mount's signal kills the child.
+export async function cutoutBox(
+  mask: Uint8Array,
+  signal?: AbortSignal,
+): Promise<PixelRect> {
+  signal?.throwIfAborted();
   return withFile(mask, async (file) => {
     const out = (
-      await magick([
-        source(mask, file),
-        "-colorspace",
-        "Gray",
-        "-threshold",
-        "50%",
-        "-bordercolor",
-        "black",
-        "-border",
-        "1",
-        "-format",
-        "%@ %[fx:maxima.r]",
-        "info:",
-      ])
+      await magick(
+        [
+          source(mask, file),
+          "-colorspace",
+          "Gray",
+          "-threshold",
+          "50%",
+          "-bordercolor",
+          "black",
+          "-border",
+          "1",
+          "-format",
+          "%@ %[fx:maxima.r]",
+          "info:",
+        ],
+        signal,
+      )
     )
       .toString()
       .trim();

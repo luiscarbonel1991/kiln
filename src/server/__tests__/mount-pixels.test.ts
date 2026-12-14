@@ -122,6 +122,21 @@ describe.skipIf(!hasMagick)("a mount's pixels", { timeout: 60_000 }, () => {
     ).toEqual({ x: 0, y: 0, w: 300, h: 200 });
   });
 
+  it("the cut-out's box stops when the mount's signal ends", async () => {
+    const controller = new AbortController();
+    const box = cutoutBox(
+      mask(300, 200, [{ x: 50, y: 40, w: 100, h: 60 }]),
+      controller.signal,
+    );
+    controller.abort();
+    await expect(box).rejects.toThrow();
+    const ended = new AbortController();
+    ended.abort();
+    await expect(
+      cutoutBox(mask(300, 200, [{ x: 0, y: 0, w: 10, h: 10 }]), ended.signal),
+    ).rejects.toThrow();
+  });
+
   it("a JPEG with EXIF orientation 6 comes out upright, matching a mask made at its upright size", async () => {
     const photo = turnedJpeg();
     // Shown upright the photo is 200 x 300, its blue square top right.
