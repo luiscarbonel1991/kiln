@@ -230,6 +230,24 @@ describe("the mount section, as drawn", () => {
     expect(whole).toContain('data-testid="mount-etsy-hero-light"');
   });
 
+  it("mounted: the status, then the steps, then the choices, and the warnings last", () => {
+    const markup = draw(MOUNTED);
+    const at = (needle: string) => {
+      const index = markup.indexOf(needle);
+      expect(index).toBeGreaterThan(-1);
+      return index;
+    };
+    const order = [
+      at('data-testid="mount-etsy-hero-status"'),
+      at('data-testid="mount-etsy-hero-left"'),
+      at('data-testid="mount-etsy-hero-larger"'),
+      at('data-testid="mount-etsy-hero-front"'),
+      at('data-testid="mount-etsy-hero-light"'),
+      at(MOUNTED.warnings[0]),
+    ];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
   it("the front and the light are labelled one-of-two groups, the current choice on", () => {
     const markup = draw({ ...MOUNTED, front: "covering", light: "photo" });
     for (const [group, label, choices] of [

@@ -191,14 +191,6 @@ export function SlotMount({
           </p>
         ))}
       </div>
-      {mount.warnings.map((line) => (
-        <p
-          key={line}
-          className={cn(NOTE, "text-prov-brand [overflow-wrap:anywhere]")}
-        >
-          {line}
-        </p>
-      ))}
       {mount.cutoutHref ? (
         <Button
           asChild
@@ -286,6 +278,15 @@ export function SlotMount({
           </Button>
         </div>
       ) : null}
+      {/* Last, so on a phone the steps stay in view under the take. */}
+      {mount.warnings.map((line) => (
+        <p
+          key={line}
+          className={cn(NOTE, "text-prov-brand [overflow-wrap:anywhere]")}
+        >
+          {line}
+        </p>
+      ))}
       <p
         role="alert"
         data-testid={`${id}-alert`}
