@@ -26,7 +26,7 @@ export const SETTING_INTRO =
 const REPLACES = "The new setting replaces this one.";
 // Before anything is spent, for a product made from a photo.
 const CAMERA_ABOVE =
-  "Seen from above, your front photo may not sit right in this setting; eye level is safest.";
+  "Seen from above, your front photo may not sit right in this setting; set the camera to eye level in Tune.";
 const ONE_K =
   "This model makes the setting at 1K; your product will be sharper on a 2K model.";
 const PROVIDERS_HREF = "/settings#providers";
