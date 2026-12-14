@@ -150,13 +150,15 @@ export function SlotMount({
   };
 
   // The intro reads as the section's text; every other state's sentence is
-  // announced in the live region as the board refreshes into it.
+  // announced in the live region as the board refreshes into it. Mounting
+  // is said on the start button when there is one, else in the region.
   const intro = mount.state === "ready" ? mount.lines : [];
-  const said = mounting
-    ? [MOUNTING]
-    : mount.state === "ready"
-      ? []
-      : mount.lines;
+  const said =
+    mounting && !mount.start
+      ? [MOUNTING]
+      : mount.state === "ready"
+        ? []
+        : mount.lines;
   const refused = mount.state === "refused" || mount.state === "cutout-failed";
   return (
     <section

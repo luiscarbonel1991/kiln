@@ -288,13 +288,26 @@ describe("the mount section, as drawn", () => {
     expect(markup).toContain('data-testid="mount-etsy-hero-start"');
   });
 
-  it("while mounting the button says so and waits", () => {
+  it("while mounting the button says so and waits, said once", () => {
     page.answer = new Promise(() => {});
     draw(READY);
     page.clicks["mount-etsy-hero-start"]?.();
-    const start = elementOf(draw(READY), "mount-etsy-hero-start");
+    const markup = draw(READY);
+    const start = elementOf(markup, "mount-etsy-hero-start");
     expect(start).toContain("Mounting your product…");
     expect(start).toMatch(/disabled=""/);
+    // The button says it; the status region stays empty beside it.
+    const status = elementOf(markup, "mount-etsy-hero-status");
+    expect(status.replace(/<[^>]+>/g, "").trim()).toBe("");
+    expect(markup.split("Mounting your product…")).toHaveLength(2);
+  });
+
+  it("a step on a mounted take says it is mounting in the status region", () => {
+    page.answer = new Promise(() => {});
+    draw(MOUNTED);
+    page.clicks["mount-etsy-hero-right"]?.();
+    const status = elementOf(draw(MOUNTED), "mount-etsy-hero-status");
+    expect(status).toContain("Mounting your product…");
   });
 
   it("the first mount sends the frame and the shown choices; each step sends a nudge on the 0.01 grid, exact", async () => {
