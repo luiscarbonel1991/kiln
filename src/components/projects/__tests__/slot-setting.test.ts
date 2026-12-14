@@ -422,6 +422,11 @@ describe("the setting's control, as drawn", () => {
     expect(tagOf(markup, "setting-etsy-hero-image")).toContain(
       "aspect-ratio:2000 / 2500",
     );
+    // Smaller than the setting, so on a phone the steps show under it; its
+    // width still follows from the aspect.
+    expect(tagOf(markup, "setting-etsy-hero-image")).toContain(
+      "width:min(100%, calc(min(11rem, 22vh) * 2000 / 2500))",
+    );
     expect(markup).not.toMatch(/<polygon\b/);
     // Swapped, not added: the setting's own image is not drawn beside it.
     expect(markup).not.toContain(URL);
@@ -443,6 +448,9 @@ describe("the setting's control, as drawn", () => {
       const plain = draw(setting);
       expect(elementOf(plain, "setting-etsy-hero-image")).toContain(
         `src="${URL}"`,
+      );
+      expect(tagOf(plain, "setting-etsy-hero-image")).toContain(
+        "width:min(100%, calc(min(17.5rem, 32vh) * 1600 / 2000))",
       );
       expect(plain).toMatch(/<polygon\b/);
       expect(plain).not.toContain("setting-etsy-hero-caption");

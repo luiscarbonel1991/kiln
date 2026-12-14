@@ -57,16 +57,23 @@ export function SlotSetting(props: SettingProps) {
   );
 }
 
-// The thumbnail's box at the setting's own aspect, no taller than
-// min(17.5rem, 32vh) so on a short screen it gives way before the words and
-// the button: its width is the panel's or the height cap times the aspect,
-// whichever is less, and its height follows from the aspect. Capping the
-// height directly would let the width cap break the aspect on a wide frame,
-// and the outline would leave the marker.
-function thumbnailBox(width: number, height: number): CSSProperties {
+// The thumbnail's box at the picture's own aspect, no taller than its cap
+// so on a short screen it gives way before the words and the button: its
+// width is the panel's or the height cap times the aspect, whichever is
+// less, and its height follows from the aspect. Capping the height directly
+// would let the width cap break the aspect on a wide frame, and the outline
+// would leave the marker.
+const SETTING_CAP = "min(17.5rem, 32vh)";
+// The mounted take is smaller, so on a phone the mount's steps show with it.
+const TAKE_CAP = "min(11rem, 22vh)";
+function thumbnailBox(
+  width: number,
+  height: number,
+  cap: string,
+): CSSProperties {
   return {
     aspectRatio: `${width} / ${height}`,
-    width: `min(100%, calc(min(17.5rem, 32vh) * ${width} / ${height}))`,
+    width: `min(100%, calc(${cap} * ${width} / ${height}))`,
   };
 }
 
@@ -198,7 +205,15 @@ export function SettingPanel({
             "relative mx-auto block shrink-0 overflow-hidden rounded-render shadow-render ring-1 ring-border-soft",
             !sized && "w-full max-w-[14rem]",
           )}
-          style={sized ? thumbnailBox(image.width, image.height) : {}}
+          style={
+            sized
+              ? thumbnailBox(
+                  image.width,
+                  image.height,
+                  take ? TAKE_CAP : SETTING_CAP,
+                )
+              : {}
+          }
         >
           {/* biome-ignore lint/performance/noImgElement: durable storage URL, not using next/image in this studio */}
           <img
