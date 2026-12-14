@@ -288,6 +288,14 @@ export {
   TILT_MIN_DEG,
 } from "@/domain/mount";
 export {
+  type ComposeInput,
+  type Corners as MountCorners,
+  composeMount,
+  lightGain,
+  MountTimeout,
+  type RgbImage,
+} from "@/domain/mount-pixels";
+export {
   PersistedProject,
   PersistedProjectRecord,
 } from "@/domain/persisted-project";

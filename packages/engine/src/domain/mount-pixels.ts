@@ -1,0 +1,450 @@
+// The mount's pixel pass: the light's gain, what fills the marker the product
+// leaves uncovered, the contact shadow and the product laid over. Pure: the
+// setting at the canvas size and the product's pixels in, counts out; the
+// canvas is written in place. Decoding and resizing live outside the engine.
+
+import { isMarkerPixel } from "@/domain/marker-pixels";
+import {
+  BAND_FILL_MAX,
+  GAIN_RANGE,
+  LIGHT_BRIGHTEST_SHARE,
+  type MountFront,
+  SLIVER,
+} from "@/domain/mount";
+
+export class MountTimeout extends Error {
+  constructor(message = "the mount ran past its time") {
+    super(message);
+    this.name = "MountTimeout";
+  }
+}
+
+// Three bytes a pixel.
+export interface RgbImage {
+  width: number;
+  height: number;
+  rgb: Uint8Array;
+}
+
+type Point = [number, number];
+export interface Corners {
+  tl: Point;
+  tr: Point;
+  br: Point;
+  bl: Point;
+}
+
+const clamp = (v: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, v));
+
+// One gain per channel, read from the brightest pixels of the whole setting
+// (they show the light, not the surface the product stands on), the marker
+// and anything marker-coloured left out.
+export function lightGain(
+  canvas: RgbImage,
+  markerMask: Uint8Array,
+): [number, number, number] {
+  const { width, height, rgb } = canvas;
+  const bins = 766;
+  const count = new Float64Array(bins);
+  const sums = [
+    new Float64Array(bins),
+    new Float64Array(bins),
+    new Float64Array(bins),
+  ];
+  let total = 0;
+  for (let i = 0; i < width * height; i++) {
+    if (markerMask[i] !== 0) continue;
+    const r = rgb[3 * i];
+    const g = rgb[3 * i + 1];
+    const b = rgb[3 * i + 2];
+    if (isMarkerPixel(r, g, b)) continue;
+    const bin = r + g + b;
+    count[bin]++;
+    sums[0][bin] += r;
+    sums[1][bin] += g;
+    sums[2][bin] += b;
+    total++;
+  }
+  const want = Math.max(1, Math.round(total * LIGHT_BRIGHTEST_SHARE));
+  const mean = [0, 0, 0];
+  let taken = 0;
+  for (let bin = bins - 1; bin >= 0 && taken < want; bin--) {
+    if (count[bin] === 0) continue;
+    const share = Math.min(1, (want - taken) / count[bin]);
+    for (const k of [0, 1, 2]) mean[k] += sums[k][bin] * share;
+    taken += count[bin] * share;
+  }
+  const grey = (mean[0] + mean[1] + mean[2]) / 3;
+  if (taken === 0 || grey === 0) return [1, 1, 1];
+  return mean.map((m) => clamp(m / grey, GAIN_RANGE.min, GAIN_RANGE.max)) as [
+    number,
+    number,
+    number,
+  ];
+}
+
+export interface ComposeInput {
+  // The setting at the canvas size, written in place.
+  canvas: RgbImage;
+  // Canvas size, 255 = visible marker.
+  markerMask: Uint8Array;
+  // Canvas px.
+  quad: Corners;
+  product: {
+    rgb: Uint8Array;
+    alpha: Uint8Array;
+    width: number;
+    height: number;
+  };
+  // The product's top left on the canvas.
+  at: { x: number; y: number };
+  gain: [number, number, number];
+  front: MountFront;
+  shadow: { radiusPx: number; opacity: number };
+  deadline?: number;
+  now?: () => number;
+}
+
+// A point inside the convex quad, its edges included.
+function insideQuad(q: Corners, x: number, y: number): boolean {
+  const p = [q.tl, q.tr, q.br, q.bl];
+  let side = 0;
+  for (let i = 0; i < 4; i++) {
+    const [x0, y0] = p[i];
+    const [x1, y1] = p[(i + 1) % 4];
+    const cross = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0);
+    if (cross === 0) continue;
+    const s = cross > 0 ? 1 : -1;
+    if (side === 0) side = s;
+    else if (s !== side) return false;
+  }
+  return true;
+}
+
+// Three box blurs of `src` (w x h), each `r` px each side: close to a
+// Gaussian, and nothing reaches past 3r.
+function boxBlur3(
+  src: Float32Array,
+  w: number,
+  h: number,
+  r: number,
+  check?: () => void,
+): Float32Array {
+  let a: Float32Array = src;
+  let b: Float32Array = new Float32Array(w * h);
+  const span = 2 * r + 1;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < h; y++) {
+      check?.();
+      const row = y * w;
+      let acc = 0;
+      for (let x = -r; x <= r; x++) if (x >= 0 && x < w) acc += a[row + x];
+      for (let x = 0; x < w; x++) {
+        b[row + x] = acc / span;
+        const out = x - r;
+        const inn = x + r + 1;
+        if (out >= 0) acc -= a[row + out];
+        if (inn < w) acc += a[row + inn];
+      }
+    }
+    [a, b] = [b, a];
+    for (let x = 0; x < w; x++) {
+      if (x % 64 === 0) check?.();
+      let acc = 0;
+      for (let y = -r; y <= r; y++) if (y >= 0 && y < h) acc += a[y * w + x];
+      for (let y = 0; y < h; y++) {
+        b[y * w + x] = acc / span;
+        const out = y - r;
+        const inn = y + r + 1;
+        if (out >= 0) acc -= a[out * w + x];
+        if (inn < h) acc += a[inn * w + x];
+      }
+    }
+    [a, b] = [b, a];
+  }
+  return a;
+}
+
+export function composeMount(input: ComposeInput): {
+  filledPx: number;
+  magentaPx: number;
+} {
+  const { canvas, markerMask: mask, quad, product, at, gain, front } = input;
+  const { width: W, height: H, rgb: px } = canvas;
+  const now = input.now ?? Date.now;
+  const deadline = input.deadline;
+  const check =
+    deadline === undefined
+      ? undefined
+      : () => {
+          if (now() > deadline) throw new MountTimeout();
+        };
+
+  // The product's alpha on the canvas.
+  const px0 = Math.max(0, Math.floor(at.x));
+  const py0 = Math.max(0, Math.floor(at.y));
+  const px1 = Math.min(W, Math.floor(at.x) + product.width);
+  const py1 = Math.min(H, Math.floor(at.y) + product.height);
+  const ox = Math.floor(at.x);
+  const oy = Math.floor(at.y);
+  const alphaAt = (x: number, y: number): number =>
+    x < px0 || x >= px1 || y < py0 || y >= py1
+      ? 0
+      : product.alpha[(y - oy) * product.width + (x - ox)];
+  const productColour = (x: number, y: number, k: number): number =>
+    clamp(
+      Math.round(
+        product.rgb[((y - oy) * product.width + (x - ox)) * 3 + k] * gain[k],
+      ),
+      0,
+      255,
+    );
+
+  // The marker's extent and its size each way.
+  let mx0 = W;
+  let my0 = H;
+  let mx1 = -1;
+  let my1 = -1;
+  for (let y = 0; y < H; y++) {
+    check?.();
+    for (let i = y * W, x = 0; x < W; x++, i++) {
+      if (mask[i] === 0) continue;
+      if (x < mx0) mx0 = x;
+      if (x > mx1) mx1 = x;
+      if (y < my0) my0 = y;
+      if (y > my1) my1 = y;
+    }
+  }
+  const hasMarker = mx1 >= 0;
+  const edge = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const markerW = (edge(quad.tl, quad.tr) + edge(quad.bl, quad.br)) / 2 + 1;
+  const markerH = (edge(quad.tl, quad.bl) + edge(quad.tr, quad.br)) / 2 + 1;
+  const bandV = BAND_FILL_MAX * markerH;
+  const bandH = BAND_FILL_MAX * markerW;
+  const sliver = Math.max(SLIVER.px, SLIVER.productShare * product.width);
+
+  // The setting's own pixels in the quad, for what covers the marker.
+  let kept: Uint8Array | null = null;
+  let kx0 = 0;
+  let ky0 = 0;
+  let kw = 0;
+  let kh = 0;
+  if (front === "covering") {
+    const xs = [quad.tl[0], quad.tr[0], quad.br[0], quad.bl[0]];
+    const ys = [quad.tl[1], quad.tr[1], quad.br[1], quad.bl[1]];
+    kx0 = clamp(Math.floor(Math.min(...xs)), 0, W);
+    ky0 = clamp(Math.floor(Math.min(...ys)), 0, H);
+    kw = clamp(Math.ceil(Math.max(...xs)) + 1, 0, W) - kx0;
+    kh = clamp(Math.ceil(Math.max(...ys)) + 1, 0, H) - ky0;
+    kept = new Uint8Array(Math.max(0, kw * kh * 3));
+    for (let y = 0; y < kh; y++) {
+      const from = ((ky0 + y) * W + kx0) * 3;
+      kept.set(px.subarray(from, from + kw * 3), y * kw * 3);
+    }
+  }
+
+  // Marker pixels the product leaves uncovered.
+  const uncovered = (x: number, y: number) =>
+    x >= 0 &&
+    y >= 0 &&
+    x < W &&
+    y < H &&
+    mask[y * W + x] !== 0 &&
+    alphaAt(x, y) < 128;
+  const filled = new Uint8Array(hasMarker ? W * H : 0);
+  let filledPx = 0;
+  const setFrom = (x: number, y: number, sx: number, sy: number) => {
+    const i = y * W + x;
+    if (filled[i]) return;
+    const cx = clamp(sx, 0, W - 1);
+    const cy = clamp(sy, 0, H - 1);
+    const j = (cy * W + cx) * 3;
+    px[i * 3] = px[j];
+    px[i * 3 + 1] = px[j + 1];
+    px[i * 3 + 2] = px[j + 2];
+    filled[i] = 1;
+    filledPx++;
+  };
+
+  if (hasMarker) {
+    // Bands along the marker's edges: a run of uncovered marker pixels that
+    // starts at the marker's edge and is no deeper than the band, filled by
+    // reflecting the setting just outside that edge.
+    const band = (
+      x0: number,
+      y0: number,
+      dx: number,
+      dy: number,
+      limit: number,
+    ) => {
+      if (!uncovered(x0, y0)) return;
+      const ox0 = x0 - dx;
+      const oy0 = y0 - dy;
+      if (
+        ox0 >= 0 &&
+        oy0 >= 0 &&
+        ox0 < W &&
+        oy0 < H &&
+        mask[oy0 * W + ox0] !== 0
+      ) {
+        return;
+      }
+      let n = 0;
+      while (uncovered(x0 + n * dx, y0 + n * dy)) n++;
+      if (n > limit) return;
+      for (let k = 0; k < n; k++) {
+        let sx = ox0 - k * dx;
+        let sy = oy0 - k * dy;
+        const sxc = clamp(sx, 0, W - 1);
+        const syc = clamp(sy, 0, H - 1);
+        if (mask[syc * W + sxc] !== 0) {
+          sx = ox0;
+          sy = oy0;
+        }
+        setFrom(x0 + k * dx, y0 + k * dy, sx, sy);
+      }
+    };
+    for (let y = my0; y <= my1; y++) {
+      check?.();
+      for (let x = mx0; x <= mx1; x++) {
+        if (mask[y * W + x] === 0) continue;
+        band(x, y, 0, 1, bandV);
+        band(x, y, 0, -1, bandV);
+        band(x, y, 1, 0, bandH);
+        band(x, y, -1, 0, bandH);
+      }
+    }
+
+    // Slivers: a thin run of uncovered marker pixels between pixels that
+    // show something else, filled from those pixels as they will be seen.
+    const seen = (x: number, y: number, k: number): number => {
+      const a = alphaAt(x, y);
+      const under = px[(y * W + x) * 3 + k];
+      if (a === 0) return under;
+      return Math.round((productColour(x, y, k) * a + under * (255 - a)) / 255);
+    };
+    const runOf = (x: number, y: number, dx: number, dy: number) => {
+      let a = 0;
+      while (uncovered(x - (a + 1) * dx, y - (a + 1) * dy)) a++;
+      let b = 0;
+      while (uncovered(x + (b + 1) * dx, y + (b + 1) * dy)) b++;
+      return { a, b, n: a + b + 1 };
+    };
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H;
+    for (let y = my0; y <= my1; y++) {
+      check?.();
+      for (let x = mx0; x <= mx1; x++) {
+        if (filled[y * W + x] || !uncovered(x, y)) continue;
+        const across = runOf(x, y, 1, 0);
+        const down = runOf(x, y, 0, 1);
+        const pick =
+          across.n <= down.n
+            ? { ...across, dx: 1, dy: 0 }
+            : {
+                ...down,
+                dx: 0,
+                dy: 1,
+              };
+        if (pick.n > sliver) continue;
+        const sx0 = x - (pick.a + 1) * pick.dx;
+        const sy0 = y - (pick.a + 1) * pick.dy;
+        const sx1 = x + (pick.b + 1) * pick.dx;
+        const sy1 = y + (pick.b + 1) * pick.dy;
+        if (!inside(sx0, sy0) || !inside(sx1, sy1)) continue;
+        const t = (pick.a + 1) / (pick.n + 1);
+        const i = y * W + x;
+        for (const k of [0, 1, 2]) {
+          px[i * 3 + k] = Math.round(
+            seen(sx0, sy0, k) * (1 - t) + seen(sx1, sy1, k) * t,
+          );
+        }
+        filled[i] = 1;
+        filledPx++;
+      }
+    }
+  }
+
+  // The contact shadow: the product's alpha blurred, multiplied in where the
+  // product does not cover the setting whole.
+  const { radiusPx, opacity } = input.shadow;
+  const r = Math.max(1, Math.ceil(radiusPx / 2));
+  const pad = 3 * r;
+  const sx0 = Math.max(0, px0 - pad);
+  const sy0 = Math.max(0, py0 - pad);
+  const sx1 = Math.min(W, px1 + pad);
+  const sy1 = Math.min(H, py1 + pad);
+  const sw = sx1 - sx0;
+  const sh = sy1 - sy0;
+  if (sw > 0 && sh > 0 && opacity > 0) {
+    const a = new Float32Array(sw * sh);
+    for (let y = py0; y < py1; y++) {
+      for (let x = px0; x < px1; x++) {
+        a[(y - sy0) * sw + (x - sx0)] = alphaAt(x, y) / 255;
+      }
+    }
+    const blurred = boxBlur3(a, sw, sh, r, check);
+    for (let y = sy0; y < sy1; y++) {
+      check?.();
+      for (let x = sx0; x < sx1; x++) {
+        if (alphaAt(x, y) === 255) continue;
+        const v = blurred[(y - sy0) * sw + (x - sx0)];
+        if (v <= 0) continue;
+        const f = 1 - opacity * Math.min(1, v);
+        const i = (y * W + x) * 3;
+        px[i] = Math.round(px[i] * f);
+        px[i + 1] = Math.round(px[i + 1] * f);
+        px[i + 2] = Math.round(px[i + 2] * f);
+      }
+    }
+  }
+
+  // The product laid over, its light matched.
+  for (let y = py0; y < py1; y++) {
+    check?.();
+    for (let x = px0; x < px1; x++) {
+      const a = alphaAt(x, y);
+      if (a === 0) continue;
+      const i = (y * W + x) * 3;
+      for (let k = 0; k < 3; k++) {
+        const c = productColour(x, y, k);
+        px[i + k] =
+          a === 255 ? c : Math.round((c * a + px[i + k] * (255 - a)) / 255);
+      }
+    }
+  }
+
+  // What stood in front of the marker stays in front of the product.
+  if (kept) {
+    for (let y = 0; y < kh; y++) {
+      check?.();
+      for (let x = 0; x < kw; x++) {
+        const cx = kx0 + x;
+        const cy = ky0 + y;
+        if (mask[cy * W + cx] !== 0 || !insideQuad(quad, cx, cy)) continue;
+        const i = (cy * W + cx) * 3;
+        const j = (y * kw + x) * 3;
+        px[i] = kept[j];
+        px[i + 1] = kept[j + 1];
+        px[i + 2] = kept[j + 2];
+      }
+    }
+  }
+
+  // Marker pixels still marker-coloured where the product does not cover
+  // them; the product's own pixels are never counted.
+  let magentaPx = 0;
+  if (hasMarker) {
+    for (let y = my0; y <= my1; y++) {
+      check?.();
+      for (let x = mx0; x <= mx1; x++) {
+        const i = y * W + x;
+        if (mask[i] === 0 || alphaAt(x, y) >= 128) continue;
+        if (isMarkerPixel(px[3 * i], px[3 * i + 1], px[3 * i + 2])) {
+          magentaPx++;
+        }
+      }
+    }
+  }
+  return { filledPx, magentaPx };
+}
