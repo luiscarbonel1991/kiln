@@ -238,7 +238,6 @@ async function mountView(input: {
       ? { choices: last.choices, warnings: last.record.warnings }
       : null,
     fill: input.marker.found?.fill ?? null,
-    attempt: null,
   });
   return {
     view,

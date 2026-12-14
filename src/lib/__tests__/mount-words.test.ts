@@ -31,7 +31,6 @@ const base: Input = {
   mounted: false,
   last: null,
   fill: 1,
-  attempt: null,
 };
 
 const section = (over: Partial<Input> = {}): MountView => {
@@ -148,12 +147,6 @@ describe("the mount section's words", () => {
     expect(view.start).toBeNull();
   });
 
-  it("while mounting it says so", () => {
-    const view = section({ attempt: "mounting" });
-    expect(view.lines).toEqual(["Mounting your product…"]);
-    expect(view.steps).toBe(false);
-  });
-
   it("mounted, the take is the frame's: the steps, what stands in front (only under fill 0.97) and the light, from the last mount's choices", () => {
     const mounted = section({
       mounted: true,
@@ -220,27 +213,6 @@ describe("the mount section's words", () => {
       dy: 0,
       size: 0,
     });
-  });
-
-  it("a refused or failed mount keeps the button, each with its own sentence", () => {
-    for (const [attempt, words] of [
-      [
-        "studio-busy",
-        "Kiln is already mounting a product; try again in a moment.",
-      ],
-      [
-        "server-busy",
-        "Kiln is busy mounting other products; try again in a moment.",
-      ],
-      [
-        "failed",
-        "Kiln could not mount your product this time; nothing was spent. Try again.",
-      ],
-    ] as const) {
-      const view = section({ attempt });
-      expect(view.lines).toEqual([words]);
-      expect(view.start).toBe(START);
-    }
   });
 
   it("steps, front and light are offered only once mounted", () => {

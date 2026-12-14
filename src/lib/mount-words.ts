@@ -39,12 +39,6 @@ export const MOUNT_SIZE_CHANGED =
 export const mountShapeWords = (size: string) =>
   `The marker came out a different shape from your product (${size}), so your product would not fit it. Make another setting.`;
 
-const ATTEMPT_WORDS = {
-  "studio-busy": MOUNT_STUDIO_BUSY,
-  "server-busy": MOUNT_SERVER_BUSY,
-  failed: MOUNT_FAILED,
-} as const;
-
 function warningWords(warning: MountWarning, size: string): string {
   switch (warning) {
     case "cutout-shape":
@@ -105,8 +99,6 @@ export function mountSection(input: {
   last: { choices: MountChoices; warnings: MountWarning[] } | null;
   // The marker's fill, from its record.
   fill: number | null;
-  // What the reader's last click led to, when there is something to say.
-  attempt: "mounting" | "studio-busy" | "server-busy" | "failed" | null;
 }): MountView | null {
   if (!input.photo || input.setting !== "found") return null;
   const n = input.last?.choices.nudge;
@@ -179,14 +171,12 @@ export function mountSection(input: {
   if (input.frameBusy) {
     return { ...view, state: "busy", lines: [MOUNT_IN_QUEUE] };
   }
-  if (input.attempt === "mounting") return { ...view, lines: [MOUNTING] };
-  const said = input.attempt ? [ATTEMPT_WORDS[input.attempt]] : null;
   if (input.mounted && input.last) {
     const { choices, warnings } = input.last;
     return {
       ...view,
       state: "mounted",
-      lines: said ?? [MOUNTED],
+      lines: [MOUNTED],
       steps: true,
       front:
         input.fill !== null && input.fill < COVERING_FILL_BELOW
@@ -198,7 +188,7 @@ export function mountSection(input: {
   }
   return {
     ...view,
-    lines: said ?? [MOUNT_INTRO],
+    lines: [MOUNT_INTRO],
     start: MOUNT_START,
     replaces:
       input.take === "approved"
