@@ -20,7 +20,6 @@ import {
   routedRequest,
   sameModel,
 } from "@/domain/model-routing";
-import { type MountRecord, readMountRecord } from "@/domain/mount";
 import {
   generableCardIds,
   ProjectPlan,
@@ -44,6 +43,7 @@ import { failureForReader } from "@/lib/provider-key-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
 import { noteBatchEnd } from "@/server/batch-end";
 import type { MakerRef } from "@/server/maker-repository";
+import { mountsOf } from "@/server/mount-records";
 import { memberAsk } from "@/server/studio-owner";
 
 // Persistence for the background generation queue. Every closing write on a
@@ -1102,22 +1102,6 @@ export interface OutputFacts {
   composedOn: string | null;
 }
 
-// The mounts among these outputs, of this studio's project.
-async function mountsAmong(
-  maker: MakerRef,
-  projectId: string,
-  outputs: string[],
-): Promise<{ outputUrl: string; settingJobId: string; record: MountRecord }[]> {
-  const rows = await db.productMount.findMany({
-    where: { makerId: maker.id, projectId, outputUrl: { in: outputs } },
-    select: { outputUrl: true, settingJobId: true, record: true },
-  });
-  return rows.flatMap((row) => {
-    const record = readMountRecord(row.record);
-    return record ? [{ ...row, record }] : [];
-  });
-}
-
 // What is known of each of these outputs from the job that finished with it,
 // or the mount that composed it; an output neither made (a studio edit) is
 // absent.
@@ -1138,7 +1122,7 @@ export async function outputFacts(
       },
       select: { outputUrl: true, productHash: true, takeCheck: true },
     }),
-    mountsAmong(maker, projectId, outputs),
+    mountsOf(maker, projectId, outputs),
   ]);
   const facts = new Map<string, OutputFacts>();
   for (const job of jobs) {
@@ -1150,12 +1134,12 @@ export async function outputFacts(
       composedOn: null,
     });
   }
-  for (const mount of mounts) {
-    facts.set(mount.outputUrl, {
-      productHash: mount.record.product.hash,
+  for (const [outputUrl, { record }] of mounts) {
+    facts.set(outputUrl, {
+      productHash: record.product.hash,
       check: null,
       composed: true,
-      composedOn: modelLabel(mount.record.setting.model),
+      composedOn: modelLabel(record.setting.model),
     });
   }
   return facts;
@@ -1309,13 +1293,13 @@ export async function outputSources(
   }
   // A composed take: the setting it stands on (its prompt, the model that
   // answered, its measured cost), mounted by Kiln for nothing.
-  const mounts = await mountsAmong(maker, projectId, outputs);
-  const settings = mounts.length
+  const mounts = await mountsOf(maker, projectId, outputs);
+  const settings = mounts.size
     ? await db.generationJob.findMany({
         where: {
           makerId: maker.id,
           projectId,
-          id: { in: mounts.map((m) => m.settingJobId) },
+          id: { in: [...mounts.values()].map((m) => m.settingJobId) },
         },
         select: { id: true, request: true },
       })
@@ -1326,7 +1310,7 @@ export async function outputSources(
       SettingGenerationRequest.safeParse(job.request).data?.prompt ?? "",
     ]),
   );
-  for (const { outputUrl, settingJobId, record } of mounts) {
+  for (const [outputUrl, { settingJobId, record }] of mounts) {
     sources.set(outputUrl, {
       prompt: prompts.get(settingJobId) ?? "",
       provider: record.setting.model.provider,

@@ -262,9 +262,10 @@ describe.skipIf(!enabled)(
     it("studio B's outputFacts and outputSources never return A's mounts, and B cannot mount on A's project, read its mounts or use its cut-out", {
       timeout: 60_000,
     }, async () => {
-      const { lastMount, mountsOf, mountProduct } = await import(
+      const { lastMount, mountProduct } = await import(
         "@/server/mount-repository"
       );
+      const { mountsOf } = await import("@/server/mount-records");
       // B asks after A's mounted take, through A's project and through its own.
       for (const projectId of [aProject, bProject]) {
         expect((await outputFacts(b.as(b.ana), projectId, [aMount])).size).toBe(
