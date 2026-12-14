@@ -11,12 +11,14 @@ import {
   LIGHT_BRIGHTEST_SHARE,
   MountChoices,
   MountNudge,
+  MountRecord,
   markerRefusal,
   mountWarnings,
   NUDGE_STEP,
   OVERHANG,
   type Placement,
   placeProduct,
+  readMountRecord,
   SLIVER,
   SMALL_AT_1K,
   TILT_MAX_DEG,
@@ -480,5 +482,80 @@ describe("the maker's choices", () => {
     ]) {
       expect(MountChoices.safeParse(bad).success).toBe(false);
     }
+  });
+});
+
+// The record a mounted take keeps, as the spec writes it.
+const RECORD = {
+  v: 1,
+  composer: "mount-1",
+  setting: {
+    jobId: "job-1",
+    model: { provider: "openai", model: "gpt-image-2" },
+    costMicros: 61_000,
+  },
+  cutout: {
+    id: "cutout-1",
+    segmenter: "birefnet-lite@de15b22",
+    photoUrl: "https://storage.test/products/plate.png",
+  },
+  product: { hash: "hash-1", size: { w: 5, h: 3, d: 0.25, unit: "in" } },
+  scene: { width: 1024, height: 1536 },
+  canvas: { width: 2000, height: 2500 },
+  placement: {
+    centre: [1000, 1097],
+    tiltDeg: 0,
+    productPx: { w: 471, h: 283 },
+    pxPerUnit: 46.8,
+    photoScale: 0.235,
+    overhang: 1.03,
+  },
+  nudge: { dx: 0, dy: 0, size: 0 },
+  front: "nothing",
+  light: { mode: "matched", gain: [1.012, 1.004, 0.984] },
+  shadow: { radiusPx: 6, opacity: 0.3 },
+  residual: { filledPx: 2448, magentaPx: 0 },
+  warnings: ["small-at-1k"],
+  mountedAt: "2026-12-13T10:00:00.000Z",
+};
+
+describe("the mount record", () => {
+  it("a record as the spec writes it parses; one with a missing field reads null, not an error", () => {
+    expect(MountRecord.parse(RECORD)).toEqual(RECORD);
+    expect(readMountRecord(RECORD)).toEqual(RECORD);
+    expect(readMountRecord(JSON.parse(JSON.stringify(RECORD)))).toEqual(RECORD);
+    // A setting whose cost was not measured, a product from before versions.
+    const unmeasured = {
+      ...RECORD,
+      setting: { ...RECORD.setting, costMicros: null },
+      product: { ...RECORD.product, hash: null },
+      front: "covering",
+      light: { mode: "photo", gain: [1, 1, 1] },
+    };
+    expect(readMountRecord(unmeasured)).toEqual(unmeasured);
+    for (const key of Object.keys(RECORD)) {
+      const missing: Record<string, unknown> = { ...RECORD };
+      delete missing[key];
+      expect(readMountRecord(missing)).toBeNull();
+    }
+    expect(readMountRecord(null)).toBeNull();
+    expect(readMountRecord("mounted")).toBeNull();
+    expect(readMountRecord({ ...RECORD, v: 2 })).toBeNull();
+    expect(readMountRecord({ ...RECORD, front: "behind" })).toBeNull();
+    expect(
+      readMountRecord({
+        ...RECORD,
+        light: { mode: "studio", gain: [1, 1, 1] },
+      }),
+    ).toBeNull();
+  });
+
+  it("the warnings are the four the spec names", () => {
+    const all = ["soft-photo", "small-at-1k", "magenta-shows", "cutout-shape"];
+    expect(readMountRecord({ ...RECORD, warnings: all })?.warnings).toEqual(
+      all,
+    );
+    expect(readMountRecord({ ...RECORD, warnings: [] })?.warnings).toEqual([]);
+    expect(readMountRecord({ ...RECORD, warnings: ["blurry"] })).toBeNull();
   });
 });

@@ -3,6 +3,7 @@
 // in, numbers out; the pixels are composed elsewhere.
 
 import { z } from "zod";
+import { Unit } from "@/domain/product";
 import type { PixelRect } from "@/domain/qc-pixels";
 import type { SceneMarker } from "@/domain/scene-marker";
 
@@ -74,6 +75,68 @@ export const MountWarning = z.enum([
   "cutout-shape",
 ]);
 export type MountWarning = z.infer<typeof MountWarning>;
+
+const Size = z.object({
+  width: z.number().int().nonnegative(),
+  height: z.number().int().nonnegative(),
+});
+const Rgb = z.tuple([z.number(), z.number(), z.number()]);
+
+// How a mounted take was composed, kept with it: the setting it stands on
+// (the model that answered, its measured cost), the cut-out, the product's
+// version and size, and every figure the composer used.
+export const MountRecord = z.object({
+  v: z.literal(1),
+  composer: z.string().min(1),
+  setting: z.object({
+    jobId: z.string().min(1),
+    model: z.object({ provider: z.string().min(1), model: z.string().min(1) }),
+    costMicros: z.number().int().nonnegative().nullable(),
+  }),
+  cutout: z.object({
+    id: z.string().min(1),
+    segmenter: z.string().min(1),
+    photoUrl: z.string().min(1),
+  }),
+  product: z.object({
+    hash: z.string().nullable(),
+    size: z.object({
+      w: z.number().positive(),
+      h: z.number().positive(),
+      d: z.number().positive().optional(),
+      unit: Unit,
+    }),
+  }),
+  scene: Size,
+  canvas: Size,
+  placement: z.object({
+    centre: z.tuple([z.number(), z.number()]),
+    tiltDeg: z.number(),
+    productPx: z.object({ w: z.number(), h: z.number() }),
+    pxPerUnit: z.number().positive(),
+    photoScale: z.number().positive(),
+    overhang: z.number().positive(),
+  }),
+  nudge: MountNudge,
+  front: MountFront,
+  light: z.object({ mode: MountLight, gain: Rgb }),
+  shadow: z.object({
+    radiusPx: z.number().nonnegative(),
+    opacity: z.number().min(0).max(1),
+  }),
+  residual: z.object({
+    filledPx: z.number().int().nonnegative(),
+    magentaPx: z.number().int().nonnegative(),
+  }),
+  warnings: z.array(MountWarning),
+  mountedAt: z.string(),
+});
+export type MountRecord = z.infer<typeof MountRecord>;
+
+// A stored record, or null when there is none or it no longer reads.
+export function readMountRecord(value: unknown): MountRecord | null {
+  return MountRecord.safeParse(value).data ?? null;
+}
 
 type Point = [number, number];
 type Corners = NonNullable<SceneMarker["found"]>["corners"];
