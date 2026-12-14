@@ -1,13 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { ToggleGroup } from "radix-ui";
 import { useState, useTransition } from "react";
 import { mountProductAction } from "@/app/actions/frame-mount";
 import { Button } from "@/components/ui/button";
+import type { MountFront, MountLight } from "@/domain/mount";
 import { MOUNT_TITLE, MOUNTING, type MountView } from "@/lib/mount-words";
 import { cn } from "@/lib/utils";
 
 const NOTE = "font-sans text-[0.7rem] leading-snug";
+const LABEL =
+  "font-sans text-[0.625rem] font-bold uppercase tracking-[0.16em] text-on-surface-mid";
 
 // A step moves 0.02 of the marker; the nudge is kept in hundredths (whole
 // numbers) and divided once when sent, so it stays on the 0.01 grid.
@@ -31,10 +35,70 @@ const SIZES = [
   { key: "smaller", by: -STEP, label: "Smaller" },
   { key: "larger", by: STEP, label: "Larger" },
 ] as const;
+const FRONTS: { key: MountFront; label: string }[] = [
+  { key: "nothing", label: "Nothing in front" },
+  { key: "covering", label: "Keep what covers the marker" },
+];
+const LIGHTS: { key: MountLight; label: string }[] = [
+  { key: "matched", label: "Match the setting" },
+  { key: "photo", label: "As in the photo" },
+];
+
+// One of two choices, as Tune's stops are drawn: a label over a group whose
+// item that is on takes the primary colour.
+function Choice<T extends string>({
+  id,
+  label,
+  value,
+  options,
+  disabled,
+  onChoose,
+}: {
+  id: string;
+  label: string;
+  value: T;
+  options: { key: T; label: string }[];
+  disabled: boolean;
+  onChoose: (value: T) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className={LABEL}>{label}</span>
+      <ToggleGroup.Root
+        type="single"
+        value={value}
+        onValueChange={(next) => {
+          const option = options.find((o) => o.key === next);
+          if (option && option.key !== value) onChoose(option.key);
+        }}
+        disabled={disabled}
+        aria-label={label}
+        data-testid={id}
+        className="flex flex-wrap gap-1.5"
+      >
+        {options.map((option) => (
+          <ToggleGroup.Item
+            key={option.key}
+            value={option.key}
+            data-testid={`${id}-${option.key}`}
+            className={cn(
+              "rounded-field px-2.5 py-1 font-sans text-[0.75rem] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+              value === option.key
+                ? "bg-primary text-primary-foreground"
+                : "bg-secondary text-foreground hover:bg-surface-soft",
+            )}
+          >
+            {option.label}
+          </ToggleGroup.Item>
+        ))}
+      </ToggleGroup.Root>
+    </div>
+  );
+}
 
 // "Your product on it": under a found setting, the product's own photo laid
-// on the marker, free. Every step, the front and the light mount again with
-// the new choice; the words and the choices come from the board's view.
+// on the marker, free. Every step, and each choice of the front and the
+// light, mounts again; the words and the choices come from the board's view.
 export function SlotMount({
   projectId,
   destinationId,
@@ -56,8 +120,8 @@ export function SlotMount({
 
   const send = (next: {
     nudge: MountView["nudge"];
-    front: "nothing" | "covering";
-    light: "matched" | "photo";
+    front: MountFront;
+    light: MountLight;
   }) => {
     setMounting(true);
     startTransition(async () => {
@@ -176,48 +240,30 @@ export function SlotMount({
               </Button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {mount.front ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                aria-pressed={front === "covering"}
-                data-testid={`${id}-front`}
-                disabled={busy}
-                onClick={() =>
-                  send({
-                    nudge: mount.nudge,
-                    front: front === "covering" ? "nothing" : "covering",
-                    light,
-                  })
-                }
-                className="aria-pressed:border-primary aria-pressed:text-primary"
-              >
-                Keep what covers the marker
-              </Button>
-            ) : null}
-            {mount.light ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                aria-pressed={light === "photo"}
-                data-testid={`${id}-light`}
-                disabled={busy}
-                onClick={() =>
-                  send({
-                    nudge: mount.nudge,
-                    front,
-                    light: light === "photo" ? "matched" : "photo",
-                  })
-                }
-                className="aria-pressed:border-primary aria-pressed:text-primary"
-              >
-                Light as in the photo
-              </Button>
-            ) : null}
-          </div>
+          {mount.front ? (
+            <Choice
+              id={`${id}-front`}
+              label="In front"
+              value={front}
+              options={FRONTS}
+              disabled={busy}
+              onChoose={(next) =>
+                send({ nudge: mount.nudge, front: next, light })
+              }
+            />
+          ) : null}
+          {mount.light ? (
+            <Choice
+              id={`${id}-light`}
+              label="Light"
+              value={light}
+              options={LIGHTS}
+              disabled={busy}
+              onChoose={(next) =>
+                send({ nudge: mount.nudge, front, light: next })
+              }
+            />
+          ) : null}
         </div>
       ) : null}
       {mount.start ? (

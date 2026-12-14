@@ -14,6 +14,8 @@ const page = vi.hoisted(() => ({
   at: 0,
   asked: [] as Promise<unknown>[],
   clicks: {} as Record<string, (() => void) | undefined>,
+  // A one-of-two group's choice, by the group's test id.
+  choose: {} as Record<string, ((value: string) => void) | undefined>,
   answer: { ok: true } as unknown,
   sent: [] as unknown[],
 }));
@@ -68,6 +70,22 @@ vi.mock("@/components/ui/button", async (original) => {
   };
 });
 
+vi.mock("radix-ui", async (original) => {
+  const real = await original<typeof import("radix-ui")>();
+  const react = await import("react");
+  type Props = Parameters<typeof real.ToggleGroup.Root>[0] & {
+    "data-testid"?: string;
+  };
+  const Root = (props: Props) => {
+    const id = props["data-testid"];
+    if (id && props.type === "single") {
+      page.choose[id] = props.onValueChange as (value: string) => void;
+    }
+    return react.createElement(real.ToggleGroup.Root, props);
+  };
+  return { ...real, ToggleGroup: { ...real.ToggleGroup, Root } };
+});
+
 const root = join(import.meta.dirname, "..", "..", "..", "..");
 const INTRO =
   "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.";
@@ -119,6 +137,7 @@ const text = (markup: string) =>
 function draw(mount: MountView): string {
   page.at = 0;
   page.clicks = {};
+  page.choose = {};
   return text(
     renderToStaticMarkup(
       createElement(SlotMount, {
@@ -182,7 +201,7 @@ describe("the mount section, as drawn", () => {
     expect(markup).not.toContain("mount-etsy-hero-start");
   });
 
-  it("mounted: every step, the front and the light are buttons with test ids and names, and a warning is shown", () => {
+  it("mounted: every step and each choice of the front and the light are buttons with test ids and names, and a warning is shown", () => {
     const markup = draw(MOUNTED);
     for (const step of [
       "left",
@@ -191,8 +210,10 @@ describe("the mount section, as drawn", () => {
       "down",
       "smaller",
       "larger",
-      "front",
-      "light",
+      "front-nothing",
+      "front-covering",
+      "light-matched",
+      "light-photo",
     ]) {
       const button = elementOf(markup, `mount-etsy-hero-${step}`);
       expect(button.startsWith("<button")).toBe(true);
@@ -204,9 +225,41 @@ describe("the mount section, as drawn", () => {
       "Magenta shows around your product here. Move it back over the marker, or make another setting.",
     );
     // Nothing covers part of the marker: only the light offers its choice.
-    expect(draw({ ...MOUNTED, front: null })).not.toContain(
-      "mount-etsy-hero-front",
-    );
+    const whole = draw({ ...MOUNTED, front: null });
+    expect(whole).not.toContain("mount-etsy-hero-front");
+    expect(whole).toContain('data-testid="mount-etsy-hero-light"');
+  });
+
+  it("the front and the light are labelled one-of-two groups, the current choice on", () => {
+    const markup = draw({ ...MOUNTED, front: "covering", light: "photo" });
+    for (const [group, label, choices] of [
+      [
+        "front",
+        "In front",
+        [
+          ["nothing", "Nothing in front", false],
+          ["covering", "Keep what covers the marker", true],
+        ],
+      ],
+      [
+        "light",
+        "Light",
+        [
+          ["matched", "Match the setting", false],
+          ["photo", "As in the photo", true],
+        ],
+      ],
+    ] as const) {
+      const root = tagOf(markup, `mount-etsy-hero-${group}`);
+      expect(root).toContain(`aria-label="${label}"`);
+      expect(root).toMatch(/role="radiogroup"/);
+      expect(markup).toContain(`>${label}</`);
+      for (const [key, words, on] of choices) {
+        const item = elementOf(markup, `mount-etsy-hero-${group}-${key}`);
+        expect(item).toContain(words);
+        expect(item).toMatch(on ? /data-state="on"/ : /data-state="off"/);
+      }
+    }
   });
 
   it("the status and alert regions are in the page before they have text", () => {
@@ -292,20 +345,25 @@ describe("the mount section, as drawn", () => {
     }
   });
 
-  it("the light and the front toggle and mount again", async () => {
-    draw({ ...MOUNTED, nudge: { dx: 0, dy: 0, size: 0 } });
-    page.clicks["mount-etsy-hero-light"]?.();
-    await Promise.all(page.asked);
-    expect(page.sent).toHaveLength(1);
-    expect(page.sent[0]).toMatchObject({ light: "photo", front: "nothing" });
-
-    page.slots = [];
-    page.sent = [];
-    page.asked = [];
-    draw({ ...MOUNTED, nudge: { dx: 0, dy: 0, size: 0 } });
-    page.clicks["mount-etsy-hero-front"]?.();
-    await Promise.all(page.asked);
-    expect(page.sent[0]).toMatchObject({ front: "covering", light: "matched" });
+  it("each choice of the light and the front mounts again; the current one sends nothing", async () => {
+    const chosen = async (group: string, value: string) => {
+      page.slots = [];
+      page.sent = [];
+      page.asked = [];
+      draw({ ...MOUNTED, nudge: { dx: 0, dy: 0, size: 0 } });
+      page.choose[`mount-etsy-hero-${group}`]?.(value);
+      await Promise.all(page.asked);
+      return page.sent;
+    };
+    const photo = await chosen("light", "photo");
+    expect(photo).toHaveLength(1);
+    expect(photo[0]).toMatchObject({ light: "photo", front: "nothing" });
+    const covering = await chosen("front", "covering");
+    expect(covering).toHaveLength(1);
+    expect(covering[0]).toMatchObject({ front: "covering", light: "matched" });
+    // The choice already on, or a click that turns it off, mounts nothing.
+    expect(await chosen("light", "matched")).toHaveLength(0);
+    expect(await chosen("front", "")).toHaveLength(0);
   });
 
   it("the file holds no raw hex colour", () => {
