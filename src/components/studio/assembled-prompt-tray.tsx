@@ -5,6 +5,7 @@ import { ModelChoice } from "@/components/models/model-choice";
 import { ModelParams } from "@/components/studio/model-params";
 import { canUse, PROVIDER_CAPABILITIES } from "@/domain/capabilities";
 import type { ModelConfig } from "@/domain/model-config";
+import type { ImageSize } from "@/domain/model-defaults";
 import { cn } from "@/lib/utils";
 
 // Collapsible tray: the editable prompt (override of the assembled prompt) + the
@@ -21,6 +22,7 @@ export function AssembledPromptTray({
   onEditModel,
   onEditPrompt,
   video,
+  size,
   testId,
 }: {
   open: boolean;
@@ -32,6 +34,9 @@ export function AssembledPromptTray({
   onEditModel: (patch: Partial<ModelConfig>) => void;
   onEditPrompt: (value: string) => void;
   video?: { durationSec: number; motion: string };
+  // The size a planned frame is asked at (its destination's), so each model
+  // is priced as the queue will price it.
+  size?: ImageSize;
   testId: string;
 }) {
   // Cards only ever `edit` (never `compose`), so the sole provider limit that can
@@ -79,6 +84,7 @@ export function AssembledPromptTray({
             kind={video ? "video" : "image"}
             value={model}
             onChange={(next) => onEditModel(next)}
+            {...(size ? { frame: { aspect: model.aspect, size } } : {})}
           />
           <ModelParams
             model={model}
