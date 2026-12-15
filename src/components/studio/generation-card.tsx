@@ -247,11 +247,15 @@ export function GenerationCard({
         }
         testId={`card-${card.id}`}
       />
-      {queueError || failure ? (
-        <p className="px-4 pb-3 font-mono text-[0.625rem] leading-snug text-fail">
-          {queueError ?? `Last try failed: ${failure}`}
-        </p>
-      ) : null}
+      {/* Mounted before a refusal arrives, so it is announced; in body text,
+          under the button that was refused. */}
+      <p
+        role="alert"
+        data-testid={`card-${card.id}-queue-error`}
+        className="px-4 pb-3 font-sans text-[0.75rem] leading-snug text-fail empty:pb-0"
+      >
+        {queueError ?? (failure ? `Last try failed: ${failure}` : null)}
+      </p>
 
       {recipe.style === "line-art" &&
       card.type === "image" &&
