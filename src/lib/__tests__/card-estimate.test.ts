@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NO_TAKE_ROUTES, takeEstimate } from "@/domain/model-routing";
 import { cardEstimate, estimateHint, sumEstimates } from "@/lib/card-estimate";
 
 const image = {
@@ -62,5 +63,50 @@ describe("a studio card's price", () => {
     expect(
       cardEstimate({ ...image, model: { ...image.model, model: "unpriced" } }),
     ).toBeNull();
+  });
+});
+
+describe("a planned frame's price in the card editor", () => {
+  // What the queue reserves for a planned frame: its destination's size (2K
+  // for Etsy) and the look at the scene when the maker has it on.
+  const look = { typical: 0.002, max: 0.004 };
+  const nanoBanana = {
+    ...image.model,
+    provider: "google" as const,
+    model: "gemini-nano-banana-3",
+  };
+  const frame = (model: typeof image.model | typeof nanoBanana) => ({
+    ...image,
+    id: "etsy.hero",
+    model,
+  });
+
+  it("prices an Etsy frame at 2K, as the queue does, on Google and OpenAI", () => {
+    for (const model of [nanoBanana, image.model]) {
+      const planned = cardEstimate(frame(model), NO_TAKE_ROUTES, {
+        planned: true,
+      });
+      const queued = takeEstimate({ ...model, size: "2k" }, 0, null);
+      expect(planned).toEqual(queued);
+      const studio = cardEstimate(frame(model));
+      expect(planned?.max).toBeGreaterThan(studio?.max ?? Infinity);
+    }
+  });
+
+  it("adds the look at the scene when the maker has it on", () => {
+    const planned = cardEstimate(
+      frame(nanoBanana),
+      { ...NO_TAKE_ROUTES, look },
+      { planned: true },
+    );
+    expect(planned).toEqual(
+      takeEstimate({ ...nanoBanana, size: "2k" }, 0, null, look),
+    );
+  });
+
+  it("leaves a studio card at 1K with no look", () => {
+    expect(
+      cardEstimate(frame(nanoBanana), { ...NO_TAKE_ROUTES, look }),
+    ).toEqual(takeEstimate(nanoBanana, 0, null));
   });
 });

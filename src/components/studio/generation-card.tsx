@@ -22,7 +22,11 @@ import type { MasterAsset } from "@/domain/master-asset";
 import { isActiveJob } from "@/domain/queue";
 import { SEED_BRAND } from "@/domain/seed";
 import type { BaseUnderstanding } from "@/domain/understanding";
-import { cardEstimate, estimateHint } from "@/lib/card-estimate";
+import {
+  cardEstimate,
+  estimateHint,
+  plannedFrameSize,
+} from "@/lib/card-estimate";
 import { assetFilename, downloadAsset } from "@/lib/download";
 import { gradientForSeed } from "@/lib/gradient";
 import { findRecipe, SEED_RECIPES } from "@/lib/recipes";
@@ -127,7 +131,7 @@ export function GenerationCard({
   }
 
   const takeRoutes = useProject((s) => s.takeRoutes);
-  const estimate = cardEstimate(card, takeRoutes);
+  const estimate = cardEstimate(card, takeRoutes, { planned: projectMode });
   const busyLabel =
     job?.status === "queued"
       ? job.attempt >= 1
@@ -217,6 +221,9 @@ export function GenerationCard({
         onEditModel={(patch) => editCardModel(card.id, patch)}
         onEditPrompt={(value) => editCardPrompt(card.id, value)}
         video={card.type === "video" ? card.video : undefined}
+        {...(projectMode && card.type === "image"
+          ? { size: plannedFrameSize(card.id, card.model.aspect) }
+          : {})}
         testId={`card-${card.id}`}
       />
 
@@ -240,11 +247,15 @@ export function GenerationCard({
         }
         testId={`card-${card.id}`}
       />
-      {queueError || failure ? (
-        <p className="px-4 pb-3 font-mono text-[0.625rem] leading-snug text-fail">
-          {queueError ?? `Last try failed: ${failure}`}
-        </p>
-      ) : null}
+      {/* Mounted before a refusal arrives, so it is announced; in body text,
+          under the button that was refused. */}
+      <p
+        role="alert"
+        data-testid={`card-${card.id}-queue-error`}
+        className="px-4 pb-3 font-sans text-[0.75rem] leading-snug text-fail empty:pb-0"
+      >
+        {queueError ?? (failure ? `Last try failed: ${failure}` : null)}
+      </p>
 
       {recipe.style === "line-art" &&
       card.type === "image" &&
