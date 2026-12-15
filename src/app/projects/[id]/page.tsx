@@ -272,6 +272,7 @@ export default makerPage(async function ProjectBoardPage(
         chatHref={
           chatOpen ? `/projects/${board.id}` : `/projects/${board.id}?chat=1`
         }
+        pinned={Boolean(chat)}
       >
         <span className="font-mono text-[0.625rem] text-on-surface-dim">
           project
@@ -280,7 +281,7 @@ export default makerPage(async function ProjectBoardPage(
       {chat ? (
         <div className="flex flex-1">
           <div className="min-w-0 flex-1">{content}</div>
-          <aside className="fixed inset-0 z-40 lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:w-[380px] lg:shrink-0 lg:self-start lg:border-l lg:border-border-soft">
+          <aside className="fixed inset-0 z-40 lg:sticky lg:top-(--projects-header) lg:z-auto lg:h-[calc(100dvh-var(--projects-header))] lg:w-[380px] lg:shrink-0 lg:self-start lg:border-l lg:border-border-soft">
             <ChatPanel
               data={chat}
               projectId={board.id}

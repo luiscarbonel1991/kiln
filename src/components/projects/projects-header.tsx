@@ -1,6 +1,7 @@
 import { MessageCircle, Palette, Plus, Settings2, Store } from "lucide-react";
 import Link from "next/link";
 import { SignOutButton } from "@/components/account/sign-out-button";
+import { cn } from "@/lib/utils";
 
 // Header for the project pages: the wordmark (the maker's projects), the chat, the
 // studio, Shops, Settings, a "New project" entry and the account. Same chrome as the
@@ -8,12 +9,22 @@ import { SignOutButton } from "@/components/account/sign-out-button";
 export function ProjectsHeader({
   children,
   chatHref = "/chat",
+  pinned = false,
 }: {
   children?: React.ReactNode;
   chatHref?: string;
+  // Stays at the top on a wide screen, so a column pinned beside the page
+  // (the project's chat) fits under it whether the page is scrolled or not.
+  pinned?: boolean;
 }) {
   return (
-    <header className="flex items-center justify-between border-b border-border-soft bg-card/70 px-6 py-4 backdrop-blur-md sm:px-8">
+    <header
+      data-pinned={pinned || undefined}
+      className={cn(
+        "flex h-(--projects-header) items-center justify-between border-b border-border-soft bg-card/70 px-6 backdrop-blur-md sm:px-8",
+        pinned && "lg:sticky lg:top-0 lg:z-30",
+      )}
+    >
       <div className="flex items-center gap-5">
         <Link
           href="/projects"

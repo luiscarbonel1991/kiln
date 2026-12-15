@@ -335,6 +335,9 @@
   /* what a check read, and errors: never the action's terracotta */
   --pass: #2c6a51; /* pine — a take that passed its check */
   --fail: #a8233f; /* crimson — a take that failed, an error, a removal */
+
+  /* the projects header's height: a column pinned beside it is sized against it */
+  --projects-header: 3.8125rem;
 }
 
 @layer base {
@@ -343,6 +346,10 @@
   }
   html {
     @apply font-sans;
+  }
+  /* a pinned header must not cover what a link scrolls to */
+  html:has(header[data-pinned]) {
+    scroll-padding-top: var(--projects-header);
   }
   body {
     @apply bg-background text-foreground;
