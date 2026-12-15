@@ -265,6 +265,12 @@ describe("composeMount", () => {
     const product = plate(PLATE.w, PLATE.h);
     const c = copyOf(base);
     compose({ canvas: c, product, place: PLATE });
+    // Misses are collected and asserted once: an expect per pixel of a
+    // 400 x 360 canvas runs past the time limit on a loaded runner.
+    const misses: string[] = [];
+    const miss = (x: number, y: number, what: string) => {
+      if (misses.length < 20) misses.push(`${x},${y}: ${what}`);
+    };
     let near = 0;
     let far = 0;
     for (let y = 0; y < H; y++) {
@@ -272,14 +278,9 @@ describe("composeMount", () => {
         const d = distance(x, y, PLATE);
         if (d === 0) {
           const i = ((y - PLATE.y) * PLATE.w + (x - PLATE.x)) * 3;
-          const own: Rgb = [
-            product.rgb[i],
-            product.rgb[i + 1],
-            product.rgb[i + 2],
-          ];
           const got = at(c, x, y);
           for (const k of [0, 1, 2]) {
-            expect(got[k]).toBeGreaterThanOrEqual(own[k] - 1);
+            if (got[k] < product.rgb[i + k] - 1) miss(x, y, "product darkened");
           }
           continue;
         }
@@ -287,25 +288,26 @@ describe("composeMount", () => {
         const got = at(c, x, y);
         // Never darker than 0.35 of the setting, never lighter.
         for (const k of [0, 1, 2]) {
-          expect(got[k]).toBeGreaterThanOrEqual(Math.floor(was[k] * 0.65) - 1);
-          expect(got[k]).toBeLessThanOrEqual(was[k] + 1);
+          if (got[k] < Math.floor(was[k] * 0.65) - 1) miss(x, y, "past 0.35");
+          if (got[k] > was[k] + 1) miss(x, y, "lighter");
         }
         // Along each side, away from the corners.
         const alongSide =
           (x >= PLATE.x + 10 && x < PLATE.x + PLATE.w - 10) ||
           (y >= PLATE.y + 10 && y < PLATE.y + PLATE.h - 10);
         if (d <= 2 && alongSide) {
-          expect(mean(got)).toBeLessThanOrEqual(mean(was) * 0.92);
+          if (mean(got) > mean(was) * 0.92) miss(x, y, "under 8 % darker");
           near++;
         }
         if (d > 4 * SHADOW.radiusPx) {
           for (const k of [0, 1, 2]) {
-            expect(Math.abs(got[k] - was[k])).toBeLessThanOrEqual(1);
+            if (Math.abs(got[k] - was[k]) > 1) miss(x, y, "touched far out");
           }
           far++;
         }
       }
     }
+    expect(misses).toEqual([]);
     expect(near).toBeGreaterThan(500);
     expect(far).toBeGreaterThan(50_000);
   });
