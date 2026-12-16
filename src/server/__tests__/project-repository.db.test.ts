@@ -326,10 +326,13 @@ describe.skipIf(!enabled)("project repository (database)", async () => {
       masterAssetUrl: master.assetUrl,
     });
     expect(cards[0].request.model.provider).toBe("openai");
+    // A mode no other test claims: the worker runs only this batch, and no
+    // other file's claim takes it. Any mode but live runs as the mock does.
+    const mode = "end-to-end-test" as never;
     await queueRepo.enqueueBatch({
       makerId: maker.id,
       projectId: id,
-      mode: "mock",
+      mode,
       model,
       jobs: cards.map((c) => ({
         cardId: c.cardId,
@@ -338,7 +341,7 @@ describe.skipIf(!enabled)("project repository (database)", async () => {
       })),
     });
     const worker = createWorker({
-      mode: "mock",
+      mode,
       concurrency: 2,
       leaseSec: 60,
       renewMs: 60_000,

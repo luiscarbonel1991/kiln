@@ -136,12 +136,15 @@ describe.skipIf(!enabled)(
     });
 
     it("mock batches skip the cap and a mock worker never claims live jobs", async () => {
+      // Only a live batch is capped. A mode no other test claims, so the claim
+      // below sees only this row, not another file's mock jobs.
+      const mode = "mock-cap-test" as never;
       await repo.enqueueBatch({
         ...base(),
-        mode: "mock",
+        mode,
         jobs: [job("e", 5_000_000)],
       });
-      const mock = await repo.claimJobs("mock", 10, 60);
+      const mock = await repo.claimJobs(mode, 10, 60);
       expect(mock.map((j) => j.cardId)).toEqual(["q.e"]);
       expect(
         await repo.completeJob(
