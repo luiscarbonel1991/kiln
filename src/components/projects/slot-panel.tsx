@@ -1,0 +1,485 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import type {
+  ModelValue,
+  ProviderNote,
+} from "@/components/models/model-choice";
+import {
+  ApproveButton,
+  SlotOrder,
+  SlotSwitch,
+} from "@/components/projects/board-actions";
+import { UNVERIFIED_TITLE } from "@/components/projects/board-colours";
+import { ControlRow } from "@/components/projects/control-row";
+import { GoToFrame } from "@/components/projects/project-studio";
+import { SlotModel } from "@/components/projects/slot-model";
+import { SlotSetting } from "@/components/projects/slot-setting";
+import { SlotTune, TakeButton } from "@/components/projects/slot-tune";
+import { TakeCheckChips } from "@/components/projects/take-check";
+import { VideoControls } from "@/components/projects/video-controls";
+import { Button, buttonVariants } from "@/components/ui/button";
+import type { ImageSize } from "@/domain/model-defaults";
+import type { Route } from "@/domain/model-routing";
+import type { PlanSlot, SlotView, VideoSettings } from "@/domain/plan";
+import type { TakeCheck } from "@/domain/qc";
+import type { FrameSettingView } from "@/lib/setting-words";
+import type { TuneView } from "@/lib/slot-tune";
+import { cn } from "@/lib/utils";
+
+const NOTE = "font-sans text-[0.78rem] leading-snug";
+const LINK =
+  "font-sans text-[0.8rem] font-semibold text-on-surface-mid hover:text-foreground hover:underline";
+
+// The chosen frame's panel, beside its print: what it is for, what is known
+// about its take, every choice it takes, and at the foot the one thing to do
+// next (approve it, make it, take it again).
+export function SlotPanel({
+  projectId,
+  productId,
+  destinationId,
+  slot,
+  cardId,
+  position,
+  state,
+  view,
+  tune,
+  make,
+  refused = null,
+  waitsFor = null,
+  hasReference,
+  look,
+  check,
+  blocked,
+  order,
+  video,
+  model,
+  frame,
+  notes,
+  setting = null,
+  composed = null,
+  mark,
+  cost,
+  ranOn,
+}: {
+  projectId: string;
+  productId: string;
+  destinationId: string;
+  slot: PlanSlot;
+  cardId: string;
+  position: string;
+  // Its state in a word.
+  state: string;
+  view: SlotView;
+  // The scene's knobs (a slot planned with them), else null.
+  tune: TuneView | null;
+  // The price of a waiting scene's first take, as the batch has it; null when
+  // it is not waiting, or the queue would refuse it now.
+  make: { typical: number; max: number } | null;
+  // Why the queue would refuse a waiting scene now; else null.
+  refused?: string | null;
+  // The scene it is made from, or repeats, while that one is not approved.
+  waitsFor?: { destinationId: string; slotKey: string; name: string } | null;
+  hasReference: boolean;
+  // The scene's look when it is not the project's, and its colour when
+  // nothing real backs it; else null.
+  look: {
+    own: string | null;
+    unverified: string | null;
+    // What in the product's text contradicts the frame's colour.
+    textWarning: string | null;
+  };
+  // What Kiln read in the shown take (null: never checked); undefined
+  // when no job made it.
+  check?: TakeCheck | null;
+  // Why the card's provider cannot take a paid call now; else null.
+  blocked: string | null;
+  order: { place: number; last: number; firstLabel: string } | null;
+  video: {
+    settings: VideoSettings;
+    scenes: { key: string; label: string }[];
+    rendered: boolean;
+    month: { line: string } | { ask: string };
+    route: Route | null;
+  } | null;
+  model: ModelValue | null;
+  // The frame its model picker prices at: its aspect and the size its
+  // destination asks for.
+  frame?: { aspect?: string; size?: ImageSize };
+  notes: ProviderNote[];
+  // The frame's setting alone (a frame set in a place), else null.
+  setting?: FrameSettingView | null;
+  // The setting's model label when Kiln composed the shown take from the
+  // product's photo; it has no check of its own.
+  composed?: string | null;
+  // A note on what the print shows ("earlier version of the product").
+  mark?: string;
+  // What the frame has cost so far, its takes included ("$0.12 · 2 takes").
+  cost?: string;
+  // Its latest take moved down its route: the model it ran on, from which,
+  // and why (never switched unseen).
+  ranOn?: { label: string; from: string; reason: string };
+}) {
+  const ids = { projectId, destinationId, slotKey: slot.key };
+  const off = view.state === "off";
+  const scene = slot.fill === "scene";
+  const taken =
+    view.state === "to-review" ||
+    view.state === "approved" ||
+    view.state === "delivered";
+  const busy =
+    view.inBatch === true ||
+    view.state === "generating" ||
+    view.state === "retrying";
+  const toggle = <SlotSwitch {...ids} off={off} />;
+
+  const facts: ReactNode[] = [];
+  if (mark) {
+    facts.push(
+      <span key="mark" className="text-prov-brand">
+        {mark}
+      </span>,
+    );
+  }
+  if (scene && look.own) {
+    facts.push(
+      <span
+        key="look"
+        data-testid={`slot-look-${cardId}`}
+        className="text-prov-brand"
+      >
+        in {look.own}
+      </span>,
+    );
+  }
+  if (scene && look.unverified) {
+    facts.push(
+      <span
+        key="unverified"
+        title={UNVERIFIED_TITLE}
+        data-testid="unverified-look"
+        className="text-prov-brand"
+      >
+        unverified look · {look.unverified}
+      </span>,
+    );
+  }
+  if (scene && look.textWarning) {
+    facts.push(
+      <span
+        key="text-warning"
+        data-testid={`slot-text-warning-${cardId}`}
+        className="text-fail"
+      >
+        {look.textWarning}
+      </span>,
+    );
+  }
+  if (scene && slot.key === "scale") {
+    // Plans from before M4 kept an AI scale scene; its size cue can lie
+    // (new plans draw the scale exactly).
+    facts.push(
+      <span key="scale" className="text-prov-brand">
+        AI scale · unverified
+      </span>,
+    );
+  }
+  if (scene && taken && composed) {
+    facts.push(
+      <span
+        key="composed"
+        data-testid={`slot-composed-${cardId}`}
+        className="text-prov-image [overflow-wrap:anywhere]"
+      >
+        composed · your photo on a {composed} setting
+      </span>,
+    );
+  } else if (scene && taken && check !== undefined) {
+    facts.push(
+      <TakeCheckChips key="check" {...ids} cardId={cardId} check={check} />,
+    );
+  }
+  if (cost) {
+    facts.push(
+      <span key="cost" data-testid="frame-cost" className="text-on-surface-mid">
+        {cost}
+      </span>,
+    );
+  }
+  if (ranOn) {
+    facts.push(
+      <span key="ran-on" data-testid="frame-ran-on" className="text-prov-image">
+        {ranOn.label} · from {ranOn.from}: {ranOn.reason}
+      </span>,
+    );
+  }
+
+  const ordering = order ? (
+    <ControlRow label="Order">
+      <SlotOrder {...ids} {...order} />
+    </ControlRow>
+  ) : null;
+  const modelRow =
+    hasReference && model ? (
+      <ControlRow label="Model" top>
+        <SlotModel
+          projectId={projectId}
+          cardId={cardId}
+          kind="image"
+          value={model}
+          notes={notes}
+          frame={frame}
+          disabled={busy}
+        />
+      </ControlRow>
+    ) : null;
+  const settingRow = setting ? (
+    <ControlRow label="Setting">
+      <SlotSetting {...ids} setting={setting} />
+    </ControlRow>
+  ) : null;
+  const testRow = tune?.testTake ? (
+    <ControlRow
+      label="Try it first"
+      note="Low quality, to check the direction. Never approved."
+    >
+      <TakeButton
+        projectId={projectId}
+        cardId={cardId}
+        price={tune.testTake}
+        label="Test take"
+        test
+        testId={`tune-${destinationId}-${slot.key}-test-take`}
+      />
+    </ControlRow>
+  ) : null;
+
+  // What the frame shows is not made here: a line says where it comes from.
+  const source =
+    slot.fill === "exact"
+      ? "Drawn from your product, free. It changes when the product does."
+      : slot.fill === "photo"
+        ? "Your own photo, kept as it is."
+        : slot.fill === "shared"
+          ? "Free: it repeats a scene you approve once."
+          : null;
+
+  // The one thing to do next, then what else the frame can do.
+  const decide =
+    (scene || slot.fill === "video") && taken && !view.test ? (
+      <ApproveButton {...ids} approved={view.state !== "to-review"} />
+    ) : null;
+  const take =
+    scene && tune?.take ? (
+      <TakeButton
+        projectId={projectId}
+        cardId={cardId}
+        price={tune.take}
+        label={view.test ? "Make the full take" : "Take it again"}
+        variant={view.test ? "default" : "accent"}
+        testId={`tune-${destinationId}-${slot.key}-take`}
+      />
+    ) : scene && make ? (
+      <TakeButton
+        projectId={projectId}
+        cardId={cardId}
+        price={make}
+        label="Generate this scene"
+        variant="default"
+        testId={`slot-${destinationId}-${slot.key}-generate`}
+      />
+    ) : null;
+  const refusal =
+    scene && (view.state === "to-review" || view.state === "queued")
+      ? (blocked ?? (waitsFor || busy ? null : refused))
+      : null;
+
+  return (
+    <section
+      aria-label={slot.label}
+      data-testid={`slot-${destinationId}-${slot.key}`}
+      data-state={view.state}
+      className="flex min-h-0 flex-col rounded-card bg-card shadow-card studio:h-full"
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 p-5 studio:overflow-y-auto">
+        <header className="flex flex-col gap-1">
+          <p className="font-sans text-[0.8rem] text-on-surface-mid">
+            {position}
+            {off ? null : (
+              <>
+                ,{" "}
+                <span
+                  className={cn(
+                    view.state === "to-review" && "font-semibold text-primary",
+                    view.failed && "font-semibold text-fail",
+                  )}
+                >
+                  {state}
+                </span>
+              </>
+            )}
+          </p>
+          <h2
+            className="font-serif text-[1.375rem] leading-tight text-foreground"
+            style={{ fontVariationSettings: "'opsz' 40" }}
+          >
+            {slot.label}
+          </h2>
+          <p className="font-sans text-[0.85rem] leading-snug text-on-surface-mid">
+            {slot.purpose}
+          </p>
+        </header>
+
+        {off ? (
+          <p className={cn(NOTE, "text-on-surface-mid")}>
+            Switched off: it is not exported, and nothing is made for it.
+          </p>
+        ) : (
+          <>
+            {view.failed && view.error ? (
+              <p
+                data-testid={`slot-error-${cardId}`}
+                className={cn(NOTE, "text-fail [overflow-wrap:anywhere]")}
+              >
+                Failed: {view.error}
+              </p>
+            ) : null}
+            {view.state === "to-review" && view.test ? (
+              <p
+                data-testid={`slot-test-${cardId}`}
+                className={cn(NOTE, "text-prov-brand")}
+              >
+                A test take, at low quality. Make the full take to approve it.
+              </p>
+            ) : null}
+            {facts.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-field bg-surface-soft px-3 py-2.5 font-mono text-[0.68rem] leading-snug">
+                {facts}
+              </div>
+            ) : null}
+            {source ? (
+              <p className={cn(NOTE, "text-on-surface-mid")}>{source}</p>
+            ) : null}
+            {scene && tune ? (
+              <SlotTune {...ids} tune={tune}>
+                {modelRow}
+                {settingRow}
+                {ordering}
+                {testRow}
+              </SlotTune>
+            ) : (
+              <div className="flex flex-col gap-2.5 empty:hidden">
+                {scene ? modelRow : null}
+                {scene ? settingRow : null}
+                {slot.fill === "video" && video && model ? (
+                  <VideoControls
+                    {...ids}
+                    cardId={cardId}
+                    model={model}
+                    notes={notes}
+                    settings={video.settings}
+                    scenes={video.scenes}
+                    busy={busy}
+                    rendered={video.rendered}
+                    month={video.month}
+                    route={video.route}
+                    blocked={blocked}
+                  />
+                ) : null}
+                {ordering}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <footer className="flex flex-col gap-2 border-border-soft border-t px-5 pt-3.5 pb-3">
+        {off ? (
+          <div className="flex justify-center">{toggle}</div>
+        ) : (
+          <>
+            {(scene || slot.fill === "video") && !hasReference ? (
+              <p className={cn(NOTE, "text-on-surface-mid")}>
+                It needs one photo of the product first: add it above.
+              </p>
+            ) : null}
+            {busy ? (
+              <p className={cn(NOTE, "text-on-surface-mid")}>
+                In progress. You can leave this page.
+              </p>
+            ) : null}
+            {waitsFor && !taken && !busy ? (
+              <div className="flex flex-col gap-2">
+                <p className={cn(NOTE, "text-on-surface-mid")}>
+                  {scene
+                    ? `It is made from ${waitsFor.name}: approve that one first.`
+                    : `It repeats ${waitsFor.name}, once you approve it there.`}
+                </p>
+                <GoToFrame
+                  destinationId={waitsFor.destinationId}
+                  slotKey={waitsFor.slotKey}
+                  testId={`slot-${destinationId}-${slot.key}-go-to-source`}
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "lg" }),
+                    "h-auto min-h-9 whitespace-normal rounded-pill py-2 font-semibold",
+                  )}
+                >
+                  Go to {waitsFor.name}
+                </GoToFrame>
+              </div>
+            ) : null}
+            {refusal ? (
+              <p
+                data-testid={`tune-${destinationId}-${slot.key}-blocked`}
+                className={cn(NOTE, "text-fail")}
+              >
+                {refusal}
+              </p>
+            ) : null}
+            {slot.fill === "exact" ? (
+              <Button
+                asChild
+                size="lg"
+                variant="outline"
+                className="rounded-pill font-semibold"
+                data-testid={`slot-${destinationId}-${slot.key}-edit-product`}
+              >
+                <Link
+                  href={`/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}`)}`}
+                >
+                  Edit product
+                </Link>
+              </Button>
+            ) : null}
+            {decide || take ? (
+              <div className="flex flex-col gap-2">
+                {decide ? <div className="flex">{decide}</div> : null}
+                {take}
+              </div>
+            ) : null}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              {scene || slot.fill === "video" ? (
+                <Link
+                  href={`/projects/${projectId}?chat=1&ask=${encodeURIComponent(cardId)}`}
+                  scroll={false}
+                  data-testid={`slot-${destinationId}-${slot.key}-ask`}
+                  className={LINK}
+                >
+                  Ask Kiln
+                </Link>
+              ) : null}
+              {scene && hasReference ? (
+                <Link
+                  href={`/projects/${projectId}/editor?card=${encodeURIComponent(cardId)}`}
+                  className={LINK}
+                >
+                  Open in editor
+                </Link>
+              ) : null}
+              {view.inBatch ? null : toggle}
+            </div>
+          </>
+        )}
+      </footer>
+    </section>
+  );
+}

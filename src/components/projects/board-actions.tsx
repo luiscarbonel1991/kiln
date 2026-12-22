@@ -1,17 +1,6 @@
 "use client";
 
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Eye,
-  EyeOff,
-  ImagePlus,
-  Loader2,
-  PackageCheck,
-  Star,
-  Undo2,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, ImagePlus, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import {
   addReferenceAction,
@@ -24,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { FilePick } from "@/components/ui/file-pick";
 import { downloadAsset } from "@/lib/download";
 import { plural } from "@/lib/plural";
-import { cn } from "@/lib/utils";
 
 export function ApproveButton({
   projectId,
@@ -40,8 +28,9 @@ export function ApproveButton({
   const [pending, startTransition] = useTransition();
   return (
     <Button
-      variant={approved ? "ghost" : "secondary"}
-      size="xs"
+      variant={approved ? "outline" : "default"}
+      size="lg"
+      className="flex-1 rounded-pill font-semibold"
       data-testid={`slot-${destinationId}-${slotKey}-approve`}
       disabled={pending}
       onClick={() =>
@@ -55,13 +44,7 @@ export function ApproveButton({
         )
       }
     >
-      {pending ? (
-        <Loader2 className="animate-spin" />
-      ) : approved ? (
-        <Undo2 />
-      ) : (
-        <Check />
-      )}
+      {pending ? <Loader2 className="animate-spin" /> : null}
       {approved ? "Undo approval" : "Approve"}
     </Button>
   );
@@ -85,8 +68,9 @@ export function SlotSwitch({
   return (
     <span className="inline-flex flex-col gap-0.5">
       <Button
-        variant="ghost"
-        size="xs"
+        variant={off ? "default" : "ghost"}
+        size={off ? "lg" : "sm"}
+        className={off ? "rounded-pill px-6 font-semibold" : undefined}
         data-testid={`slot-${destinationId}-${slotKey}-switch`}
         disabled={pending}
         onClick={() =>
@@ -101,27 +85,12 @@ export function SlotSwitch({
           })
         }
       >
-        {pending ? (
-          <Loader2 className="animate-spin" />
-        ) : off ? (
-          <Eye />
-        ) : (
-          <EyeOff />
-        )}
-        {/* Both labels take the room, one hidden: the button keeps its width,
-            so switching never re-wraps the caption under the cursor. */}
-        <span className="grid">
-          <span className={cn("col-start-1 row-start-1", off && "invisible")}>
-            Switch off
-          </span>
-          <span className={cn("col-start-1 row-start-1", !off && "invisible")}>
-            Switch on
-          </span>
-        </span>
+        {pending ? <Loader2 className="animate-spin" /> : null}
+        {off ? "Switch it on" : "Switch off"}
       </Button>
-      {error ? (
-        <span className="font-mono text-[0.6rem] text-fail">{error}</span>
-      ) : null}
+      <span role="alert" className="font-sans text-[0.75rem] text-fail">
+        {error}
+      </span>
     </span>
   );
 }
@@ -183,10 +152,11 @@ export function DeliverButton({
   const [message, setMessage] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   return (
-    <div className="flex flex-col gap-1.5 pt-2">
+    <div className="flex flex-col gap-1.5">
       <Button
-        variant={delivered ? "secondary" : "default"}
-        size="sm"
+        variant={delivered ? "outline" : "default"}
+        size="lg"
+        className="rounded-pill font-semibold"
         data-testid={`deliver-${destinationId}`}
         disabled={pending || blocker !== null}
         onClick={() =>
@@ -211,20 +181,19 @@ export function DeliverButton({
           })
         }
       >
-        {pending ? <Loader2 className="animate-spin" /> : <PackageCheck />}
+        {pending ? <Loader2 className="animate-spin" /> : null}
         {pending
           ? "Exporting…"
           : delivered
             ? `Export ${destinationName} again (.zip)`
             : `Export ${destinationName} (.zip)`}
       </Button>
-      {blocker || message ? (
-        <p
-          className={`font-mono text-[0.6rem] leading-snug ${failed ? "text-fail" : "text-on-surface-mid"}`}
-        >
-          {message ?? blocker}
-        </p>
-      ) : null}
+      <p
+        aria-live="polite"
+        className={`font-sans text-[0.78rem] leading-snug ${failed ? "text-fail" : "text-on-surface-mid"}`}
+      >
+        {message ?? blocker}
+      </p>
     </div>
   );
 }
@@ -256,18 +225,18 @@ export function SlotOrder({
       {place > 0 ? (
         <Button
           variant="ghost"
-          size="xs"
+          size="sm"
           data-testid={`slot-${destinationId}-${slotKey}-first`}
           disabled={pending}
           onClick={() => move("first")}
         >
-          {pending ? <Loader2 className="animate-spin" /> : <Star />}
+          {pending ? <Loader2 className="animate-spin" /> : null}
           {firstLabel}
         </Button>
       ) : null}
       <Button
         variant="ghost"
-        size="xs"
+        size="sm"
         aria-label="Move earlier"
         title="Move earlier"
         data-testid={`slot-${destinationId}-${slotKey}-earlier`}
@@ -278,7 +247,7 @@ export function SlotOrder({
       </Button>
       <Button
         variant="ghost"
-        size="xs"
+        size="sm"
         aria-label="Move later"
         title="Move later"
         data-testid={`slot-${destinationId}-${slotKey}-later`}

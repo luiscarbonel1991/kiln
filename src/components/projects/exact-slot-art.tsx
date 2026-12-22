@@ -48,10 +48,14 @@ export function ExactSlotArt({
   view,
   aspect,
   plate,
+  ids = "",
 }: {
   view: ExactView;
   aspect?: string;
   plate?: PlateImage | null;
+  // Keeps the drawing's ids its own when a page shows it more than once: a
+  // reference into a hidden copy draws nothing.
+  ids?: string;
 }) {
   const height = heightFor(aspect);
   return (
@@ -68,7 +72,7 @@ export function ExactSlotArt({
         <rect width={WIDTH} height={height} fill={INK.card} />
       )}
       {view.kind === "colour-grid" ? (
-        <ColourGrid view={view} height={height} />
+        <ColourGrid view={view} height={height} ids={ids} />
       ) : null}
       {view.kind === "size-spec" ? (
         <SizeSpec view={view} height={height} plate={plate ?? null} />
@@ -103,9 +107,11 @@ function Title({ text, y = 58 }: { text: string; y?: number }) {
 function ColourGrid({
   view,
   height,
+  ids,
 }: {
   view: Extract<ExactView, { kind: "colour-grid" }>;
   height: number;
+  ids: string;
 }) {
   const layout = colourGridLayout({
     names: view.swatches.map((s) => s.name),
@@ -123,7 +129,7 @@ function ColourGrid({
         // A colour with a material sample shows the material itself (its
         // photo, cropped to the square), not a flat fill.
         const sample = isRenderableUrl(s.swatchUrl) ? s.swatchUrl : null;
-        const pattern = `swatch-${i}-${s.key}`;
+        const pattern = `${ids}swatch-${i}-${s.key}`;
         return (
           <g key={s.key} opacity={s.inStock ? 1 : 0.45}>
             {sample ? (

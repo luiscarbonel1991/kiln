@@ -6,6 +6,21 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* The project page side by side (a frame, its controls): from a laptop's width,
+   or a wider one when the chat takes 380px of it. */
+@custom-variant studio {
+  @media (width >= 64rem) {
+    &:where([data-studio="full"], [data-studio="full"] *) {
+      @slot;
+    }
+  }
+  @media (width >= 86rem) {
+    &:where([data-studio="chat"], [data-studio="chat"] *) {
+      @slot;
+    }
+  }
+}
+
 /*
  * Kiln — Studio design system. The tokens in this file are the binding visual spec.
  * shadcn (radix-nova) semantic tokens are mapped to DESIGN tokens (hex). --primary and

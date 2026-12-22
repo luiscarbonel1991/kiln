@@ -1,6 +1,6 @@
 "use client";
 
-import { Film, Loader2, Plus } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import { useState, useTransition } from "react";
 import {
   addVideoAction,
@@ -12,6 +12,7 @@ import type {
   ModelValue,
   ProviderNote,
 } from "@/components/models/model-choice";
+import { ControlRow } from "@/components/projects/control-row";
 import { monthFitLine, useMonthFit } from "@/components/projects/month-fit";
 import { SlotModel } from "@/components/projects/slot-model";
 import { Button } from "@/components/ui/button";
@@ -132,48 +133,51 @@ export function VideoControls({
   const frameLabel =
     scenes.find((s) => s.key === settings.from)?.label ?? "an approved scene";
   const pill = (active: boolean) =>
-    `rounded-pill border px-2.5 py-0.5 font-sans text-[0.68rem] transition-colors disabled:opacity-50 ${
+    `rounded-pill border px-2.5 py-0.5 font-sans text-[0.78rem] transition-colors disabled:opacity-50 ${
       active
         ? "border-primary bg-primary text-primary-foreground"
         : "border-border-soft bg-secondary text-foreground hover:border-primary"
     }`;
   return (
-    <div className="flex w-full flex-col gap-1.5">
-      <fieldset className="flex flex-wrap gap-1">
-        <legend className="sr-only">Who makes the video</legend>
-        <button
-          type="button"
-          aria-pressed={!settings.stills}
-          data-testid={`video-${destinationId}-${slotKey}-by-model`}
-          disabled={pending || busy}
-          onClick={() => choose({ stills: false })}
-          className={pill(!settings.stills)}
-        >
-          A model
-        </button>
-        <button
-          type="button"
-          aria-pressed={settings.stills}
-          data-testid={`video-${destinationId}-${slotKey}-stills`}
-          disabled={pending || busy}
-          onClick={() => choose({ stills: true })}
-          className={pill(settings.stills)}
-        >
-          Stills in motion · free
-        </button>
-      </fieldset>
+    <div className="flex w-full flex-col gap-2.5">
+      <ControlRow label="Made with">
+        <fieldset className="flex flex-wrap gap-1">
+          <legend className="sr-only">Who makes the video</legend>
+          <button
+            type="button"
+            aria-pressed={!settings.stills}
+            data-testid={`video-${destinationId}-${slotKey}-by-model`}
+            disabled={pending || busy}
+            onClick={() => choose({ stills: false })}
+            className={pill(!settings.stills)}
+          >
+            A model
+          </button>
+          <button
+            type="button"
+            aria-pressed={settings.stills}
+            data-testid={`video-${destinationId}-${slotKey}-stills`}
+            disabled={pending || busy}
+            onClick={() => choose({ stills: true })}
+            className={pill(settings.stills)}
+          >
+            Stills in motion · free
+          </button>
+        </fieldset>
+      </ControlRow>
       {settings.stills ? null : (
-        <SlotModel
-          projectId={projectId}
-          cardId={cardId}
-          kind="video"
-          value={model}
-          notes={notes}
-          disabled={pending || busy}
-        />
+        <ControlRow label="Model" top>
+          <SlotModel
+            projectId={projectId}
+            cardId={cardId}
+            kind="video"
+            value={model}
+            notes={notes}
+            disabled={pending || busy}
+          />
+        </ControlRow>
       )}
-      <div className="flex flex-col gap-0.5 font-mono text-[0.58rem] text-on-surface-mid">
-        Starts from
+      <ControlRow label="Starts from">
         <OptionSelect
           aria-label="Starts from"
           data-testid={`video-${destinationId}-${slotKey}-starts-from`}
@@ -185,13 +189,9 @@ export function VideoControls({
           onChange={(from) => choose({ from })}
           options={scenes.map((s) => ({ value: s.key, label: s.label }))}
         />
-      </div>
-      <div
-        className={
-          settings.stills ? "grid gap-1.5" : "grid grid-cols-2 gap-1.5"
-        }
-      >
-        {settings.stills ? null : (
+      </ControlRow>
+      {settings.stills ? null : (
+        <ControlRow label="Motion">
           <OptionSelect
             aria-label="Motion"
             data-testid={`video-${destinationId}-${slotKey}-motion`}
@@ -203,7 +203,9 @@ export function VideoControls({
               label: m.label,
             }))}
           />
-        )}
+        </ControlRow>
+      )}
+      <ControlRow label="Length">
         <OptionSelect
           aria-label="Length"
           data-testid={`video-${destinationId}-${slotKey}-length`}
@@ -215,28 +217,31 @@ export function VideoControls({
             label: `${s} s`,
           }))}
         />
-      </div>
-      <OptionSelect
-        aria-label="Orientation"
-        data-testid={`video-${destinationId}-${slotKey}-orientation`}
-        value={settings.orientation}
-        disabled={pending || busy}
-        onChange={(orientation) => choose({ orientation })}
-        options={ORIENTATIONS}
-      />
+      </ControlRow>
+      <ControlRow label="Orientation">
+        <OptionSelect
+          aria-label="Orientation"
+          data-testid={`video-${destinationId}-${slotKey}-orientation`}
+          value={settings.orientation}
+          disabled={pending || busy}
+          onChange={(orientation) => choose({ orientation })}
+          options={ORIENTATIONS}
+        />
+      </ControlRow>
       {settings.stills ? (
         <>
           <Button
-            variant="secondary"
-            size="xs"
+            variant="outline"
+            size="lg"
+            className="rounded-pill font-semibold"
             data-testid={`video-${destinationId}-${slotKey}-make-stills`}
             disabled={pending || busy || !settings.startFrame}
             onClick={makeStills}
           >
-            {pending ? <Loader2 className="animate-spin" /> : <Film />}
+            {pending ? <Loader2 className="animate-spin" /> : null}
             {rendered ? "Make it again · free" : "Make the video · free"}
           </Button>
-          <span className="font-sans text-[0.68rem] leading-snug text-on-surface-mid">
+          <span className="font-sans text-[0.75rem] leading-snug text-on-surface-mid">
             Kiln shows each approved scene with a slow zoom and slides to the
             next, starting from {frameLabel}: no model, no audio, nothing paid.
           </span>
@@ -244,8 +249,9 @@ export function VideoControls({
       ) : null}
       <Button
         hidden={settings.stills}
-        variant="secondary"
-        size="xs"
+        variant="outline"
+        size="lg"
+        className="rounded-pill font-semibold"
         data-testid={`video-${destinationId}-${slotKey}-generate`}
         disabled={
           pending ||
@@ -257,14 +263,14 @@ export function VideoControls({
         title={blocked ?? undefined}
         onClick={() => setConfirming(true)}
       >
-        {pending ? <Loader2 className="animate-spin" /> : <Film />}
-        {rendered ? "Re-roll video" : "Generate video"}
+        {pending ? <Loader2 className="animate-spin" /> : null}
+        {rendered ? "Make it again" : "Generate the video"}
         {usd === null ? "" : ` · ${money(usd)}`}
       </Button>
       {blocked && !settings.stills ? (
         <span
           data-testid={`video-${destinationId}-${slotKey}-blocked`}
-          className="font-sans text-[0.68rem] leading-snug text-fail"
+          className="font-sans text-[0.75rem] leading-snug text-fail"
         >
           {blocked}
         </span>
@@ -343,7 +349,7 @@ export function VideoControls({
             disabled={pending || overCap || (ask !== null && fit !== "fits")}
             onClick={generate}
           >
-            {pending ? <Loader2 className="animate-spin" /> : <Film />}
+            {pending ? <Loader2 className="animate-spin" /> : null}
             Generate · {usd === null ? "" : money(usd)}
           </Button>
         </div>
@@ -365,8 +371,8 @@ export function AddVideoButton({
   return (
     <span className="inline-flex items-center gap-2">
       <Button
-        variant="ghost"
-        size="xs"
+        variant="outline"
+        size="sm"
         data-testid={`video-${destinationId}-add`}
         disabled={pending}
         onClick={() =>

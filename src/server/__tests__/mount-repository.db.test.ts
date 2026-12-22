@@ -684,7 +684,7 @@ describe.skipIf(!enabled)(
       await refused(
         a,
         () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
-        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level in Tune, then make another setting.",
+        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.",
       );
     });
 

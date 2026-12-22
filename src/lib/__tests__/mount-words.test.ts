@@ -118,7 +118,7 @@ describe("the mount section's words", () => {
     const angle = section({ refusal: "angle" });
     expect(angle.state).toBe("refused");
     expect(angle.lines).toEqual([
-      "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level in Tune, then make another setting.",
+      "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.",
     ]);
     expect(angle.start).toBeNull();
 

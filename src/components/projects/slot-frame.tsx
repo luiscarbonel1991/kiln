@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { PrintZoom } from "@/components/projects/print-zoom";
 import { SlotStateBadge } from "@/components/projects/slot-state-badge";
 import { WaxCross, WaxTick } from "@/components/site/wax";
@@ -20,11 +20,117 @@ export function SlotGrid({ children }: { children: ReactNode }) {
   );
 }
 
-// One frame of the storyboard: the render at the slot's real aspect as a print
-// on paper, marked in wax with what Kiln's check read of its take (a tick, or a
-// cross), the position label ("Etsy photo 1"), the slot's job as a serif
-// caption, and its state. A slot switched off stays in place, faded,
-// so the maker can switch it back on.
+// A frame's print on paper at the slot's real aspect: marked in wax with what
+// Kiln's check read of its take (a tick, or a cross), opened large from its
+// corner when it shows a take. One switched off is faded.
+export function FramePrint({
+  aspect,
+  off = false,
+  check,
+  zoom,
+  name,
+  testId,
+  className,
+  style,
+  children,
+}: {
+  aspect?: string;
+  off?: boolean;
+  check?: "passed" | "failed" | null;
+  // The take the print shows, when it has one, to open large.
+  zoom?: { src: string; type: "image" | "video" };
+  // The frame's name ("Etsy photo 2"), for the large view.
+  name: string;
+  testId?: string;
+  className?: string;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "relative rounded-print bg-card p-1.5 shadow-render transition-opacity",
+        off && "opacity-35 grayscale",
+        className,
+      )}
+      style={style}
+    >
+      <div
+        className="overflow-hidden bg-surface-soft"
+        style={{ aspectRatio: css(aspect) }}
+      >
+        {children}
+      </div>
+      {zoom ? (
+        <PrintZoom
+          src={zoom.src}
+          type={zoom.type}
+          name={name}
+          testId={`${testId ?? "frame"}-zoom-open`}
+        />
+      ) : null}
+      {check === "passed" ? (
+        <WaxTick className="wax-corner" />
+      ) : check === "failed" ? (
+        <WaxCross className="wax-corner wax-fail" />
+      ) : null}
+    </div>
+  );
+}
+
+// The chosen frame, as large as the room allows: as wide as the column, or as
+// tall as it, whichever its aspect meets first (6px of paper on each side).
+export function StagePrint({
+  aspect,
+  ...print
+}: Omit<ComponentProps<typeof FramePrint>, "className" | "style">) {
+  const [w, h] = (aspect ?? "1:1").split(":").map(Number);
+  return (
+    <div className="@container flex min-h-0 min-w-0 items-center justify-center [--stage:58svh] studio:h-full studio:[--stage:100cqh] studio:[container-type:size]">
+      <FramePrint
+        {...print}
+        aspect={aspect}
+        style={{
+          width: `min(100cqw, calc((var(--stage) - 12px) * ${w} / ${h} + 12px))`,
+        }}
+      />
+    </div>
+  );
+}
+
+// A frame in the strip: small enough to see the whole deliverable in its
+// order, at one height whatever its aspect.
+export function StripPrint({
+  aspect,
+  off = false,
+  children,
+}: {
+  aspect?: string;
+  off?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none block h-[4.75rem] rounded-print bg-card p-[3px] shadow-render studio:h-[5.5rem]",
+        "group-aria-[current=true]/frame:outline-2 group-aria-[current=true]/frame:outline-primary group-aria-[current=true]/frame:outline-offset-2 group-focus-visible/frame:ring-2 group-focus-visible/frame:ring-ring",
+        off && "opacity-40 grayscale",
+      )}
+    >
+      <span
+        className="block h-full overflow-hidden bg-surface-soft"
+        style={{ aspectRatio: css(aspect) }}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
+// A frame of a plan in its grid: its print, the position label ("Etsy photo
+// 1"), the slot's job as a serif caption, and its state. A slot switched off
+// stays in place, faded, so the maker can switch it back on.
 export function SlotFrame({
   position,
   label,
@@ -34,10 +140,6 @@ export function SlotFrame({
   children,
   actions,
   mark,
-  cost,
-  ranOn,
-  check,
-  zoom,
   testId,
 }: {
   position: string;
@@ -47,17 +149,8 @@ export function SlotFrame({
   view: SlotView;
   children: ReactNode;
   actions?: ReactNode;
-  // A note on what the render shows ("earlier version"), under its state.
+  // A note on what the frame shows ("same scene as…"), under its state.
   mark?: string;
-  // What the frame has cost so far, its takes included ("$0.12 · 2 takes").
-  cost?: string;
-  // Its latest take moved down its route: the model it ran on, from which,
-  // and why (never switched unseen).
-  ranOn?: { label: string; from: string; reason: string };
-  // What Kiln's check read of the shown take, drawn on the print's corner.
-  check?: "passed" | "failed" | null;
-  // The take the print shows, when it has one, to open large.
-  zoom?: { src: string; type: "image" | "video" };
   // The frame's own id, so its controls can be found inside it; its state is
   // data-state.
   testId?: string;
@@ -68,32 +161,14 @@ export function SlotFrame({
       data-state={view.state}
       className="flex min-w-0 flex-col gap-y-2"
     >
-      <div
-        className={cn(
-          "relative rounded-print bg-card p-1.5 shadow-render transition-opacity",
-          view.state === "off" && "opacity-35 grayscale",
-        )}
+      <FramePrint
+        aspect={aspect}
+        off={view.state === "off"}
+        name={position}
+        testId={testId}
       >
-        <div
-          className="overflow-hidden bg-surface-soft"
-          style={{ aspectRatio: css(aspect) }}
-        >
-          {children}
-        </div>
-        {zoom ? (
-          <PrintZoom
-            src={zoom.src}
-            type={zoom.type}
-            name={position}
-            testId={`${testId ?? "frame"}-zoom-open`}
-          />
-        ) : null}
-        {check === "passed" ? (
-          <WaxTick className="wax-corner" />
-        ) : check === "failed" ? (
-          <WaxCross className="wax-corner wax-fail" />
-        ) : null}
-      </div>
+        {children}
+      </FramePrint>
       <figcaption className="flex flex-col gap-1 px-0.5">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[0.625rem] text-on-surface-dim">
@@ -115,22 +190,6 @@ export function SlotFrame({
         <span className="font-sans text-[0.72rem] leading-snug text-on-surface-mid">
           {purpose}
         </span>
-        {cost ? (
-          <span
-            className="font-mono text-[0.59rem] text-on-surface-dim"
-            data-testid="frame-cost"
-          >
-            {cost}
-          </span>
-        ) : null}
-        {ranOn ? (
-          <span
-            className="font-mono text-[0.59rem] leading-snug text-prov-image"
-            data-testid="frame-ran-on"
-          >
-            {ranOn.label} · from {ranOn.from}: {ranOn.reason}
-          </span>
-        ) : null}
         {actions ? <div className="pt-1">{actions}</div> : null}
       </figcaption>
     </figure>

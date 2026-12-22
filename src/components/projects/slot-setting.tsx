@@ -1,6 +1,5 @@
 "use client";
 
-import { SquareDashed } from "lucide-react";
 import Link from "next/link";
 import { Popover } from "radix-ui";
 import { type CSSProperties, useRef, useState, useTransition } from "react";
@@ -38,11 +37,10 @@ export function SlotSetting(props: SettingProps) {
         <Button
           type="button"
           variant="outline"
-          size="xs"
+          size="sm"
           data-testid={`setting-${destinationId}-${slotKey}-open`}
           aria-label={`${SETTING_TITLE}: ${setting.button}`}
         >
-          <SquareDashed aria-hidden />
           {setting.button}
         </Button>
       </Popover.Trigger>

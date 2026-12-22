@@ -429,7 +429,7 @@ describe.skipIf(!enabled)(
 
     it("a photo product's frames say when the setting is seen from above (the slot's stop before one is made, the landed one's after) and when the model makes 1K", async () => {
       const CAMERA =
-        "Seen from above, your front photo may not sit right in this setting; set the camera to eye level in Tune.";
+        "Seen from above, your front photo may not sit right in this setting; set the camera to eye level.";
       const ONE_K =
         "This model makes the setting at 1K; your product will be sharper on a 2K model.";
       const { ProjectPlan, withSlotTuning } = await import("@/domain/plan");

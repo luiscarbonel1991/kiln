@@ -3,6 +3,7 @@
 import { Maximize2 } from "lucide-react";
 import { useState } from "react";
 import { Lightbox } from "@/components/studio/zoomable-image";
+import { cn } from "@/lib/utils";
 
 // Opens a frame's take large from the board, so a take can be checked in
 // detail without leaving for the editor. A corner button rather than the print
@@ -27,7 +28,11 @@ export function PrintZoom({
         onClick={() => setOpen(true)}
         aria-label={`Open ${name} large`}
         data-testid={testId}
-        className="absolute top-3 left-3 flex size-7 items-center justify-center rounded-pill bg-card/90 text-foreground shadow-render transition-colors hover:bg-card hover:text-primary"
+        className={cn(
+          "absolute flex size-9 items-center justify-center rounded-pill bg-card/90 text-foreground shadow-render transition-colors hover:bg-card hover:text-primary",
+          // Clear of a scene's headline above, and of a video's own controls.
+          type === "video" ? "top-3 left-3" : "right-3 bottom-3",
+        )}
       >
         <Maximize2 className="size-3.5" />
       </button>

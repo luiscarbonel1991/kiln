@@ -10,11 +10,14 @@ export function VideoArt({
   output,
   startFrame,
   caption,
+  still = false,
 }: {
   seed: string;
   output?: string;
   startFrame: string | null;
   caption: string;
+  // In the strip: no player, no words, only what the frame shows.
+  still?: boolean;
 }) {
   if (isRenderableUrl(output)) {
     return isVideoUrl(output) ? (
@@ -24,7 +27,7 @@ export function VideoArt({
         muted
         loop
         playsInline
-        controls
+        controls={!still}
         preload="metadata"
       />
     ) : (
@@ -49,10 +52,12 @@ export function VideoArt({
           className="absolute inset-0 h-full w-full object-cover opacity-70"
         />
       ) : null}
-      <span className="relative flex flex-col items-center gap-1 rounded-field bg-card/85 px-3 py-2 text-center font-mono text-[0.6rem] leading-snug text-on-surface-mid">
-        <Film className="size-4 text-foreground" />
-        {caption}
-      </span>
+      {still ? null : (
+        <span className="relative flex flex-col items-center gap-1 rounded-field bg-card/85 px-3 py-2 text-center font-mono text-[0.6rem] leading-snug text-on-surface-mid">
+          <Film className="size-4 text-foreground" />
+          {caption}
+        </span>
+      )}
     </div>
   );
 }

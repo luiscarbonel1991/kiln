@@ -16,6 +16,8 @@ import { projectCost } from "@/domain/project-cost";
 import { cardsWithOwnPrompt } from "@/lib/project-refresh";
 import { providerBlock } from "@/lib/provider-block";
 import { healthForReader, type ReadersHealth } from "@/lib/provider-key-words";
+import { CATALOG } from "@/lib/recipes";
+import { studioPlace } from "@/lib/studio-place";
 import { providerMode } from "@/providers/mode";
 import { chatPanelData } from "@/server/chat/chat-view";
 import { projectDrafts } from "@/server/etsy-drafts";
@@ -125,6 +127,20 @@ function designLine(
   return `A design: ${drawn.length} of ${drawings.length} drawings drawn, ${traced} traced. They live in the studio, and the chat's SVG specialist works on them too.`;
 }
 
+// The frame `?ask=etsy.hero` names, as the chat's message starts: read from
+// the plan, so the address never writes the maker's words.
+function askedFrame(plan: ProjectPlan | null | undefined, asked: unknown) {
+  const ref = typeof asked === "string" ? parseSlotCardId(asked) : null;
+  const slot = plan?.destinations
+    .find((d) => d.destinationId === ref?.destinationId)
+    ?.slots.find((s) => s.key === ref?.slotKey);
+  if (!ref || !slot || typeof asked !== "string") return undefined;
+  const name =
+    CATALOG.destinations.find((d) => d.id === ref.destinationId)?.name ??
+    ref.destinationId;
+  return { frame: asked, text: `About ${name}'s ${slot.label} (${asked}): ` };
+}
+
 export default makerPage(async function ProjectBoardPage(
   maker: CurrentMaker,
   {
@@ -132,11 +148,12 @@ export default makerPage(async function ProjectBoardPage(
     searchParams,
   }: {
     params: Promise<{ id: string }>;
-    searchParams: Promise<{ chat?: string }>;
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
   },
 ) {
   const { id } = await params;
-  const chatOpen = (await searchParams).chat === "1";
+  const query = await searchParams;
+  const chatOpen = query.chat === "1";
   const loaded = await loadProjectBoard(maker, id);
   if (!loaded) notFound();
   const { board, product, version } = loaded;
@@ -235,6 +252,8 @@ export default makerPage(async function ProjectBoardPage(
         composed={composed}
         drafts={await projectDrafts(maker, board.id)}
         settings={settings}
+        place={studioPlace(query, board.plan.destinations)}
+        chatOpen={chatOpen}
       />
     ) : (
       <main className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-24 text-center">
@@ -278,21 +297,22 @@ export default makerPage(async function ProjectBoardPage(
           project
         </span>
       </ProjectsHeader>
-      {chat ? (
-        <div className="flex flex-1">
-          <div className="min-w-0 flex-1">{content}</div>
+      {/* The same tree with the chat or without it: opening it never loses
+          what is half-written on the board. */}
+      <div data-studio={chat ? "chat" : "full"} className="flex flex-1">
+        <div className="min-w-0 flex-1">{content}</div>
+        {chat ? (
           <aside className="fixed inset-0 z-40 lg:sticky lg:top-(--projects-header) lg:z-auto lg:h-[calc(100dvh-var(--projects-header))] lg:w-[380px] lg:shrink-0 lg:self-start lg:border-l lg:border-border-soft">
             <ChatPanel
               data={chat}
               projectId={board.id}
               title={board.name}
               closeHref={`/projects/${board.id}`}
+              ask={askedFrame(plan, query.ask)}
             />
           </aside>
-        </div>
-      ) : (
-        content
-      )}
+        ) : null}
+      </div>
     </div>
   );
 });
