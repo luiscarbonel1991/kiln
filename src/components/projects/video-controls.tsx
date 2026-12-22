@@ -16,6 +16,7 @@ import { monthFitLine, useMonthFit } from "@/components/projects/month-fit";
 import { SlotModel } from "@/components/projects/slot-model";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { OptionSelect } from "@/components/ui/option-select";
 import { canAfford, toMicros } from "@/domain/generation-cost";
 import { modelLabel } from "@/domain/model-defaults";
 import { type Route, videoTakeEstimate } from "@/domain/model-routing";
@@ -31,8 +32,10 @@ import { cn } from "@/lib/utils";
 
 const money = (usd: number) => `$${usd.toFixed(2)}`;
 
-const SELECT =
-  "w-full rounded-field border border-border bg-card px-2 py-1 font-sans text-[0.72rem] text-foreground disabled:opacity-50";
+const ORIENTATIONS: { value: VideoOrientation; label: string }[] = [
+  { value: "portrait", label: "Vertical 9:16" },
+  { value: "landscape", label: "Landscape 16:9" },
+];
 
 // A video slot's choices and its Generate: the model and its resolution, the
 // start frame among the approved scenes, the motion, the length the model and
@@ -169,75 +172,58 @@ export function VideoControls({
           disabled={pending || busy}
         />
       )}
-      <label className="flex flex-col gap-0.5 font-mono text-[0.58rem] text-on-surface-dim">
+      <div className="flex flex-col gap-0.5 font-mono text-[0.58rem] text-on-surface-mid">
         Starts from
-        <select
+        <OptionSelect
+          aria-label="Starts from"
           data-testid={`video-${destinationId}-${slotKey}-starts-from`}
-          className={SELECT}
           value={settings.from ?? ""}
+          placeholder={
+            scenes.length === 0 ? "Approve a scene first" : "Pick a scene"
+          }
           disabled={pending || busy || scenes.length === 0}
-          onChange={(e) => choose({ from: e.target.value })}
-        >
-          {scenes.length === 0 ? (
-            <option value="">Approve a scene first</option>
-          ) : null}
-          {scenes.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </label>
+          onChange={(from) => choose({ from })}
+          options={scenes.map((s) => ({ value: s.key, label: s.label }))}
+        />
+      </div>
       <div
         className={
           settings.stills ? "grid gap-1.5" : "grid grid-cols-2 gap-1.5"
         }
       >
-        <select
-          hidden={settings.stills}
-          aria-label="Motion"
-          data-testid={`video-${destinationId}-${slotKey}-motion`}
-          className={SELECT}
-          value={settings.motion}
-          disabled={pending || busy}
-          onChange={(e) => choose({ motion: e.target.value as VideoMotion })}
-        >
-          {Object.entries(VIDEO_MOTIONS).map(([key, m]) => (
-            <option key={key} value={key}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-        <select
+        {settings.stills ? null : (
+          <OptionSelect
+            aria-label="Motion"
+            data-testid={`video-${destinationId}-${slotKey}-motion`}
+            value={settings.motion}
+            disabled={pending || busy}
+            onChange={(motion) => choose({ motion })}
+            options={Object.entries(VIDEO_MOTIONS).map(([key, m]) => ({
+              value: key as VideoMotion,
+              label: m.label,
+            }))}
+          />
+        )}
+        <OptionSelect
           aria-label="Length"
           data-testid={`video-${destinationId}-${slotKey}-length`}
-          className={SELECT}
-          value={settings.seconds}
+          value={String(settings.seconds)}
           disabled={pending || busy}
-          onChange={(e) =>
-            choose({ seconds: Number(e.target.value) as VideoSeconds })
-          }
-        >
-          {settings.allowed.map((s) => (
-            <option key={s} value={s}>
-              {s} s
-            </option>
-          ))}
-        </select>
+          onChange={(s) => choose({ seconds: Number(s) as VideoSeconds })}
+          options={settings.allowed.map((s) => ({
+            value: String(s),
+            label: `${s} s`,
+          }))}
+        />
       </div>
-      <select
+      <OptionSelect
         aria-label="Orientation"
         data-testid={`video-${destinationId}-${slotKey}-orientation`}
-        className={SELECT}
         value={settings.orientation}
         disabled={pending || busy}
-        onChange={(e) =>
-          choose({ orientation: e.target.value as VideoOrientation })
-        }
-      >
-        <option value="portrait">Vertical 9:16</option>
-        <option value="landscape">Landscape 16:9</option>
-      </select>
+        onChange={(orientation) => choose({ orientation })}
+        options={ORIENTATIONS}
+      />
       {settings.stills ? (
         <>
           <Button

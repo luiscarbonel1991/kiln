@@ -20,6 +20,7 @@ import {
 } from "@/components/shops/category-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
 import {
   type DraftSettings,
   ETSY_MAX_QUANTITY,
@@ -39,10 +40,7 @@ import type { DraftMade, DraftPreview } from "@/server/etsy-drafts";
 
 const LABEL =
   "font-sans text-[0.594rem] font-bold uppercase tracking-[0.09em] text-on-surface-dim";
-const SELECT =
-  "h-9 w-full rounded-field border border-input bg-card px-2.5 font-sans text-[0.85rem] text-foreground";
-const UNIT =
-  "h-9 w-[4.5rem] flex-shrink-0 rounded-field border border-input bg-card px-2 font-sans text-[0.85rem] text-foreground";
+const UNIT = "w-[4.75rem] shrink-0";
 
 // Everything a draft from a project carries, before it is sent: the photos
 // in order, the listing's text, the maker's price, and the choices Etsy needs
@@ -206,38 +204,38 @@ export function DraftPreviewForm({
             value={settings.quantity}
             onChange={(quantity) => set({ quantity })}
           />
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className={LABEL}>{FIELD_LABEL.whoMade}</span>
-            <select
+            <OptionSelect
+              aria-label={FIELD_LABEL.whoMade}
               data-testid="draft-who-made"
-              className={SELECT}
+              size="default"
               value={settings.whoMade}
-              onChange={(e) => set({ whoMade: WhoMade.parse(e.target.value) })}
-            >
-              {WhoMade.options.map((w) => (
-                <option key={w} value={w}>
-                  {WHO_MADE_LABEL[w]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
+              onChange={(whoMade) => set({ whoMade })}
+              options={[
+                ...WhoMade.options.map((w) => ({
+                  value: w,
+                  label: WHO_MADE_LABEL[w],
+                })),
+              ]}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
             <span className={LABEL}>{FIELD_LABEL.whenMade}</span>
-            <select
+            <OptionSelect
+              aria-label={FIELD_LABEL.whenMade}
               data-testid="draft-when-made"
-              className={SELECT}
+              size="default"
               value={settings.whenMade}
-              onChange={(e) =>
-                set({ whenMade: WhenMade.parse(e.target.value) })
-              }
-            >
-              {WhenMade.options.map((w) => (
-                <option key={w} value={w}>
-                  {whenMadeLabel(w)}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={(whenMade) => set({ whenMade })}
+              options={[
+                ...WhenMade.options.map((w) => ({
+                  value: w,
+                  label: whenMadeLabel(w),
+                })),
+              ]}
+            />
+          </div>
           <ProfileSelect
             label={FIELD_LABEL.shippingProfileId}
             testId="draft-shipping"
@@ -449,21 +447,15 @@ function ShippedFields({
             data-testid="draft-weight"
             onChange={(e) => setWeight({ value: e.target.value })}
           />
-          <select
+          <OptionSelect
             className={UNIT}
+            size="default"
             value={w.unit}
             aria-label="Weight unit"
             data-testid="draft-weight-unit"
-            onChange={(e) =>
-              setWeight({ unit: WeightUnit.parse(e.target.value) })
-            }
-          >
-            {WeightUnit.options.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
+            onChange={(unit) => setWeight({ unit })}
+            options={WeightUnit.options.map((u) => ({ value: u, label: u }))}
+          />
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
@@ -488,19 +480,15 @@ function ShippedFields({
           <span className="w-12 flex-shrink-0 font-sans text-[0.75rem] text-on-surface-mid">
             Unit
           </span>
-          <select
+          <OptionSelect
             className={UNIT}
+            size="default"
             value={s.unit}
             aria-label="Size unit"
             data-testid="draft-size-unit"
-            onChange={(e) => setSize({ unit: SizeUnit.parse(e.target.value) })}
-          >
-            {SizeUnit.options.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
+            onChange={(unit) => setSize({ unit })}
+            options={SizeUnit.options.map((u) => ({ value: u, label: u }))}
+          />
         </div>
         <span className="font-sans text-[0.7rem] text-on-surface-mid">
           The product is {own} {product.unit}; add its packaging.
@@ -561,24 +549,23 @@ function ProfileSelect({
   onChange: (id: number | undefined) => void;
 }) {
   return (
-    <label className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1">
       <span className={LABEL}>{label}</span>
-      <select
+      <OptionSelect
+        aria-label={label}
         data-testid={testId}
-        className={SELECT}
-        value={value ?? ""}
-        onChange={(e) =>
-          onChange(e.target.value ? Number(e.target.value) : undefined)
-        }
-      >
-        <option value="">{empty}</option>
-        {options.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.calculated ? `${o.label} (calculated)` : o.label}
-          </option>
-        ))}
-      </select>
-    </label>
+        size="default"
+        value={value === undefined ? "" : String(value)}
+        onChange={(id) => onChange(id ? Number(id) : undefined)}
+        options={[
+          { value: "", label: empty },
+          ...options.map((o) => ({
+            value: String(o.id),
+            label: o.calculated ? `${o.label} (calculated)` : o.label,
+          })),
+        ]}
+      />
+    </div>
   );
 }
 
