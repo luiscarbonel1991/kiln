@@ -216,4 +216,10 @@ describe("the project's page as a studio", () => {
       'data-testid="slot-etsy-in-use-approve"',
     );
   });
+
+  it("asking Kiln about a frame keeps that frame beside the chat", () => {
+    expect(panel(draw(), "etsy-hero")).toContain(
+      "?destination=etsy&amp;frame=hero&amp;chat=1&amp;ask=etsy.hero",
+    );
+  });
 });

@@ -501,7 +501,7 @@ export function SlotPanel({
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               {scene || slot.fill === "video" ? (
                 <Link
-                  href={`/projects/${projectId}?chat=1&ask=${encodeURIComponent(cardId)}`}
+                  href={`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}&chat=1&ask=${encodeURIComponent(cardId)}`}
                   scroll={false}
                   data-testid={`slot-${destinationId}-${slot.key}-ask`}
                   className={LINK}
