@@ -6,3 +6,9 @@ export function isRenderableUrl(url: string | undefined | null): url is string {
   if (url.includes("stub.local")) return false;
   return /^(https?:|blob:|data:)/.test(url);
 }
+
+// True when a URL names a clip rather than a still (a mock run's video stand-in
+// is an image).
+export function isVideoUrl(url: string): boolean {
+  return /\.(mp4|webm|mov)(\?|$)/i.test(url);
+}

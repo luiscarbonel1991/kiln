@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PrintZoom } from "@/components/projects/print-zoom";
 import { SlotStateBadge } from "@/components/projects/slot-state-badge";
 import { WaxCross, WaxTick } from "@/components/site/wax";
 import type { SlotView } from "@/domain/plan";
@@ -36,6 +37,7 @@ export function SlotFrame({
   cost,
   ranOn,
   check,
+  zoom,
   testId,
 }: {
   position: string;
@@ -54,6 +56,8 @@ export function SlotFrame({
   ranOn?: { label: string; from: string; reason: string };
   // What Kiln's check read of the shown take, drawn on the print's corner.
   check?: "passed" | "failed" | null;
+  // The take the print shows, when it has one, to open large.
+  zoom?: { src: string; type: "image" | "video" };
   // The frame's own id, so its controls can be found inside it; its state is
   // data-state.
   testId?: string;
@@ -76,6 +80,14 @@ export function SlotFrame({
         >
           {children}
         </div>
+        {zoom ? (
+          <PrintZoom
+            src={zoom.src}
+            type={zoom.type}
+            name={position}
+            testId={`${testId ?? "frame"}-zoom-open`}
+          />
+        ) : null}
         {check === "passed" ? (
           <WaxTick className="wax-corner" />
         ) : check === "failed" ? (

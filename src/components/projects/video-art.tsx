@@ -1,8 +1,6 @@
 import { Film } from "lucide-react";
-import { isRenderableUrl } from "@/lib/asset-url";
+import { isRenderableUrl, isVideoUrl } from "@/lib/asset-url";
 import { gradientForPrompt } from "@/lib/gradient";
-
-const isVideo = (url: string) => /\.(mp4|webm|mov)(\?|$)/i.test(url);
 
 // What a video slot shows: its clip once rendered; before that, the approved
 // scene it will start from, with how it will move; without one, why it waits.
@@ -19,7 +17,7 @@ export function VideoArt({
   caption: string;
 }) {
   if (isRenderableUrl(output)) {
-    return isVideo(output) ? (
+    return isVideoUrl(output) ? (
       <video
         src={output}
         className="h-full w-full object-cover"
