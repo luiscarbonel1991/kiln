@@ -115,11 +115,13 @@ export function StripPrint({
       className={cn(
         "pointer-events-none block h-[4.75rem] rounded-print bg-card p-[3px] shadow-render studio:h-[5.5rem]",
         "group-aria-[current=true]/frame:outline-2 group-aria-[current=true]/frame:outline-primary group-aria-[current=true]/frame:outline-offset-2 group-focus-visible/frame:ring-2 group-focus-visible/frame:ring-ring",
-        off && "opacity-40 grayscale",
       )}
     >
       <span
-        className="block h-full overflow-hidden bg-surface-soft"
+        className={cn(
+          "block h-full overflow-hidden bg-surface-soft",
+          off && "opacity-40 grayscale",
+        )}
         style={{ aspectRatio: css(aspect) }}
       >
         {children}

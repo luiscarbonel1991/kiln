@@ -83,6 +83,11 @@ const ESTIMATE: BatchEstimate = {
   ],
 };
 
+// Each scene's own price, as the page asks the queue for it.
+const QUOTES = Object.fromEntries(
+  cards.map((c) => [c.id, { typicalMicros: 60_000, maxMicros: 90_000 }]),
+);
+
 function draw(over: Record<string, unknown> = {}): string {
   const props = {
     projectId: "p-1",
@@ -99,6 +104,7 @@ function draw(over: Record<string, unknown> = {}): string {
     generation: { version: "v", batch: null, active: false },
     limit: LIMIT,
     estimate: ESTIMATE,
+    quotes: QUOTES,
     mode: "live" as const,
     brand: null,
     notes: [],
@@ -157,7 +163,7 @@ describe("the project's page as a studio", () => {
     expect(draw({ place }).match(current)?.[1]).toBe("strip-etsy-size");
   });
 
-  it("a waiting scene is generated from its own panel, at the batch's price", () => {
+  it("a waiting scene is generated from its own panel, at its own price", () => {
     const hero = panel(draw(), "etsy-hero");
     expect(hero).toContain('data-testid="slot-etsy-hero-generate"');
     expect(hero).toContain("Generate this scene");
@@ -165,21 +171,38 @@ describe("the project's page as a studio", () => {
   });
 
   it("a scene over the month's limit says so instead of offering to spend", () => {
-    const hero = panel(
-      draw({ limit: { ...LIMIT, spentMicros: 9_950_000 } }),
-      "etsy-hero",
-    );
+    const over = draw({ fits: () => false });
+    const hero = panel(over, "etsy-hero");
     expect(hero).not.toContain('data-testid="slot-etsy-hero-generate"');
-    expect(hero).toContain("over the studio's monthly limit");
+    expect(hero).toContain("over what is left of this month's limit");
+    expect(panel(over, "etsy-in-use")).not.toContain(
+      'data-testid="tune-etsy-in-use-take"',
+    );
   });
 
-  it("a refused batch gives its reason on the waiting scene too", () => {
-    const hero = panel(
-      draw({ estimate: { refusal: "No key for this model." } }),
-      "etsy-hero",
-    );
+  it("one scene's refusal stays its own", () => {
+    const markup = draw({
+      estimate: { refusal: "No key for this model." },
+      quotes: { ...QUOTES, "etsy.hero": { refusal: "No key for this model." } },
+    });
+    const hero = panel(markup, "etsy-hero");
     expect(hero).not.toContain('data-testid="slot-etsy-hero-generate"');
     expect(hero).toContain("No key for this model.");
+    const other = panel(markup, "etsy-detail");
+    expect(other).toContain('data-testid="slot-etsy-detail-generate"');
+    expect(other).not.toContain("No key for this model.");
+    expect(panel(markup, "etsy-in-use")).toContain(
+      'data-testid="tune-etsy-in-use-take"',
+    );
+  });
+
+  it("a waiting scene says so in the strip, and another destination's to review is marked", () => {
+    const markup = draw({
+      place: { destination: "instagram", tab: "frames", frame: null },
+    });
+    expect(markup).toContain(", 1 to review</span>");
+    const strip = markup.split('data-testid="strip-etsy-hero"')[1];
+    expect(strip.slice(0, strip.indexOf("</button>"))).toMatch(/>Waiting</);
   });
 
   it("a frame made from another scene names it and opens it", () => {

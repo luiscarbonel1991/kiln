@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChatPanel } from "@/components/chat/chat-panel";
-import type { BatchEstimate } from "@/components/projects/generation-panel";
+import type {
+  BatchEstimate,
+  BatchRefusal,
+} from "@/components/projects/generation-panel";
 import { GenerationPoller } from "@/components/projects/generation-poller";
 import {
   boardRows,
   ProjectBoard,
+  takeableCardIds,
   waitingCardIds,
 } from "@/components/projects/project-board";
 import { ProjectsHeader } from "@/components/projects/projects-header";
@@ -21,7 +25,11 @@ import { studioPlace } from "@/lib/studio-place";
 import { providerMode } from "@/providers/mode";
 import { chatPanelData } from "@/server/chat/chat-view";
 import { projectDrafts } from "@/server/etsy-drafts";
-import { estimateProjectCards, scenePrompts } from "@/server/generation-queue";
+import {
+  estimateProjectCards,
+  scenePrompts,
+  sceneQuotes,
+} from "@/server/generation-queue";
 import {
   outputFacts,
   projectGenerationState,
@@ -31,7 +39,7 @@ import {
 import { makerPage } from "@/server/guarded";
 import type { CurrentMaker, MakerRef } from "@/server/maker-repository";
 import { getMakerBrand, getMakerPreferences } from "@/server/maker-repository";
-import { monthLimit } from "@/server/month-limit";
+import { monthFits, monthLimit } from "@/server/month-limit";
 import { productDrift } from "@/server/product-version";
 import { loadProjectBoard } from "@/server/project-repository";
 import { type ProviderHealth, providerHealth } from "@/server/provider-health";
@@ -39,6 +47,9 @@ import { frameSettings } from "@/server/setting-view";
 import { resultsConnector } from "@/server/shop-connector";
 import { takeRoutes } from "@/server/take-routes";
 import { textWorstCase } from "@/server/text-calls";
+
+const destinationName = (id: string | undefined) =>
+  CATALOG.destinations.find((d) => d.id === id)?.name ?? id ?? "";
 
 // The estimate of a batch of every waiting scene, built exactly as the queue
 // would build it: each card's model and price, and a line for each provider
@@ -53,7 +64,7 @@ async function batchEstimate(
   health: ReadersHealth<ProviderHealth>[],
   // Whom a member asks about a key; null for the owner.
   ask: string | null,
-): Promise<BatchEstimate | { refusal: string } | null> {
+): Promise<BatchEstimate | BatchRefusal | null> {
   if (cardIds.length === 0) return null;
   try {
     const { cards, models, fallbacks, look } = await estimateProjectCards(
@@ -63,11 +74,14 @@ async function batchEstimate(
     );
     const labelOf = (cardId: string) => {
       const ref = parseSlotCardId(cardId);
-      return (
-        plan.destinations
-          .find((d) => d.destinationId === ref?.destinationId)
-          ?.slots.find((s) => s.key === ref?.slotKey)?.label ?? cardId
-      );
+      const label = plan.destinations
+        .find((d) => d.destinationId === ref?.destinationId)
+        ?.slots.find((s) => s.key === ref?.slotKey)?.label;
+      if (!label) return cardId;
+      // The batch covers every destination, not only the one on show.
+      return plan.destinations.length > 1
+        ? `${destinationName(ref?.destinationId)}: ${label}`
+        : label;
     };
     // A provider that cannot take a paid call now (no key, a rejected key)
     // refuses the batch before the click, with why (DOGFOOD #44).
@@ -77,7 +91,9 @@ async function batchEstimate(
       const why = providerBlock(health, provider, providerMode(), ask);
       return why ? [why] : [];
     });
-    if (blocked.length > 0) return { refusal: blocked.join(" ") };
+    if (blocked.length > 0) {
+      return { refusal: blocked.join(" "), provider: true };
+    }
     const warnings = health.flatMap((h) => {
       const count = cards.filter(
         (c) => c.request.model.provider === h.provider,
@@ -108,7 +124,9 @@ async function batchEstimate(
       warnings,
     };
   } catch (error) {
-    if (error instanceof QueueRefusal) return { refusal: error.message };
+    if (error instanceof QueueRefusal) {
+      return { refusal: error.message, provider: error.reason === "provider" };
+    }
     return null;
   }
 }
@@ -135,10 +153,10 @@ function askedFrame(plan: ProjectPlan | null | undefined, asked: unknown) {
     .find((d) => d.destinationId === ref?.destinationId)
     ?.slots.find((s) => s.key === ref?.slotKey);
   if (!ref || !slot || typeof asked !== "string") return undefined;
-  const name =
-    CATALOG.destinations.find((d) => d.id === ref.destinationId)?.name ??
-    ref.destinationId;
-  return { frame: asked, text: `About ${name}'s ${slot.label} (${asked}): ` };
+  return {
+    frame: asked,
+    text: `About ${destinationName(ref.destinationId)}'s ${slot.label} (${asked}): `,
+  };
 }
 
 export default makerPage(async function ProjectBoardPage(
@@ -200,17 +218,15 @@ export default makerPage(async function ProjectBoardPage(
   const spend = plan ? await projectSpend(maker, board.id) : null;
   const cost =
     plan && spend ? projectCost(plan, spend.byCard, spend.directMicros) : null;
-  const estimate =
-    plan && board.master
-      ? await batchEstimate(
-          maker,
-          board.id,
-          waitingCardIds(boardRows({ ...board, plan }, generation.jobs)),
-          plan,
-          health,
-          ask,
-        )
-      : null;
+  const rows = plan ? boardRows({ ...board, plan }, generation.jobs) : [];
+  const ready = plan && board.master;
+  const [estimate, quotes, fits] = await Promise.all([
+    ready
+      ? batchEstimate(maker, board.id, waitingCardIds(rows), plan, health, ask)
+      : null,
+    ready ? sceneQuotes(maker, board.id, takeableCardIds(rows)) : {},
+    providerMode() === "live" ? monthFits(maker) : () => true,
+  ]);
   // The scenes' routes, read once: a take and a setting are priced on them.
   const routes = await takeRoutes(maker);
   // Each frame set in a place's setting alone, in this reader's words.
@@ -235,6 +251,8 @@ export default makerPage(async function ProjectBoardPage(
         generation={generation}
         limit={limit}
         estimate={estimate}
+        quotes={quotes}
+        fits={fits}
         mode={providerMode()}
         brand={brand}
         notes={health}

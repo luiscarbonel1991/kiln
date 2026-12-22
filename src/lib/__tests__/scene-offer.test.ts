@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import type { MasterAsset } from "@/domain/master-asset";
+import { planProject, type SlotView, slotState } from "@/domain/plan";
+import { Product } from "@/domain/product";
+import { slotCards } from "@/lib/project-start";
+import { CATALOG } from "@/lib/recipes";
+import { sceneOffer } from "@/lib/scene-offer";
+
+// What a scene's panel may offer: a price only for what the queue would take.
+const product = Product.parse({
+  id: "prod-o",
+  sku: "OF-01",
+  name: "Hallway piece",
+  family: "Home",
+  dimensions: { w: 5, h: 3, d: 0.25, unit: "in" },
+  shape: "rounded rectangle",
+  material: "birch plywood",
+  treatment: "engraved",
+  colours: [{ key: "birch", name: "Birch", face: "#E3C9A0" }],
+  defaultColour: "birch",
+  typography: { family: "Fraunces" },
+  source: { kind: "photo", assetUrl: "https://storage.test/piece.png" },
+});
+const master: MasterAsset = {
+  id: "m-1",
+  origin: "product",
+  sourcePrompt: null,
+  assetUrl: "https://storage.test/piece.png",
+  mime: "image/png",
+};
+const plan = planProject({
+  product,
+  type: "launch",
+  destinationIds: ["etsy", "instagram"],
+  catalog: CATALOG,
+});
+const cards = slotCards(plan, master, product);
+const scenes = plan.destinations.flatMap((d) =>
+  d.slots
+    .filter((s) => s.fill === "scene")
+    .map((slot) => {
+      const id = `${d.destinationId}.${slot.key}`;
+      const card = cards.find((c) => c.id === id);
+      if (!card) throw new Error(id);
+      return { id, slot, card };
+    }),
+);
+const QUOTE = { typicalMicros: 60_000, maxMicros: 90_000 };
+
+function offer(
+  over: Partial<Parameters<typeof sceneOffer>[0]> = {},
+  scene = scenes[0],
+) {
+  const taken = {
+    ...scene.card,
+    status: "done" as const,
+    outputs: ["https://storage.test/1.png"],
+  };
+  return sceneOffer({
+    slot: scene.slot,
+    card: taken,
+    view: slotState(scene.slot, taken),
+    quote: QUOTE,
+    blocked: null,
+    waits: false,
+    fits: () => true,
+    ask: null,
+    ...over,
+  });
+}
+
+describe("what a scene can be asked for", () => {
+  it("every scene to review can be taken again, with knobs or without", () => {
+    expect(scenes.some((s) => !s.slot.knobs)).toBe(true);
+    for (const scene of scenes) {
+      expect(offer({}, scene)?.next, scene.id).toEqual({
+        typical: 0.06,
+        max: 0.09,
+      });
+    }
+  });
+
+  it("nothing while it is in a batch, approved, off, or its source is not approved", () => {
+    const states: SlotView[] = [
+      { state: "queued", failed: false, inBatch: true },
+      { state: "generating", failed: false },
+      { state: "approved", failed: false },
+    ];
+    for (const view of states) expect(offer({ view })).toBeNull();
+    expect(offer({ slot: { ...scenes[0].slot, off: true } })).toBeNull();
+    expect(offer({ waits: true })).toBeNull();
+  });
+
+  it("over the month's limit it says so; a member reads no amount", () => {
+    const over = { fits: () => false };
+    const owner = offer(over);
+    expect(owner).toMatchObject({ next: null, test: null, providers: false });
+    expect(owner?.refusal).toContain("$0.09");
+    const member = offer({ ...over, ask: "Ana" });
+    expect(member?.next).toBeNull();
+    expect(member?.refusal).toBe("Over this month's limit: ask Ana.");
+    expect(member?.refusal).not.toContain("$");
+  });
+
+  it("a test take stays when only the full one is over the limit", () => {
+    const [scene] = scenes;
+    const model = {
+      ...scene.card.model,
+      provider: "openai" as const,
+      model: "gpt-image-2",
+    };
+    const o = offer({
+      card: { ...scene.card, model },
+      fits: (micros) => micros < QUOTE.maxMicros,
+    });
+    expect(o?.next).toBeNull();
+    expect(o?.test?.max).toBeGreaterThan(0);
+  });
+
+  it("a blocked provider gives its reason, and the owner the way to Settings", () => {
+    const blocked = "Google has no key.";
+    expect(offer({ blocked })).toEqual({
+      next: null,
+      test: null,
+      refusal: blocked,
+      providers: true,
+    });
+    expect(offer({ blocked, ask: "Ana" })?.providers).toBe(false);
+  });
+
+  it("its own refusal from the queue is what it says", () => {
+    expect(offer({ quote: { refusal: "Pick another model." } })).toMatchObject({
+      next: null,
+      refusal: "Pick another model.",
+    });
+  });
+});

@@ -38,9 +38,9 @@ const ORIENTATIONS: { value: VideoOrientation; label: string }[] = [
   { value: "landscape", label: "Landscape 16:9" },
 ];
 
-// A video slot's choices and its Generate: the model and its resolution, the
-// start frame among the approved scenes, the motion, the length the model and
-// the destination accept, the orientation. Generating opens one confirmation
+// A video slot's choices: the model and its resolution, the start frame among
+// the approved scenes, the motion, the length the model and the destination
+// accept, the orientation. Making it (VideoMake) opens one confirmation
 // with the model, its pinned price and the month's limit (its amounts for the
 // owner, whether it fits for a member), then queues this
 // card alone (the queue re-derives the request and refuses if its price is
@@ -55,10 +55,6 @@ export function VideoControls({
   settings,
   scenes,
   busy,
-  rendered,
-  month,
-  route = null,
-  blocked = null,
 }: {
   projectId: string;
   destinationId: string;
@@ -69,69 +65,12 @@ export function VideoControls({
   settings: VideoSettings;
   scenes: { key: string; label: string }[];
   busy: boolean;
-  rendered: boolean;
-  // The owner's line of this month's amounts (or mock mode's), or, for a
-  // member, whom to ask: they read only whether the video fits.
-  month:
-    | {
-        line: string;
-        studio?: {
-          spentMicros: number;
-          reservedMicros: number;
-          capMicros: number;
-        };
-      }
-    | { ask: string };
-  // The video route's models that may run here: the price is the dearest.
-  route?: Route | null;
-  // Why the model's provider cannot take a paid call now (providerBlock).
-  blocked?: string | null;
 }) {
   const [pending, startTransition] = useTransition();
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const usd = videoTakeEstimate(model, settings.seconds, route);
-  const ask = "ask" in month ? month.ask : null;
-  // The owner reads the amounts, so the video's fit is worked out here, as
-  // the Generate panel does; the queue checks again when it is sent.
-  const overCap =
-    "studio" in month &&
-    month.studio !== undefined &&
-    usd !== null &&
-    !canAfford({ ...month.studio, requestMicros: toMicros(usd) });
-  const fit = useMonthFit({
-    projectId,
-    cardIds: [cardId],
-    enabled: confirming && ask !== null && usd !== null,
-  });
   const choose = (choice: VideoChoice) =>
     startTransition(() =>
       setVideoChoiceAction({ projectId, destinationId, slotKey, choice }),
     );
-  const generate = () =>
-    startTransition(async () => {
-      setError(null);
-      const result = await enqueueGenerationAction({
-        projectId,
-        cardIds: [cardId],
-        ...(usd === null ? {} : { shownMaxMicros: toMicros(usd) }),
-      });
-      if ("error" in result) setError(result.error);
-      setConfirming(false);
-    });
-  // Stills in motion: Kiln makes it now, free, from the approved scenes.
-  const makeStills = () =>
-    startTransition(async () => {
-      setError(null);
-      const result = await makeStillsVideoAction({
-        projectId,
-        destinationId,
-        slotKey,
-      });
-      if (result?.error) setError(result.error);
-    });
-  const frameLabel =
-    scenes.find((s) => s.key === settings.from)?.label ?? "an approved scene";
   const pill = (active: boolean) =>
     `rounded-pill border px-2.5 py-0.5 font-sans text-[0.78rem] transition-colors disabled:opacity-50 ${
       active
@@ -228,10 +167,108 @@ export function VideoControls({
           options={ORIENTATIONS}
         />
       </ControlRow>
+    </div>
+  );
+}
+
+// The video's one next step: making it, by a model at its price or free from
+// stills, or why it cannot be made yet.
+export function VideoMake({
+  projectId,
+  destinationId,
+  slotKey,
+  cardId,
+  model,
+  settings,
+  scenes,
+  busy,
+  rendered,
+  month,
+  route = null,
+  blocked = null,
+}: {
+  projectId: string;
+  destinationId: string;
+  slotKey: string;
+  cardId: string;
+  model: ModelValue;
+  settings: VideoSettings;
+  scenes: { key: string; label: string }[];
+  busy: boolean;
+  rendered: boolean;
+  // The owner's line of this month's amounts (or mock mode's), or, for a
+  // member, whom to ask: they read only whether the video fits.
+  month:
+    | {
+        line: string;
+        studio?: {
+          spentMicros: number;
+          reservedMicros: number;
+          capMicros: number;
+        };
+      }
+    | { ask: string };
+  // The video route's models that may run here: the price is the dearest.
+  route?: Route | null;
+  // Why the model's provider cannot take a paid call now (providerBlock).
+  blocked?: string | null;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const usd = videoTakeEstimate(model, settings.seconds, route);
+  const ask = "ask" in month ? month.ask : null;
+  // The owner reads the amounts, so the video's fit is worked out here, as
+  // the Generate panel does; the queue checks again when it is sent.
+  const overCap =
+    "studio" in month &&
+    month.studio !== undefined &&
+    usd !== null &&
+    !canAfford({ ...month.studio, requestMicros: toMicros(usd) });
+  const fit = useMonthFit({
+    projectId,
+    cardIds: [cardId],
+    enabled: confirming && ask !== null && usd !== null,
+  });
+  const generate = () =>
+    startTransition(async () => {
+      setError(null);
+      const result = await enqueueGenerationAction({
+        projectId,
+        cardIds: [cardId],
+        ...(usd === null ? {} : { shownMaxMicros: toMicros(usd) }),
+      });
+      if ("error" in result) setError(result.error);
+      setConfirming(false);
+    });
+  // Stills in motion: Kiln makes it now, free, from the approved scenes.
+  const makeStills = () =>
+    startTransition(async () => {
+      setError(null);
+      const result = await makeStillsVideoAction({
+        projectId,
+        destinationId,
+        slotKey,
+      });
+      if (result?.error) setError(result.error);
+    });
+  const frameLabel =
+    scenes.find((s) => s.key === settings.from)?.label ?? "an approved scene";
+  if (!settings.startFrame) {
+    return (
+      <p className="font-sans text-[0.78rem] leading-snug text-on-surface-mid">
+        {scenes.length === 0
+          ? "Approve one of the scenes first: the video starts from it."
+          : "Pick the scene it starts from."}
+      </p>
+    );
+  }
+  return (
+    <div className="flex w-full flex-col gap-2">
       {settings.stills ? (
         <>
           <Button
-            variant="outline"
+            variant={rendered ? "outline" : "default"}
             size="lg"
             className="rounded-pill font-semibold"
             data-testid={`video-${destinationId}-${slotKey}-make-stills`}
@@ -249,7 +286,7 @@ export function VideoControls({
       ) : null}
       <Button
         hidden={settings.stills}
-        variant="outline"
+        variant={rendered ? "outline" : "default"}
         size="lg"
         className="rounded-pill font-semibold"
         data-testid={`video-${destinationId}-${slotKey}-generate`}
@@ -275,9 +312,9 @@ export function VideoControls({
           {blocked}
         </span>
       ) : null}
-      {error ? (
-        <span className="font-mono text-[0.6rem] text-fail">{error}</span>
-      ) : null}
+      <p role="alert" className="font-sans text-[0.75rem] text-fail">
+        {error}
+      </p>
 
       <ConfirmDialog
         open={confirming}
@@ -385,9 +422,9 @@ export function AddVideoButton({
         {pending ? <Loader2 className="animate-spin" /> : <Plus />}
         Add video
       </Button>
-      {error ? (
-        <span className="font-mono text-[0.6rem] text-fail">{error}</span>
-      ) : null}
+      <span role="alert" className="font-sans text-[0.75rem] text-fail">
+        {error}
+      </span>
     </span>
   );
 }

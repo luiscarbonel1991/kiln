@@ -6,6 +6,7 @@ import type {
 } from "@/components/models/model-choice";
 import {
   ApproveButton,
+  ReferenceUpload,
   SlotOrder,
   SlotSwitch,
 } from "@/components/projects/board-actions";
@@ -16,13 +17,14 @@ import { SlotModel } from "@/components/projects/slot-model";
 import { SlotSetting } from "@/components/projects/slot-setting";
 import { SlotTune, TakeButton } from "@/components/projects/slot-tune";
 import { TakeCheckChips } from "@/components/projects/take-check";
-import { VideoControls } from "@/components/projects/video-controls";
+import { VideoControls, VideoMake } from "@/components/projects/video-controls";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { ImageSize } from "@/domain/model-defaults";
 import type { Route } from "@/domain/model-routing";
 import type { PlanSlot, SlotView, VideoSettings } from "@/domain/plan";
 import type { TakeCheck } from "@/domain/qc";
-import type { FrameSettingView } from "@/lib/setting-words";
+import type { SceneOffer } from "@/lib/scene-offer";
+import { type FrameSettingView, PROVIDERS_HREF } from "@/lib/setting-words";
 import type { TuneView } from "@/lib/slot-tune";
 import { cn } from "@/lib/utils";
 
@@ -43,8 +45,7 @@ export function SlotPanel({
   state,
   view,
   tune,
-  make,
-  refused = null,
+  offer,
   waitsFor = null,
   hasReference,
   look,
@@ -72,13 +73,16 @@ export function SlotPanel({
   view: SlotView;
   // The scene's knobs (a slot planned with them), else null.
   tune: TuneView | null;
-  // The price of a waiting scene's first take, as the batch has it; null when
-  // it is not waiting, or the queue would refuse it now.
-  make: { typical: number; max: number } | null;
-  // Why the queue would refuse a waiting scene now; else null.
-  refused?: string | null;
+  // What can be made of a scene now, as the queue would answer; null when it
+  // is no scene, or nothing can be asked of it in this state.
+  offer: SceneOffer | null;
   // The scene it is made from, or repeats, while that one is not approved.
-  waitsFor?: { destinationId: string; slotKey: string; name: string } | null;
+  waitsFor?: {
+    destinationId: string;
+    slotKey: string;
+    name: string;
+    off: boolean;
+  } | null;
   hasReference: boolean;
   // The scene's look when it is not the project's, and its colour when
   // nothing real backs it; else null.
@@ -233,11 +237,11 @@ export function SlotPanel({
       </ControlRow>
     ) : null;
   const settingRow = setting ? (
-    <ControlRow label="Setting">
+    <ControlRow label="Empty scene">
       <SlotSetting {...ids} setting={setting} />
     </ControlRow>
   ) : null;
-  const testRow = tune?.testTake ? (
+  const testRow = offer?.test ? (
     <ControlRow
       label="Try it first"
       note="Low quality, to check the direction. Never approved."
@@ -245,7 +249,7 @@ export function SlotPanel({
       <TakeButton
         projectId={projectId}
         cardId={cardId}
-        price={tune.testTake}
+        price={offer.test}
         label="Test take"
         test
         testId={`tune-${destinationId}-${slot.key}-test-take`}
@@ -268,30 +272,28 @@ export function SlotPanel({
     (scene || slot.fill === "video") && taken && !view.test ? (
       <ApproveButton {...ids} approved={view.state !== "to-review"} />
     ) : null;
-  const take =
-    scene && tune?.take ? (
-      <TakeButton
-        projectId={projectId}
-        cardId={cardId}
-        price={tune.take}
-        label={view.test ? "Make the full take" : "Take it again"}
-        variant={view.test ? "default" : "accent"}
-        testId={`tune-${destinationId}-${slot.key}-take`}
-      />
-    ) : scene && make ? (
-      <TakeButton
-        projectId={projectId}
-        cardId={cardId}
-        price={make}
-        label="Generate this scene"
-        variant="default"
-        testId={`slot-${destinationId}-${slot.key}-generate`}
-      />
-    ) : null;
-  const refusal =
-    scene && (view.state === "to-review" || view.state === "queued")
-      ? (blocked ?? (waitsFor || busy ? null : refused))
-      : null;
+  const first = view.state === "queued";
+  const take = offer?.next ? (
+    <TakeButton
+      projectId={projectId}
+      cardId={cardId}
+      price={offer.next}
+      label={
+        first
+          ? "Generate this scene"
+          : view.test
+            ? "Make the full take"
+            : "Take it again"
+      }
+      variant={first || view.test ? "default" : "accent"}
+      testId={
+        first
+          ? `slot-${destinationId}-${slot.key}-generate`
+          : `tune-${destinationId}-${slot.key}-take`
+      }
+    />
+  ) : null;
+  const undecided = view.state === "to-review" || view.state === "queued";
 
   return (
     <section
@@ -318,8 +320,10 @@ export function SlotPanel({
               </>
             )}
           </p>
+          {/* Takes the focus when a control in here opens another frame. */}
           <h2
-            className="font-serif text-[1.375rem] leading-tight text-foreground"
+            tabIndex={-1}
+            className="font-serif text-[1.375rem] leading-tight text-foreground outline-none"
             style={{ fontVariationSettings: "'opsz' 40" }}
           >
             {slot.label}
@@ -379,13 +383,10 @@ export function SlotPanel({
                     settings={video.settings}
                     scenes={video.scenes}
                     busy={busy}
-                    rendered={video.rendered}
-                    month={video.month}
-                    route={video.route}
-                    blocked={blocked}
                   />
                 ) : null}
                 {ordering}
+                {testRow}
               </div>
             )}
           </>
@@ -398,21 +399,31 @@ export function SlotPanel({
         ) : (
           <>
             {(scene || slot.fill === "video") && !hasReference ? (
-              <p className={cn(NOTE, "text-on-surface-mid")}>
-                It needs one photo of the product first: add it above.
-              </p>
+              <div className="flex flex-col gap-2">
+                <p className={cn(NOTE, "text-on-surface-mid")}>
+                  It needs one photo of the product first.
+                </p>
+                <ReferenceUpload
+                  projectId={projectId}
+                  testId={`slot-${destinationId}-${slot.key}-reference-upload`}
+                />
+              </div>
             ) : null}
             {busy ? (
               <p className={cn(NOTE, "text-on-surface-mid")}>
                 In progress. You can leave this page.
               </p>
             ) : null}
-            {waitsFor && !taken && !busy ? (
+            {waitsFor && undecided && !busy ? (
               <div className="flex flex-col gap-2">
                 <p className={cn(NOTE, "text-on-surface-mid")}>
-                  {scene
-                    ? `It is made from ${waitsFor.name}: approve that one first.`
-                    : `It repeats ${waitsFor.name}, once you approve it there.`}
+                  {waitsFor.off
+                    ? `It comes from ${waitsFor.name}, which is switched off: switch that one on first.`
+                    : taken
+                      ? `To take it again, approve ${waitsFor.name} first: it is made from it.`
+                      : scene
+                        ? `It is made from ${waitsFor.name}: approve that one first.`
+                        : `It repeats ${waitsFor.name}, once you approve it there.`}
                 </p>
                 <GoToFrame
                   destinationId={waitsFor.destinationId}
@@ -427,14 +438,6 @@ export function SlotPanel({
                 </GoToFrame>
               </div>
             ) : null}
-            {refusal ? (
-              <p
-                data-testid={`tune-${destinationId}-${slot.key}-blocked`}
-                className={cn(NOTE, "text-fail")}
-              >
-                {refusal}
-              </p>
-            ) : null}
             {slot.fill === "exact" ? (
               <Button
                 asChild
@@ -444,17 +447,56 @@ export function SlotPanel({
                 data-testid={`slot-${destinationId}-${slot.key}-edit-product`}
               >
                 <Link
-                  href={`/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}`)}`}
+                  href={`/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}`)}`}
                 >
                   Edit product
                 </Link>
               </Button>
             ) : null}
             {decide || take ? (
-              <div className="flex flex-col gap-2">
+              <div className="order-first flex flex-col gap-2">
                 {decide ? <div className="flex">{decide}</div> : null}
                 {take}
               </div>
+            ) : null}
+            {offer?.refusal ? (
+              <div className="flex flex-col items-start gap-2">
+                <p
+                  data-testid={`tune-${destinationId}-${slot.key}-blocked`}
+                  className={cn(NOTE, "text-fail")}
+                >
+                  {offer.refusal}
+                </p>
+                {offer.providers ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="rounded-pill"
+                    data-testid={`slot-${destinationId}-${slot.key}-providers`}
+                  >
+                    <Link href={PROVIDERS_HREF}>Open Settings → Providers</Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            {slot.fill === "video" &&
+            video &&
+            model &&
+            hasReference &&
+            !busy ? (
+              <VideoMake
+                {...ids}
+                cardId={cardId}
+                model={model}
+                settings={video.settings}
+                scenes={video.scenes}
+                busy={busy}
+                rendered={video.rendered}
+                month={video.month}
+                route={video.route}
+                blocked={blocked}
+              />
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               {scene || slot.fill === "video" ? (
@@ -470,6 +512,7 @@ export function SlotPanel({
               {scene && hasReference ? (
                 <Link
                   href={`/projects/${projectId}/editor?card=${encodeURIComponent(cardId)}`}
+                  data-testid={`slot-${destinationId}-${slot.key}-editor`}
                   className={LINK}
                 >
                   Open in editor

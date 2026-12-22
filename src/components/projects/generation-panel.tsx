@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import {
   cancelBatchAction,
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PanelButton } from "@/components/ui/panel-button";
 import { canAfford, fromMicros } from "@/domain/generation-cost";
+import { PROVIDERS_HREF } from "@/lib/setting-words";
 import { cn } from "@/lib/utils";
 import type { BatchProgress } from "@/server/generation-repository";
 import type { MonthLimit } from "@/server/month-limit";
@@ -50,6 +52,12 @@ export interface BatchEstimate {
   warnings: string[];
 }
 
+// Why the queue would refuse the whole batch; `provider` when a key is why.
+export interface BatchRefusal {
+  refusal: string;
+  provider?: boolean;
+}
+
 const STALE_LINE =
   "The product changed since this project started: these scenes would show its earlier version. Update the project first (free)?";
 
@@ -76,7 +84,7 @@ export function GenerationPanel({
 }: {
   projectId: string;
   cardIds: string[];
-  estimate: BatchEstimate | { refusal: string } | null;
+  estimate: BatchEstimate | BatchRefusal | null;
   batch: BatchProgress | null;
   limit: MonthLimit;
   mode: "live" | "mock";
@@ -88,7 +96,7 @@ export function GenerationPanel({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const estimate = given && "refusal" in given ? null : given;
-  const refusal = given && "refusal" in given ? given.refusal : null;
+  const refused = given && "refusal" in given ? given : null;
   const member = limit.whose === "member" && mode === "live" ? limit : null;
   const fit = useMonthFit({
     projectId,
@@ -142,7 +150,8 @@ export function GenerationPanel({
           className={cn(ACTION, "text-primary")}
           trigger={
             <span>
-              Generating {batch.done + batch.failed} of {total}
+              <span className="max-sm:sr-only">Generating </span>
+              {batch.done + batch.failed} of {total}
             </span>
           }
         >
@@ -190,7 +199,7 @@ export function GenerationPanel({
         <Button
           data-testid="generate-open"
           onClick={() => setConfirming(true)}
-          className="h-10 min-w-0 flex-[1.6] rounded-pill px-4 font-semibold text-[0.85rem] shadow-button studio:flex-none"
+          className="h-10 flex-auto rounded-pill px-4 font-semibold text-[0.85rem] shadow-button studio:flex-none"
         >
           <span>
             Generate {estimate.count}
@@ -199,11 +208,18 @@ export function GenerationPanel({
               scene{estimate.count === 1 ? "" : "s"}
             </span>
           </span>
-          <span className="font-mono text-[0.68rem] font-normal opacity-90">
+          <span
+            className={cn(
+              "font-mono text-[0.68rem] font-normal opacity-90",
+              // Beside a running batch a phone has no room for it; the
+              // confirmation gives every price.
+              batch && "max-sm:hidden",
+            )}
+          >
             {range(estimate.typicalMicros, estimate.maxMicros)}
           </span>
         </Button>
-      ) : refusal ? (
+      ) : refused ? (
         <PanelButton
           title="Why the scenes cannot be generated"
           align="end"
@@ -212,8 +228,19 @@ export function GenerationPanel({
           trigger="Cannot generate yet"
         >
           <p className="font-sans text-[0.85rem] leading-snug text-foreground">
-            {refusal}
+            {refused.refusal}
           </p>
+          {refused.provider && limit.whose === "studio" ? (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="self-start rounded-pill"
+              data-testid="generate-refused-providers"
+            >
+              <Link href={PROVIDERS_HREF}>Open Settings → Providers</Link>
+            </Button>
+          ) : null}
         </PanelButton>
       ) : null}
 
@@ -348,9 +375,9 @@ export function GenerationPanel({
               This batch would go over the monthly cap.
             </p>
           ) : null}
-          {error ? (
-            <p className="font-mono text-[0.7rem] text-fail">{error}</p>
-          ) : null}
+          <p role="alert" className="font-sans text-[0.8rem] text-fail">
+            {error}
+          </p>
           <div className="flex justify-end gap-2">
             <Button
               variant="ghost"

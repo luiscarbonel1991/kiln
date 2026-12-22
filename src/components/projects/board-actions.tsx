@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, ImagePlus, Loader2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import {
   addReferenceAction,
   moveSlotAction,
@@ -9,10 +9,13 @@ import {
   setSlotOffAction,
 } from "@/app/actions/board";
 import { deliverAction } from "@/app/actions/deliver";
+import { ACTION } from "@/components/projects/studio-action";
 import { Button } from "@/components/ui/button";
 import { FilePick } from "@/components/ui/file-pick";
+import { PanelButton } from "@/components/ui/panel-button";
 import { downloadAsset } from "@/lib/download";
 import { plural } from "@/lib/plural";
+import { cn } from "@/lib/utils";
 
 export function ApproveButton({
   projectId,
@@ -97,7 +100,13 @@ export function SlotSwitch({
 
 // One upload makes the product's reference the anchor of every scene: a photo
 // of the product, or the plate the maker's own renderer produced.
-export function ReferenceUpload({ projectId }: { projectId: string }) {
+export function ReferenceUpload({
+  projectId,
+  testId,
+}: {
+  projectId: string;
+  testId: string;
+}) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -106,7 +115,7 @@ export function ReferenceUpload({ projectId }: { projectId: string }) {
         size="sm"
         disabled={pending}
         accept="image/png,image/jpeg,image/webp"
-        testId="reference-upload"
+        testId={testId}
         className="self-start"
         onFiles={([file]) => {
           const form = new FormData();
@@ -125,76 +134,104 @@ export function ReferenceUpload({ projectId }: { projectId: string }) {
         {pending ? <Loader2 className="animate-spin" /> : <ImagePlus />}
         Add reference image
       </FilePick>
-      {error ? (
-        <p className="font-mono text-[0.65rem] text-fail">{error}</p>
-      ) : null}
+      <p role="alert" className="font-sans text-[0.75rem] text-fail">
+        {error}
+      </p>
     </div>
   );
 }
 
 // Export a destination's deliverable as a zip (every slot switched on, in
-// order, at its pixel target) and download it. Ready only when every slot is
-// exact or approved; otherwise it says what is missing.
-export function DeliverButton({
+// order, at its pixel target) and download it, from a panel with what is in it.
+// Ready only when every slot is exact or approved; otherwise it says what is
+// missing. The export runs on, and its result is kept, with the panel closed.
+export function ExportPanel({
   projectId,
   destinationId,
   destinationName,
   blocker,
   delivered,
+  summary,
+  children,
 }: {
   projectId: string;
   destinationId: string;
   destinationName: string;
   blocker: string | null;
   delivered: boolean;
+  // Above the button: how its frames stand.
+  summary: ReactNode;
+  children: ReactNode;
 }) {
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const deliver = () =>
+    startTransition(async () => {
+      setMessage(null);
+      const result = await deliverAction({ projectId, destinationId });
+      if ("error" in result) {
+        setFailed(true);
+        setMessage(result.error);
+        return;
+      }
+      try {
+        await downloadAsset(result.url, result.filename);
+        setFailed(false);
+        setMessage(`${plural(result.count, "file")} in ${result.filename}`);
+      } catch {
+        setFailed(true);
+        setMessage("The zip is ready but the download failed.");
+      }
+    });
   return (
-    <div className="flex flex-col gap-1.5">
-      <Button
-        variant={delivered ? "outline" : "default"}
-        size="lg"
-        className="rounded-pill font-semibold"
-        data-testid={`deliver-${destinationId}`}
-        disabled={pending || blocker !== null}
-        onClick={() =>
-          startTransition(async () => {
-            setMessage(null);
-            const result = await deliverAction({ projectId, destinationId });
-            if ("error" in result) {
-              setFailed(true);
-              setMessage(result.error);
-              return;
-            }
-            try {
-              await downloadAsset(result.url, result.filename);
-              setFailed(false);
-              setMessage(
-                `${plural(result.count, "file")} in ${result.filename}`,
-              );
-            } catch {
-              setFailed(true);
-              setMessage("The zip is ready but the download failed.");
-            }
-          })
+    <>
+      <PanelButton
+        title={`Export ${destinationName}`}
+        align="end"
+        data-testid={`export-${destinationId}-open`}
+        className={cn(ACTION, failed && "text-fail")}
+        trigger={
+          pending
+            ? "Exporting…"
+            : failed
+              ? "Export failed"
+              : `Export ${destinationName}`
         }
       >
-        {pending ? <Loader2 className="animate-spin" /> : null}
-        {pending
-          ? "Exporting…"
-          : delivered
-            ? `Export ${destinationName} again (.zip)`
-            : `Export ${destinationName} (.zip)`}
-      </Button>
-      <p
-        aria-live="polite"
-        className={`font-sans text-[0.78rem] leading-snug ${failed ? "text-fail" : "text-on-surface-mid"}`}
-      >
-        {message ?? blocker}
-      </p>
-    </div>
+        {summary}
+        <div className="flex flex-col gap-1.5">
+          <Button
+            variant={delivered ? "outline" : "default"}
+            size="lg"
+            className="rounded-pill font-semibold"
+            data-testid={`deliver-${destinationId}`}
+            disabled={pending || blocker !== null}
+            onClick={deliver}
+          >
+            {pending ? <Loader2 className="animate-spin" /> : null}
+            {pending
+              ? "Exporting…"
+              : delivered
+                ? `Export ${destinationName} again (.zip)`
+                : `Export ${destinationName} (.zip)`}
+          </Button>
+          <p
+            className={cn(
+              "font-sans text-[0.78rem] leading-snug",
+              failed ? "text-fail" : "text-on-surface-mid",
+            )}
+          >
+            {message ?? blocker}
+          </p>
+        </div>
+        {children}
+      </PanelButton>
+      {/* Said whether the panel is open or not. */}
+      <span aria-live="polite" className="sr-only">
+        {message}
+      </span>
+    </>
   );
 }
 

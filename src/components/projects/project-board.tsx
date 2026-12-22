@@ -11,6 +11,7 @@ import {
 } from "@/components/projects/export-panel";
 import {
   type BatchEstimate,
+  type BatchRefusal,
   GenerationPanel,
 } from "@/components/projects/generation-panel";
 import { GenerationPoller } from "@/components/projects/generation-poller";
@@ -50,7 +51,6 @@ import {
   textLayerColours,
 } from "@/domain/exact";
 import { waitingFrames } from "@/domain/frame-view";
-import { canAfford, fromMicros } from "@/domain/generation-cost";
 import { destinationImageSize } from "@/domain/image-size";
 import { checkListing, listingDraft } from "@/domain/listing";
 import { etsyListingId } from "@/domain/live-listing";
@@ -92,6 +92,7 @@ import { projectTypeLabel } from "@/lib/project-types";
 import { providerBlock } from "@/lib/provider-block";
 import { CATALOG } from "@/lib/recipes";
 import { dayLabel, resultsView } from "@/lib/results-view";
+import { type SceneQuote, sceneOffer, takeable } from "@/lib/scene-offer";
 import type { FrameSettingView } from "@/lib/setting-words";
 import { type TunePlace, tuneLook, tuneView } from "@/lib/slot-tune";
 import type { StudioPlace } from "@/lib/studio-place";
@@ -138,6 +139,13 @@ export function waitingCardIds(rows: ReturnType<typeof boardRows>): string[] {
   return waitingFrames(rows.flatMap((r) => r.slots));
 }
 
+// The scenes that can be asked for now, waiting or to review (sceneQuotes).
+export function takeableCardIds(rows: ReturnType<typeof boardRows>): string[] {
+  return rows.flatMap((r) =>
+    r.slots.filter((s) => takeable(s.slot, s.view)).map((s) => s.cardId),
+  );
+}
+
 // The wax mark a frame's print carries: only what a check that ran decided.
 const takeMark = (check: TakeCheck | null | undefined) =>
   check?.status === "passed" || check?.status === "failed"
@@ -175,6 +183,8 @@ export function ProjectBoard({
   composed = {},
   drafts = [],
   settings = {},
+  quotes = {},
+  fits = () => true,
   place,
   chatOpen = false,
 }: {
@@ -192,7 +202,12 @@ export function ProjectBoard({
   // This month's limit as the reader may know it: the owner's amounts, or a
   // member's whom to ask (monthLimit).
   limit: MonthLimit;
-  estimate: BatchEstimate | { refusal: string } | null;
+  estimate: BatchEstimate | BatchRefusal | null;
+  // Each scene's next take as the queue would price or refuse it
+  // (takeableCardIds), and whether a price fits this month's limit: asked
+  // here, on the server, so only the answer reaches a member.
+  quotes?: Record<string, SceneQuote>;
+  fits?: (maxMicros: number) => boolean;
   mode: "live" | "mock";
   brand: BrandKit | null;
   // Each provider's health (free to read): the pickers mark a provider with
@@ -246,32 +261,6 @@ export function ProjectBoard({
   // the plate it was drawn beside.
   const above = threeQuarterFor(board.plan.references, board.master?.assetUrl);
   const waiting = waitingCardIds(rows);
-  // Each waiting scene's price as its batch has it, offered on the scene
-  // alone; none when it would go over the owner's cap.
-  const priced = estimate && !("refusal" in estimate) ? estimate.cards : [];
-  const overCap = new Set(
-    mode === "live" && limit.whose === "studio"
-      ? priced
-          .filter(
-            (c) =>
-              !canAfford({
-                spentMicros: limit.spentMicros,
-                reservedMicros: limit.reservedMicros,
-                requestMicros: c.maxMicros,
-                capMicros: limit.capMicros,
-              }),
-          )
-          .map((c) => c.cardId)
-      : [],
-  );
-  const makes = new Map(
-    priced
-      .filter((c) => !overCap.has(c.cardId))
-      .map((c) => [
-        c.cardId,
-        { typical: fromMicros(c.typicalMicros), max: fromMicros(c.maxMicros) },
-      ]),
-  );
 
   // Whom a member asks about a key; null for the owner.
   const ask = limit.whose === "member" ? limit.ask : null;
@@ -372,6 +361,7 @@ export function ProjectBoard({
             : "9:16"
           : slot.aspect;
         const off = slot.off === true;
+        const waits = waitsFor(board.plan, slot);
         const position = framePosition(destination, slot, places[i], off);
         const state = stateWord(view);
         const blocked = card
@@ -397,11 +387,15 @@ export function ProjectBoard({
           position,
           short: off
             ? "Off"
-            : slot.fill === "video"
-              ? "Video"
-              : slot.standalone
-                ? state
-                : position.replace(`${destination.name} photo`, "Photo"),
+            : view.state === "queued" ||
+                view.state === "generating" ||
+                view.state === "retrying"
+              ? state
+              : slot.fill === "video"
+                ? "Video"
+                : slot.standalone
+                  ? state
+                  : position.replace(`${destination.name} photo`, "Photo"),
           label: slot.label,
           state,
           tone: view.failed
@@ -458,23 +452,21 @@ export function ProjectBoard({
                   board.master?.assetUrl,
                   product,
                 ),
-                route: takeRoutes.final,
-                sceneLook: takeRoutes.look,
                 look: tuneLook(product, board.plan, slot),
-                blocked,
                 prompt: prompts[cardId] ?? null,
                 check: checks[cardId] ?? null,
-                size,
               })}
-              make={makes.get(cardId) ?? null}
-              refused={
-                estimate && "refusal" in estimate
-                  ? estimate.refusal
-                  : overCap.has(cardId)
-                    ? "This scene would go over the studio's monthly limit. Raise it in Settings, or pick a cheaper model."
-                    : null
-              }
-              waitsFor={waitsFor(board.plan, slot)}
+              offer={sceneOffer({
+                slot,
+                card,
+                view,
+                quote: quotes[cardId],
+                blocked,
+                waits: waits !== null,
+                fits,
+                ask,
+              })}
+              waitsFor={waits}
               hasReference={board.master !== null}
               look={frameLookOf(slot)}
               check={checks[cardId]}
@@ -619,12 +611,23 @@ export function ProjectBoard({
           id: plan.destinationId,
           name: destination.name,
           ready: `${s.ready} of ${s.on}`,
+          // What waits on the maker there, said while another is on show.
+          asks:
+            s.failed > 0
+              ? `${s.failed} failed`
+              : s.toReview > 0
+                ? `${s.toReview} to review`
+                : null,
           framesState:
             s.failed > 0
               ? `${s.failed} failed`
               : s.toReview > 0
                 ? `${s.toReview} to review`
-                : `${s.on}${s.off > 0 ? `, ${s.off} off` : ""}`,
+                : s.generating > 0
+                  ? `${s.generating} generating`
+                  : s.waiting > 0
+                    ? `${s.waiting} waiting`
+                    : `${s.on}${s.off > 0 ? `, ${s.off} off` : ""}`,
           framesTone: s.failed > 0 ? "fail" : s.toReview > 0 ? "act" : "plain",
           frames,
           tabs,
@@ -706,7 +709,7 @@ export function ProjectBoard({
               Scenes need one image of the product to edit: a photo, or the
               plate your own renderer makes. Exact frames are already done.
             </p>
-            <ReferenceUpload projectId={projectId} />
+            <ReferenceUpload projectId={projectId} testId="reference-upload" />
           </div>
         )}
         {gone.map((id) => (
@@ -786,6 +789,7 @@ function waitsFor(plan: ProjectPlan, slot: PlanSlot) {
   return {
     destinationId: source.destinationId,
     slotKey: source.slot.key,
+    off: source.slot.off === true,
     name: own ? source.slot.label : `${shop}'s ${source.slot.label}`,
   };
 }

@@ -39,6 +39,15 @@ export async function fitsThisMonth(
   return canAfford({ ...(await budget(maker.id)), requestMicros });
 }
 
+// The same question for many prices at once (each scene of a board), its
+// amounts read once and kept here: a page passes on only the yes or no.
+export async function monthFits(
+  maker: MakerRef,
+): Promise<(requestMicros: number) => boolean> {
+  const left = await budget(maker.id);
+  return (requestMicros) => canAfford({ ...left, requestMicros });
+}
+
 // The cap's refusal in a member's words: whom to ask, and no amount. The
 // owner's, a token's and a script's stay as the queue says them.
 export async function inMembersWords(

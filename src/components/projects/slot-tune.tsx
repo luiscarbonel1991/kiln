@@ -387,7 +387,10 @@ function Reads({ tune, testId }: { tune: TuneView; testId: string }) {
     "whitespace-pre-wrap font-mono text-[0.68rem] leading-relaxed text-foreground [overflow-wrap:anywhere]";
   return (
     <details>
-      <summary className="cursor-pointer font-sans text-[0.8rem] font-semibold text-on-surface-mid hover:text-foreground">
+      <summary
+        data-testid={`${testId}-reads`}
+        className="cursor-pointer font-sans text-[0.8rem] font-semibold text-on-surface-mid hover:text-foreground"
+      >
         What the model reads
       </summary>
       <dl className="mt-2 flex flex-col gap-2">

@@ -1,6 +1,6 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { BoardColours } from "@/components/projects/board-colours";
+import { EditProduct } from "@/components/projects/project-studio";
 import { PanelButton } from "@/components/ui/panel-button";
 import { buyerSizeLabel, type Product } from "@/domain/product";
 import type { ProjectCost } from "@/domain/project-cost";
@@ -40,15 +40,15 @@ export function ProductPanel({
     <PanelButton
       title={`${product.name}: the product`}
       data-testid="product-panel-open"
-      className="inline-flex min-w-0 max-w-full items-center gap-2.5 rounded-pill bg-card py-1 pr-4 pl-1 font-sans text-[0.82rem] font-medium text-foreground shadow-card ring-1 ring-border-soft outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex h-10 min-w-0 max-w-full items-center gap-2.5 rounded-pill bg-card px-4 has-[img]:pl-1 studio:min-w-[12rem] font-sans text-[0.82rem] font-medium text-foreground shadow-card ring-1 ring-border-soft outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
       trigger={
         <>
-          <span className="size-8 shrink-0 overflow-hidden rounded-pill bg-surface-soft">
-            {image ? (
-              // biome-ignore lint/performance/noImgElement: durable storage URL, not using next/image in this studio
+          {image ? (
+            <span className="size-8 shrink-0 overflow-hidden rounded-pill bg-surface-soft">
+              {/* biome-ignore lint/performance/noImgElement: durable storage URL, not using next/image in this studio */}
               <img src={image} alt="" className="h-full w-full object-cover" />
-            ) : null}
-          </span>
+            </span>
+          ) : null}
           <span className="truncate">{facts}</span>
           <span className="flex shrink-0 pl-1">
             {product.colours.slice(0, 5).map((c) => (
@@ -69,13 +69,11 @@ export function ProductPanel({
           {product.name}
         </h2>
         <p className="font-sans text-[0.8rem] text-on-surface-mid">{facts}</p>
-        <Link
-          href={`/products/${product.id}?back=${encodeURIComponent(`/projects/${projectId}`)}`}
-          data-testid="board-edit-product"
+        <EditProduct
+          projectId={projectId}
+          productId={product.id}
           className="mt-1 self-start font-sans text-[0.8rem] font-semibold text-primary hover:underline"
-        >
-          Edit product
-        </Link>
+        />
       </div>
       {image ? (
         <View src={image} alt="Product reference">

@@ -12,7 +12,7 @@ import {
 import { Product } from "@/domain/product";
 import { slotCards } from "@/lib/project-start";
 import { CATALOG } from "@/lib/recipes";
-import { tuneLook, tuneView } from "@/lib/slot-tune";
+import { testTakePrice, tuneLook, tuneView } from "@/lib/slot-tune";
 
 const plate = Product.parse({
   id: "prod-t",
@@ -142,7 +142,7 @@ describe("tuneView", () => {
     expect(tuneView({ slot: old, view: slotState(old) })).toBeNull();
   });
 
-  it("a take to review offers what may be off and a new take with its price", () => {
+  it("a take to review offers what may be off", () => {
     const { slot, card } = setup();
     const done = {
       ...card,
@@ -161,27 +161,6 @@ describe("tuneView", () => {
       ["Too dark", { knob: "light", stop: "studio" }],
       ["Shadows too strong", { knob: "shadow", stop: "soft" }],
     ]);
-    expect(t?.take?.typical).toBeGreaterThan(0);
-    expect(t?.take?.max).toBeGreaterThanOrEqual(t?.take?.typical ?? 0);
-  });
-
-  it("prices the new take at the size its destination asks for; the test take stays at 1K", () => {
-    const { slot, card } = setup();
-    const done = {
-      ...card,
-      model: {
-        ...card.model,
-        provider: "openai" as const,
-        model: "gpt-image-2",
-      },
-      status: "done" as const,
-      outputs: ["https://x/1.png"],
-    };
-    const view = slotState(slot, done);
-    const at1k = tuneView({ slot, card: done, view });
-    const at2k = tuneView({ slot, card: done, view, size: "2k" });
-    expect(at2k?.take?.typical ?? 0).toBeGreaterThan(at1k?.take?.typical ?? 0);
-    expect(at2k?.testTake).toEqual(at1k?.testTake);
   });
 
   it("marks the reason Kiln's check points to: text read too small", () => {
@@ -211,7 +190,7 @@ describe("tuneView", () => {
     expect(clean?.reasons.some((r) => r.suggested)).toBe(false);
   });
 
-  it("no reasons and no new take while queued, before a take, or once approved", () => {
+  it("no reasons while queued, before a take, or once approved", () => {
     const { slot, card } = setup();
     const done = {
       ...card,
@@ -225,7 +204,6 @@ describe("tuneView", () => {
     ]) {
       const t = tuneView({ slot, card: done, view });
       expect(t?.reasons).toEqual([]);
-      expect(t?.take).toBeNull();
     }
   });
 
@@ -401,64 +379,17 @@ describe("a scene's look in Tune", () => {
   });
 });
 
-describe("a scene whose provider cannot take a paid call", () => {
-  it("says why in place of the new take", () => {
-    const { plan, slot, card } = setup();
-    const taken = {
-      ...card,
-      status: "done" as const,
-      outputs: ["https://x/1.png"],
-    };
-    const view = slotState(slot, taken);
-    const why =
-      "Google rejected the API key on its last call: replace GOOGLE_API_KEY.";
-    const blocked = tuneView({ slot, card: taken, view, blocked: why });
-    expect(blocked?.take).toBeNull();
-    expect(blocked?.blocked).toBe(why);
-    const open = tuneView({ slot, card: taken, view });
-    expect(open?.take).not.toBeNull();
-    expect(open?.blocked).toBeNull();
-    expect(plan.destinations).toHaveLength(1);
-  });
-});
-
 describe("a test take", () => {
-  it("is offered at the model's low quality, priced, and not on a model without one", () => {
+  it("is priced at the model's low quality, and not on a model without one", () => {
     const { slot, card } = setup();
-    const view = slotState(slot, card);
-    const gpt = tuneView({
-      slot,
-      card: {
+    const on = (provider: "openai" | "google", model: string) =>
+      testTakePrice(slot, {
         ...card,
-        model: { ...card.model, provider: "openai", model: "gpt-image-2" },
-      },
-      view,
-    });
-    expect(gpt?.testTake?.max).toBeGreaterThan(0);
-    expect(gpt?.testTake?.max).toBeLessThan(0.05);
-    const gemini = tuneView({
-      slot,
-      card: {
-        ...card,
-        model: {
-          ...card.model,
-          provider: "google",
-          model: "gemini-nano-banana-2.1",
-        },
-      },
-      view,
-    });
-    expect(gemini?.testTake).toBeNull();
-    expect(
-      tuneView({
-        slot,
-        card: {
-          ...card,
-          model: { ...card.model, provider: "openai", model: "gpt-image-2" },
-        },
-        view,
-        blocked: "no key",
-      })?.testTake,
-    ).toBeNull();
+        model: { ...card.model, provider, model },
+      });
+    const gpt = on("openai", "gpt-image-2");
+    expect(gpt?.max).toBeGreaterThan(0);
+    expect(gpt?.max).toBeLessThan(0.05);
+    expect(on("google", "gemini-nano-banana-2.1")).toBeNull();
   });
 });

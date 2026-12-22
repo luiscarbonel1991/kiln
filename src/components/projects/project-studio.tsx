@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { Tabs } from "radix-ui";
 import {
   createContext,
@@ -42,6 +43,8 @@ export interface StudioDestination {
   name: string;
   // "6 of 8": the frames ready to export.
   ready: string;
+  // What it asks of the maker ("2 to review"), marked while another is shown.
+  asks: string | null;
   framesState: string;
   framesTone: Tone;
   frames: StudioFrame[];
@@ -64,9 +67,34 @@ const TONE: Record<Tone, string> = {
 const TAKES_ARROWS =
   "input, textarea, select, video, summary, [contenteditable], [role=combobox], [role=listbox], [role=tablist], [role=dialog], [role=menu], aside";
 
-const ShowFrame = createContext<(destination: string, frame: string) => void>(
-  () => {},
-);
+// For what sits inside the studio: opening another frame, and the frame on
+// show as the address names it.
+const Studio = createContext<{
+  open: (destination: string, frame: string) => void;
+  here: string;
+}>({ open: () => {}, here: "" });
+
+// The product's own page, which comes back to the frame it was opened from.
+export function EditProduct({
+  projectId,
+  productId,
+  className,
+}: {
+  projectId: string;
+  productId: string;
+  className?: string;
+}) {
+  const { here } = useContext(Studio);
+  return (
+    <Link
+      href={`/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}${here}`)}`}
+      data-testid="board-edit-product"
+      className={className}
+    >
+      Edit product
+    </Link>
+  );
+}
 
 // Opens another frame from inside a panel: the scene a frame waits for.
 export function GoToFrame({
@@ -82,12 +110,12 @@ export function GoToFrame({
   className?: string;
   children: ReactNode;
 }) {
-  const show = useContext(ShowFrame);
+  const { open } = useContext(Studio);
   return (
     <button
       type="button"
       data-testid={testId}
-      onClick={() => show(destinationId, slotKey)}
+      onClick={() => open(destinationId, slotKey)}
       className={className}
     >
       {children}
@@ -132,6 +160,8 @@ export function ProjectStudio({
     ),
   );
   const moved = useRef(false);
+  // Set when a control inside a panel opens another frame.
+  const follow = useRef(false);
 
   const destination =
     destinations.find((d) => d.id === destinationId) ?? destinations[0];
@@ -147,6 +177,10 @@ export function ProjectStudio({
     moved.current = true;
     setDestinationId(to);
     setChosen((c) => ({ ...c, [to]: key }));
+  };
+  const open = (to: string, key: string) => {
+    follow.current = true;
+    show(to, key);
   };
   const step = (by: 1 | -1) => {
     if (!destination || !frame) return;
@@ -167,6 +201,21 @@ export function ProjectStudio({
     window.history.replaceState(null, "", url);
   }, [destination?.id, shownTab, frame?.key, chatOpen]);
 
+  // The control that was pressed is hidden with its panel: the focus goes to
+  // the new one's name, and where the page scrolls its print comes into view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the frame on show changes
+  useEffect(() => {
+    if (!follow.current || !destination || !frame) return;
+    follow.current = false;
+    const id = `${destination.id}-${frame.key}`;
+    document
+      .querySelector<HTMLElement>(`[data-panel="${id}"] h2`)
+      ?.focus({ preventScroll: true });
+    document
+      .querySelector(`[data-testid="print-${id}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [destination?.id, frame?.key]);
+
   useEffect(() => {
     if (shownTab !== "frames") return;
     const onKey = (e: KeyboardEvent) => {
@@ -184,7 +233,12 @@ export function ProjectStudio({
   if (!destination) return null;
   const value = `${destination.id}/${shownTab}`;
   return (
-    <ShowFrame.Provider value={show}>
+    <Studio.Provider
+      value={{
+        open,
+        here: frame ? `?destination=${destination.id}&frame=${frame.key}` : "",
+      }}
+    >
       <Tabs.Root
         value={value}
         onValueChange={(next) => {
@@ -199,7 +253,7 @@ export function ProjectStudio({
             : "studio:grid-rows-[auto_auto_auto_1fr]",
         )}
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 pt-4 pb-3 sm:px-8 studio:flex-nowrap studio:pr-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 pt-4 pb-3 sm:px-8 studio:pr-0 xl:studio:flex-nowrap">
           {title}
           {product}
         </div>
@@ -211,7 +265,7 @@ export function ProjectStudio({
             <div
               key={d.id}
               hidden={d.id !== destination.id}
-              className="flex min-w-0 flex-1 items-center gap-2 studio:flex-none"
+              className="flex flex-auto items-center gap-2 studio:flex-none"
             >
               {d.actions}
             </div>
@@ -225,9 +279,15 @@ export function ProjectStudio({
           </div>
         ) : null}
 
-        <div className="sticky top-0 z-20 flex flex-col border-border border-b bg-background/95 backdrop-blur-md studio:static studio:col-span-2 studio:row-start-3 studio:flex-row studio:items-stretch studio:gap-7 studio:bg-transparent studio:px-8 studio:backdrop-blur-none">
+        <div
+          className={cn(
+            "sticky top-0 z-20 flex flex-col border-border border-b bg-background/95 backdrop-blur-md studio:static studio:col-span-2 studio:row-start-3 studio:flex-row studio:items-stretch studio:gap-7 studio:bg-transparent studio:px-8 studio:backdrop-blur-none",
+            // The header is pinned beside the chat: this stops under it.
+            chatOpen && "lg:top-(--projects-header)",
+          )}
+        >
           {destinations.length > 1 ? (
-            <fieldset className="m-0 flex gap-1 border-0 px-5 py-1.5 sm:px-8 studio:px-0">
+            <fieldset className="m-0 flex min-w-0 gap-1 overflow-x-auto border-0 px-5 py-1.5 [scrollbar-width:none] sm:px-8 studio:flex-none studio:px-0">
               <legend className="sr-only">Destination</legend>
               {destinations.map((d) => (
                 <button
@@ -240,16 +300,24 @@ export function ProjectStudio({
                     setDestinationId(d.id);
                   }}
                   className={cn(
-                    "flex-1 whitespace-nowrap rounded-pill px-3.5 py-1.5 font-sans text-[0.875rem] font-semibold transition-colors studio:flex-none",
+                    "relative shrink-0 grow whitespace-nowrap rounded-pill px-3.5 py-1.5 font-sans text-[0.875rem] font-semibold transition-colors studio:grow-0",
                     d.id === destination.id
                       ? "bg-foreground text-card"
                       : "text-on-surface-mid hover:text-foreground",
                   )}
                 >
                   {d.name}
-                  <span className="ml-1.5 font-mono text-[0.68rem] font-normal opacity-80">
+                  <span className="ml-1.5 font-mono text-[0.68rem] font-normal">
                     {d.ready}
                   </span>
+                  {d.asks && d.id !== destination.id ? (
+                    <span
+                      title={d.asks}
+                      className="ml-1.5 inline-block size-2 rounded-full bg-primary align-middle"
+                    >
+                      <span className="sr-only">, {d.asks}</span>
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </fieldset>
@@ -307,7 +375,7 @@ export function ProjectStudio({
               <div className="flex min-h-0 min-w-0 items-center gap-4 studio:col-start-1 studio:row-start-1">
                 <StepButton
                   label="Previous frame"
-                  testId="studio-previous"
+                  testId={`studio-previous-${d.id}`}
                   onClick={() => step(-1)}
                 >
                   <ChevronLeft />
@@ -318,7 +386,7 @@ export function ProjectStudio({
                       key={f.key}
                       hidden={f.key !== current?.key}
                       data-testid={`print-${d.id}-${f.key}`}
-                      className="studio:h-full"
+                      className="scroll-mt-44 studio:h-full"
                     >
                       {f.print}
                     </div>
@@ -326,7 +394,7 @@ export function ProjectStudio({
                 </div>
                 <StepButton
                   label="Next frame"
-                  testId="studio-next"
+                  testId={`studio-next-${d.id}`}
                   onClick={() => step(1)}
                 >
                   <ChevronRight />
@@ -337,18 +405,13 @@ export function ProjectStudio({
                   <div
                     key={f.key}
                     hidden={f.key !== current?.key}
+                    data-panel={`${d.id}-${f.key}`}
                     className="studio:h-full"
                   >
                     {f.panel}
                   </div>
                 ))}
               </div>
-              {/* The frame on show and its state, said as either changes. */}
-              <p aria-live="polite" className="sr-only">
-                {current
-                  ? `${current.position}, ${current.label}: ${current.state}`
-                  : ""}
-              </p>
             </Tabs.Content>
           );
         })}
@@ -367,7 +430,12 @@ export function ProjectStudio({
           )),
         )}
       </Tabs.Root>
-    </ShowFrame.Provider>
+      {/* The frame on show and its state, said as either changes: once, and
+          outside the tabs, so it is there whichever is open. */}
+      <p aria-live="polite" className="sr-only">
+        {frame ? `${frame.position}, ${frame.label}: ${frame.state}` : ""}
+      </p>
+    </Studio.Provider>
   );
 }
 
@@ -462,7 +530,7 @@ function Strip({
     <ul
       ref={ref}
       aria-label={`${name}'s frames`}
-      className="-mx-5 flex min-w-0 items-end gap-4 overflow-x-auto px-5 pt-2 pb-1 [scrollbar-width:thin] sm:-mx-8 sm:px-8 studio:col-start-1 studio:row-start-2 studio:mr-0"
+      className="-mx-5 flex min-w-0 items-start gap-4 overflow-x-auto px-5 pt-2 pb-1 [scrollbar-width:thin] sm:-mx-8 sm:px-8 studio:col-start-1 studio:row-start-2 studio:mr-0"
     >
       {frames.map((f) => (
         <li key={f.key} className="shrink-0">
@@ -476,7 +544,7 @@ function Strip({
           >
             {f.thumb}
             <span className="flex w-0 min-w-full flex-col font-sans leading-tight">
-              <span className="truncate text-[0.78rem] font-semibold text-foreground">
+              <span className="line-clamp-2 text-[0.78rem] font-semibold text-foreground">
                 {f.label}
               </span>
               <span
@@ -492,7 +560,7 @@ function Strip({
         </li>
       ))}
       {more ? (
-        <li className="flex w-[13rem] shrink-0 flex-col items-start gap-1.5 self-center">
+        <li className="flex w-[13rem] shrink-0 flex-col items-start gap-1.5">
           {more}
         </li>
       ) : null}

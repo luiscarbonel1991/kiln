@@ -1,7 +1,7 @@
 import type { Card } from "@/domain/card";
 import { colourTextWarning } from "@/domain/colour-text";
-import { type ImageSize, modelEntry } from "@/domain/model-defaults";
-import { type Route, takeEstimate } from "@/domain/model-routing";
+import { modelEntry } from "@/domain/model-defaults";
+import { takeEstimate } from "@/domain/model-routing";
 import {
   type PlanSlot,
   type ProjectPlan,
@@ -39,8 +39,8 @@ import {
 // What the board's Tune shows for one scene slot: its knobs with the stop each
 // applies (the maker's, or the scene's default), whether they can be turned
 // now, what keeps them from reaching the prompt, and what the model reads.
-// A take to review adds what may be off about it (each reason moves a knob)
-// and a new take with its price, priced as the queue prices it.
+// A take to review adds what may be off about it (each reason moves a knob).
+// What a new take costs is the queue's to say (sceneQuotes).
 
 const DIRECTION = ["scene", "composition", "lighting"] as const;
 type Direction = (typeof DIRECTION)[number];
@@ -81,15 +81,6 @@ export interface TuneView {
     move: KnobChoice;
     suggested?: boolean;
   }[];
-  // One more take of this scene (it replaces the one shown), with its price
-  // in USD; null unless there is a take to review and nothing queued.
-  take: { typical: number; max: number } | null;
-  // Why the scene's provider cannot take a paid call now (no key, a rejected
-  // key), shown in place of the take; else null.
-  blocked: string | null;
-  // A test take (DOGFOOD #53): the scene at its model's low quality, priced;
-  // null when its model has no low quality, or it cannot run now.
-  testTake: { typical: number; max: number } | null;
   // Why the last take failed, even when an earlier one still shows.
   error: string | null;
   // Where the scene stands: its own place (the maker's) or null for the
@@ -189,6 +180,21 @@ export interface TunePlace {
   from: "product" | "brief";
 }
 
+// A test take (DOGFOOD #53): the scene at its model's low quality, priced; null
+// for a version, or when its model has no low quality.
+export function testTakePrice(
+  slot: PlanSlot,
+  card: Card | undefined,
+): { typical: number; max: number } | null {
+  if (slot.fill !== "scene" || slot.versionOf || !card) return null;
+  if (!modelEntry(card.model)?.qualities?.includes("low")) return null;
+  return takeEstimate(
+    { ...card.model, quality: "low" },
+    card.references.length,
+    null,
+  );
+}
+
 export function tuneView(input: {
   slot: PlanSlot;
   card?: Card;
@@ -197,21 +203,12 @@ export function tuneView(input: {
   places?: TunePlace[];
   // The project's view from above, when it applies to its reference.
   above?: ThreeQuarterView | null;
-  // The scenes' route (final), its models that may run here: a take is
-  // priced at the dearest model it may run on, as the queue reserves it.
-  route?: Route | null;
-  // What the look at the take adds to its price (TakeRoutes.look).
-  sceneLook?: { typical: number; max: number } | null;
   // The scene's colour and style (tuneLook).
   look?: TuneLook | null;
-  // Why its provider cannot take a paid call now (providerBlock).
-  blocked?: string | null;
   // What the next take sends (scenePrompts).
   prompt?: { prompt: string; negative: string; images: number } | null;
   // What Kiln read in the take to review: its reason, when one helps.
   check?: TakeCheck | null;
-  // The size its destination asks the next take at (destinationImageSize).
-  size?: ImageSize;
 }): TuneView | null {
   const { slot, card, view, job, places = [], above = null } = input;
   if (slot.fill !== "scene" || !slot.knobs) return null;
@@ -228,15 +225,6 @@ export function tuneView(input: {
         ? "Approved: undo the approval to tune it."
         : null;
   const reviewing = view.state === "to-review" && locked === null && !!card;
-  const price =
-    reviewing && card
-      ? takeEstimate(
-          { ...card.model, size: input.size },
-          card.references.length,
-          input.route,
-          input.sceneLook,
-        )
-      : null;
   return {
     summary: knobSummary(knobs),
     knobs: knobs.offered.map((key) => {
@@ -284,19 +272,6 @@ export function tuneView(input: {
           ];
         })
       : [],
-    take: input.blocked ? null : price,
-    testTake:
-      card &&
-      locked === null &&
-      !input.blocked &&
-      modelEntry(card.model)?.qualities?.includes("low")
-        ? takeEstimate(
-            { ...card.model, quality: "low" },
-            card.references.length,
-            null,
-          )
-        : null,
-    blocked: reviewing ? (input.blocked ?? null) : null,
     error:
       view.error ?? (job?.status === "failed" ? (job.error ?? null) : null),
     startsFrom: above
