@@ -101,18 +101,26 @@ function lastSpecialist(
   return first;
 }
 
+export interface ChatAsk {
+  frame: string;
+  text: string;
+}
+
 export function ChatPanel({
   data,
   projectId,
   title,
   closeHref,
   onSession,
+  ask,
 }: {
   data: ChatPanelData;
   projectId?: string;
   title: string;
   closeHref?: string;
   onSession?: (id: string) => void;
+  // A frame the maker asks about: the message starts by naming it.
+  ask?: ChatAsk;
 }) {
   const [sessionId, setSessionId] = useState(data.sessionId);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -185,6 +193,7 @@ export function ChatPanel({
       </header>
       {sessionId ? (
         <Conversation
+          ask={ask}
           key={sessionId}
           sessionId={sessionId}
           initial={sessionId === data.sessionId ? data.messages : []}
@@ -242,6 +251,7 @@ export function ChatPanel({
           <Composer
             estimates={data.estimates}
             busy={starting}
+            ask={ask}
             specialists={data.specialists}
             specialist={specialist}
             onSpecialist={setSpecialist}
@@ -262,6 +272,7 @@ function Conversation({
   first,
   onFirstSent,
   refreshBoard,
+  ask,
   specialists,
   specialist,
   onSpecialist,
@@ -281,6 +292,7 @@ function Conversation({
   onSpecialist: (id: SpecialistId) => void;
   lessons: ChatPanelData["lessons"];
   runs: SessionSpend | null;
+  ask?: ChatAsk;
 }) {
   const router = useRouter();
   const plan = useRef(false);
@@ -447,6 +459,7 @@ function Conversation({
       <Composer
         estimates={estimates}
         busy={busy}
+        ask={ask}
         specialists={specialists}
         specialist={specialist}
         onSpecialist={onSpecialist}
@@ -479,6 +492,7 @@ function Composer({
   onSend,
   onStop,
   spent,
+  ask,
 }: {
   estimates: ChatPanelData["estimates"];
   busy: boolean;
@@ -489,8 +503,23 @@ function Composer({
   onStop?: () => void;
   // What the conversation has spent so far; none before it starts.
   spent?: { line: string; detail: string };
+  ask?: ChatAsk;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(ask?.text ?? "");
+  const input = useRef<HTMLTextAreaElement>(null);
+  // Asked about a frame, the box names it and takes the cursor; another
+  // frame's name replaces it, never words the maker wrote.
+  const named = useRef(ask?.text ?? "");
+  useEffect(() => {
+    if (!ask) return;
+    setText((now) =>
+      now.trim() === "" || now === named.current ? ask.text : now,
+    );
+    named.current = ask.text;
+    const box = input.current;
+    box?.focus({ preventScroll: true });
+    box?.setSelectionRange(box.value.length, box.value.length);
+  }, [ask?.frame, ask?.text, ask]);
   const [plan, setPlan] = useState(false);
   const agent = estimates[specialist];
   const estimate = plan ? agent.plan : agent.turn;
@@ -535,6 +564,7 @@ function Composer({
         Message Kiln
       </label>
       <Textarea
+        ref={input}
         id="chat-input"
         data-testid="chat-input"
         value={text}
