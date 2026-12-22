@@ -226,12 +226,27 @@ describe("model catalog", () => {
     ).toThrow(ModelRefused);
   });
 
-  it("marks the OpenAI images that retire on 2026-12-01", () => {
-    const retiring = MODEL_CATALOG.filter((m) => m.retires === "2026-12-01");
-    expect(retiring.map((m) => m.id).sort()).toEqual([
+  it("does not offer the OpenAI images shut down on 2026-12-01", () => {
+    const gone = MODEL_CATALOG.filter((m) => m.retired === "2026-12-01");
+    expect(gone.map((m) => m.id).sort()).toEqual([
       "gpt-image-1-mini",
       "gpt-image-1.5",
     ]);
+    const offered = catalogFor("image").map((m) => m.id);
+    for (const { id } of gone) {
+      expect(offered).not.toContain(id);
+      expect(
+        checkModel({ provider: "openai", model: id }, "image"),
+      ).toMatchObject({ ok: false, reason: "retired" });
+    }
+  });
+
+  // A shutdown date that has passed must become `retired`, or the pickers go
+  // on offering a model that answers nothing. Red on the day it is due.
+  it("offers no model past its announced shutdown", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const late = MODEL_CATALOG.filter((m) => m.retires && m.retires <= today);
+    expect(late.map((m) => m.id)).toEqual([]);
   });
 
   it("every model it offers has a pinned price (or the queue refuses it)", () => {

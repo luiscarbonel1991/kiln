@@ -98,7 +98,7 @@ describe("a request's model, as the maker reads it", () => {
     );
     expect(requestModelLabel(image("gpt-image-2"))).toBe("GPT Image 2 medium");
     expect(requestModelLabel(image("gpt-image-1.5", "2k"))).toBe(
-      "GPT Image 1.5 medium",
+      "GPT Image 1.5 (retired) medium",
     );
   });
 });

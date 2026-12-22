@@ -102,6 +102,8 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     provider: "openai",
     id: "gpt-image-2",
     label: "GPT Image 2",
+    // OpenAI's notice of 2026-11-10 (its deprecations page).
+    retires: "2027-02-10",
     qualities: QUALITIES,
     sizes: UP_TO_2K,
     exactAspects: true,
@@ -111,7 +113,7 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     provider: "openai",
     id: "gpt-image-1.5",
     label: "GPT Image 1.5",
-    retires: "2026-12-01",
+    retired: "2026-12-01",
     qualities: QUALITIES,
   },
   {
@@ -119,7 +121,7 @@ export const MODEL_CATALOG: readonly ModelEntry[] = [
     provider: "openai",
     id: "gpt-image-1-mini",
     label: "GPT Image 1 Mini",
-    retires: "2026-12-01",
+    retired: "2026-12-01",
     qualities: QUALITIES,
   },
   // Nano Banana 2.1, verified 2026-10-31 (GET v1beta/models): Nano Banana 2's

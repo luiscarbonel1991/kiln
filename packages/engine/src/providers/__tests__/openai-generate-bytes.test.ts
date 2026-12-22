@@ -73,7 +73,7 @@ describe("openai generateBytes (the queue's text-to-image)", () => {
     expect(storeAsset).not.toHaveBeenCalled();
   });
 
-  it("asks for the 2K size of the frame's aspect where the model offers it, else 1K", async () => {
+  it("asks for the 2K size of the frame's aspect, else 1K, and refuses a retired model", async () => {
     const { openaiImageProvider } = await import("@/providers/openai/image");
     generate.mockResolvedValue(image);
     const big = { ...input, model: { ...input.model, size: "2k" as const } };
@@ -84,17 +84,19 @@ describe("openai generateBytes (the queue's text-to-image)", () => {
       { timeoutMs: 1000 },
     );
     expect(generate.mock.calls[1][0].size).toBe("2048x2048");
-    // An aspect without a 2K size, and a model that offers none.
+    // An aspect without a 2K size.
     await openaiImageProvider.generateBytes?.(
       { ...big, model: { ...big.model, aspect: "21:9" } },
       { timeoutMs: 1000 },
     );
     expect(generate.mock.calls[2][0].size).toBe("1024x1024");
-    await openaiImageProvider.generateBytes?.(
-      { ...big, model: { ...big.model, model: "gpt-image-1.5" } },
-      { timeoutMs: 1000 },
-    );
-    expect(generate.mock.calls[3][0].size).toBe("1024x1536");
+    await expect(
+      openaiImageProvider.generateBytes?.(
+        { ...big, model: { ...big.model, model: "gpt-image-1.5" } },
+        { timeoutMs: 1000 },
+      ),
+    ).rejects.toThrow("was shut down on 2026-12-01");
+    expect(generate).toHaveBeenCalledTimes(3);
   });
 
   it("sends the prompt with what to avoid, and no image", async () => {

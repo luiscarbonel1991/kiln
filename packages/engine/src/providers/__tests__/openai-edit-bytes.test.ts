@@ -65,7 +65,7 @@ describe("openai editBytes (the queue's edit)", () => {
     expect(storeAsset).not.toHaveBeenCalled();
   });
 
-  it("asks GPT Image 2 for its own 2K size at the slot's aspect; a model without 2K stays at 1K", async () => {
+  it("asks GPT Image 2 for its own 2K size at the slot's aspect; a retired model is refused before the call", async () => {
     edit.mockResolvedValue({
       data: [{ b64_json: Buffer.from("image").toString("base64") }],
     });
@@ -77,17 +77,19 @@ describe("openai editBytes (the queue's edit)", () => {
       { timeoutMs: 180_000 },
     );
     expect(edit.mock.calls[1][0].size).toBe("2048x2048");
-    // An aspect without a 2K size, and a model that offers none.
+    // An aspect without a 2K size.
     await openaiImageProvider.editBytes?.(
       { ...big, model: { ...big.model, aspect: "21:9" } },
       { timeoutMs: 180_000 },
     );
     expect(edit.mock.calls[2][0].size).toBe("1024x1024");
-    await openaiImageProvider.editBytes?.(
-      { ...big, model: { ...big.model, model: "gpt-image-1.5" } },
-      { timeoutMs: 180_000 },
-    );
-    expect(edit.mock.calls[3][0].size).toBe("1024x1536");
+    await expect(
+      openaiImageProvider.editBytes?.(
+        { ...big, model: { ...big.model, model: "gpt-image-1.5" } },
+        { timeoutMs: 180_000 },
+      ),
+    ).rejects.toThrow("was shut down on 2026-12-01");
+    expect(edit).toHaveBeenCalledTimes(3);
   });
 
   it("sends the reference first, then each further reference (a material sample)", async () => {
