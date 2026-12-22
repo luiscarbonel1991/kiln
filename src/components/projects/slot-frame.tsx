@@ -8,12 +8,12 @@ import "@/components/site/parts.css";
 const css = (aspect?: string) => (aspect ?? "1:1").replace(":", " / ");
 
 // A destination's frames as a wrapping grid: the whole deliverable visible at
-// once, no sideways scrolling. Each frame spans two rows (render, caption) on a
-// subgrid, so in every visual row the renders rest on one baseline — a 1:1 next
-// to a 4:5 sits at the bottom of the taller cell — and the captions line up.
+// once, no sideways scrolling. Each frame keeps its own height, its print at
+// the top: one frame's caption growing (a picker, a tune panel) leaves its
+// neighbours as they were.
 export function SlotGrid({ children }: { children: ReactNode }) {
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))] sm:gap-x-5">
+    <div className="grid grid-cols-2 items-start gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))] sm:gap-x-5">
       {children}
     </div>
   );
@@ -62,11 +62,11 @@ export function SlotFrame({
     <figure
       data-testid={testId}
       data-state={view.state}
-      className="row-span-2 grid min-w-0 grid-rows-subgrid gap-y-2"
+      className="flex min-w-0 flex-col gap-y-2"
     >
       <div
         className={cn(
-          "relative self-end rounded-print bg-card p-1.5 shadow-render transition-opacity",
+          "relative rounded-print bg-card p-1.5 shadow-render transition-opacity",
           view.state === "off" && "opacity-35 grayscale",
         )}
       >
@@ -82,7 +82,7 @@ export function SlotFrame({
           <WaxCross className="wax-corner wax-fail" />
         ) : null}
       </div>
-      <figcaption className="flex flex-col gap-1 self-start px-0.5">
+      <figcaption className="flex flex-col gap-1 px-0.5">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[0.625rem] text-on-surface-dim">
             {position}
