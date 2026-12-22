@@ -19,10 +19,11 @@ import {
 import { productHash } from "@/server/product-version";
 import { textWorstCase } from "@/server/text-calls";
 
-// Where the page may send the maker back to: Home, a project's board, or a
+// Where the page may send the maker back to: Home, a project's board (and the
+// frame they left it on), or a
 // new project with this product picked.
 const BACK =
-  /^\/(projects\/[A-Za-z0-9_-]+|projects\/new\?product=[A-Za-z0-9_-]+)?$/;
+  /^\/(projects\/[A-Za-z0-9_-]+(\?destination=[A-Za-z0-9_-]+&frame=[A-Za-z0-9_-]+)?|projects\/new\?product=[A-Za-z0-9_-]+)?$/;
 
 // A product's own page: edit it (each project using it then shows what
 // changed and offers its update), see who uses it, download its package,
