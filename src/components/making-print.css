@@ -1,0 +1,62 @@
+/* A print while its take is made: what it shows now, out of focus, under a
+   veil of light (MakingVeil). Sized by the print itself, so a thumbnail and
+   the large print blur alike. */
+.making-print {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  container-type: size;
+}
+.making-take {
+  width: 100%;
+  height: 100%;
+}
+/* Scaled past its frame, so the blur has no pale edge. */
+.making-print[data-making] > .making-take {
+  filter: blur(2.6cqmin) saturate(1.15);
+  scale: 1.2;
+}
+.making-veil {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+.making-print[data-making="running"] > .making-veil {
+  opacity: 1;
+}
+
+/* With reduced motion the print stays as it is above: blurred and still. */
+@media (prefers-reduced-motion: no-preference) {
+  /* The new take comes up out of the blur, like a print in the tray. */
+  .making-take {
+    transition:
+      filter 1.1s cubic-bezier(0.22, 0.61, 0.36, 1),
+      scale 1.1s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  /* On the way in it grows first, so no edge shows while the blur sets. */
+  .making-print[data-making] > .making-take {
+    transition:
+      filter 0.6s ease-out,
+      scale 0.2s ease-out;
+  }
+  .making-veil {
+    transition: opacity 0.8s ease;
+  }
+  /* Under the veil alone: a thumbnail has none, and keeps still. */
+  .making-print[data-making="running"] > .making-take:has(+ .making-veil) {
+    animation: making-drift 9s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes making-drift {
+  from {
+    translate: -4% -3%;
+  }
+  to {
+    translate: 4% 3%;
+  }
+}

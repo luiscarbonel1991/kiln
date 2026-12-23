@@ -180,8 +180,17 @@ export function GenerationCard({
           direction={card.direction}
           outputUrl={card.outputs[0]}
           seconds={card.video?.durationSec}
+          making={job?.status === "queued" ? "waiting" : "running"}
+          word={inQueue ? busyLabel.replace("…", "") : undefined}
           testId={`card-${card.id}`}
         />
+        <p aria-live="polite" className="sr-only">
+          {inQueue || card.status === "rendering"
+            ? `${card.direction}: ${inQueue ? busyLabel.replace("…", "") : "Generating"}`
+            : card.status === "done"
+              ? `${card.direction}: take ready`
+              : ""}
+        </p>
         {purpose ? (
           <p className="px-0.5 pt-2 font-mono text-[0.625rem] leading-snug text-on-surface-mid">
             {purpose}
