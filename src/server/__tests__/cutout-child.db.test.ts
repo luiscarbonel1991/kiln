@@ -117,11 +117,17 @@ describe.skipIf(!enabled)(
     }
 
     // A loop over the real repository whose rows are cut out, in order, by
-    // the given children (the last one serves the rest).
+    // the given children (the last one serves the rest). firstTimeoutMs is the
+    // first row's own limit: a short one must not reach the healthy child
+    // after it, which on a busy machine takes a second to start and answer.
     async function loopFor(
       segmenter: string,
       children: (StandIn | { entry: string })[],
-      limits: { timeoutMs?: number; renewMs?: number } = {},
+      limits: {
+        timeoutMs?: number;
+        firstTimeoutMs?: number;
+        renewMs?: number;
+      } = {},
     ) {
       const { createCutoutRunner, childSegmenter } = await runnerModule();
       const segmenters = children.map((child, index) =>
@@ -141,7 +147,11 @@ describe.skipIf(!enabled)(
         leaseSec: 120,
         renewMs: limits.renewMs ?? 30_000,
         sweepMs: 20_000,
-        timeoutMs: limits.timeoutMs ?? 120_000,
+        // Read by the loop for each row, once its segmenter is picked.
+        get timeoutMs() {
+          const usual = limits.timeoutMs ?? 120_000;
+          return asked <= 1 ? (limits.firstTimeoutMs ?? usual) : usual;
+        },
         claimCutouts: repo.claimCutouts,
         renewCutoutLease: repo.renewCutoutLease,
         completeCutout: repo.completeCutout,
@@ -227,7 +237,9 @@ describe.skipIf(!enabled)(
         );
 
         const loop = await loopFor(segmenter, [child, "answers"], {
-          timeoutMs: 500,
+          // Only the child that never answers is held to a short limit, and
+          // one that leaves it the time to start.
+          firstTimeoutMs: code === "timeout" ? 1_500 : undefined,
         });
         loop.wake();
         await loop.idle();
