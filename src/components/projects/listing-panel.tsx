@@ -298,7 +298,7 @@ export function ListingPanel({
       : [];
 
   return (
-    <div className="flex flex-col gap-5 rounded-card bg-card p-6 shadow-card">
+    <div className="@container flex flex-col gap-5 rounded-card bg-card p-6 shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h3 className="font-serif text-lg text-foreground">
@@ -361,245 +361,261 @@ export function ListingPanel({
         />
       ) : null}
 
-      <div className="flex flex-col gap-1.5">
-        <FieldHead
-          label="Title"
-          source={listing.title.source}
-          copy={listing.title.value}
-          testId={`listing-${destinationId}-title`}
-          extra={
-            <Count n={listing.title.value.length} max={rules.title.maxChars} />
-          }
-        />
-        <input
-          aria-label="Title"
-          data-testid={`listing-${destinationId}-title`}
-          className={FIELD}
-          value={listing.title.value}
-          onChange={(e) => edit("title", e.target.value)}
-        />
-        <Issues issues={of("title")} />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <FieldHead
-          label="Description"
-          source={listing.description.source}
-          copy={listing.description.value}
-          testId={`listing-${destinationId}-description`}
-        />
-        <textarea
-          aria-label="Description"
-          data-testid={`listing-${destinationId}-description`}
-          rows={10}
-          className={cn(FIELD, "resize-y font-sans leading-relaxed")}
-          value={listing.description.value}
-          onChange={(e) => edit("description", e.target.value)}
-        />
-        <Issues issues={of("description")} />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className={LABEL}>Variations</span>
-        {variations.length === 0 ? (
-          <p className="font-sans text-[0.8rem] text-on-surface-mid">
-            None: one price
-            {product.price !== undefined ? `, ${money(product.price)}` : ""}.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {variations.map((v) => (
-              <div
-                key={v.name}
-                className="rounded-field bg-surface-soft px-3 py-2"
-              >
-                <p className="font-sans text-[0.8rem] font-semibold text-foreground">
-                  {v.name}
-                  <span className="font-normal text-on-surface-mid">
-                    {v.pricesVary ? " · prices vary" : ""}
-                  </span>
-                </p>
-                <ul className="font-sans text-[0.78rem] text-on-surface-mid">
-                  {v.values.map((value) => (
-                    <li key={value.label}>
-                      {value.label}
-                      {v.pricesVary
-                        ? ` — ${value.price === undefined ? "no price" : money(value.price)}`
-                        : ""}
-                      {value.inStock ? "" : " — out of stock (quantity 0)"}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
-        <p className="font-sans text-[0.72rem] text-on-surface-dim">
-          {product.price !== undefined && !variations.some((v) => v.pricesVary)
-            ? `Price ${money(product.price)}. `
-            : ""}
-          Variations and prices come from the product; change them there.
-        </p>
-        <Issues issues={[...of("price"), ...of("variations")]} />
-      </div>
-
-      {listing.personalization.value.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <span className={LABEL}>Personalization</span>
-          {listing.personalization.value.map((f, i) => (
-            <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: fields follow the product's text lines
-              key={i}
-              className="flex flex-col gap-1.5 rounded-field bg-surface-soft px-3 py-2.5"
-            >
-              <FieldHead
-                label={`Field ${i + 1}`}
-                source={listing.personalization.source}
-                copy={f.instructions}
-                testId={`listing-${destinationId}-field-${i + 1}`}
-                extra={
-                  <span className="font-mono text-[0.625rem] text-on-surface-mid">
-                    {f.required ? "required" : "optional"}
-                    {f.maxChars ? ` · limit ${f.maxChars}` : ""}
-                  </span>
-                }
-              />
-              <div className="flex items-center gap-2">
-                <input
-                  aria-label={`Field ${i + 1} title`}
-                  data-testid={`listing-${destinationId}-field-${i + 1}-title`}
-                  className={cn(FIELD, "max-w-[320px]")}
-                  value={f.title}
-                  onChange={(e) => editField(i, { title: e.target.value })}
-                />
+      <div className="grid grid-cols-1 gap-x-10 gap-y-5 @4xl:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className="flex flex-col gap-1.5">
+            <FieldHead
+              label="Title"
+              source={listing.title.source}
+              copy={listing.title.value}
+              testId={`listing-${destinationId}-title`}
+              extra={
                 <Count
-                  n={f.title.length}
-                  max={rules.personalization.titleMaxChars}
+                  n={listing.title.value.length}
+                  max={rules.title.maxChars}
                 />
-              </div>
-              <textarea
-                aria-label={`Field ${i + 1} instructions`}
-                data-testid={`listing-${destinationId}-field-${i + 1}-instructions`}
-                rows={2}
-                className={cn(FIELD, "resize-y")}
-                value={f.instructions}
-                onChange={(e) => editField(i, { instructions: e.target.value })}
-              />
-              <Count
-                n={f.instructions.length}
-                max={rules.personalization.instructionsMaxChars}
-              />
-              <Issues issues={of("personalization", i)} />
-            </div>
-          ))}
-          <Issues
-            issues={of("personalization").filter((i) => i.index === undefined)}
-          />
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-1.5">
-        <FieldHead
-          label={`Tags (${rules.tags.count})`}
-          source={listing.tags.source}
-          copy={listing.tags.value.join(", ")}
-          testId={`listing-${destinationId}-tags`}
-        />
-        {suggested.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-sans text-[0.72rem] text-on-surface-mid">
-              From your brief:
-            </span>
-            {suggested.map((s, i) => (
-              <button
-                key={s.term}
-                type="button"
-                data-testid={`tag-suggestion-${destinationId}-${i + 1}`}
-                onClick={() => edit("tags", [...listing.tags.value, s.term])}
-                className="rounded-pill border border-border-soft bg-secondary px-2.5 py-0.5 font-sans text-[0.72rem] text-foreground transition-colors hover:border-primary"
-              >
-                + {s.term}{" "}
-                {demand(s) ? (
-                  <span className="ml-1 font-mono text-[0.6rem] text-on-surface-dim">
-                    {demand(s)}
-                  </span>
-                ) : null}
-              </button>
-            ))}
+              }
+            />
+            <input
+              aria-label="Title"
+              data-testid={`listing-${destinationId}-title`}
+              className={FIELD}
+              value={listing.title.value}
+              onChange={(e) => edit("title", e.target.value)}
+            />
+            <Issues issues={of("title")} />
           </div>
-        ) : null}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {tags.map((tag, i) => (
-            <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: the channel's tag slots
-              key={i}
-              className="flex flex-col gap-0.5"
-            >
-              <div className="flex items-center gap-1.5">
-                <input
-                  aria-label={`Tag ${i + 1}`}
-                  data-testid={`listing-${destinationId}-tag-${i + 1}`}
-                  className={cn(FIELD, "py-1.5")}
-                  value={tag}
-                  placeholder={`tag ${i + 1}`}
-                  onChange={(e) =>
-                    edit(
-                      "tags",
-                      tags
-                        .map((t, j) => (j === i ? e.target.value : t))
-                        .filter((t) => t.trim() !== ""),
-                    )
-                  }
-                />
-                <Count n={tag.length} max={rules.tags.maxChars} />
+
+          <div className="flex flex-col gap-1.5">
+            <FieldHead
+              label="Description"
+              source={listing.description.source}
+              copy={listing.description.value}
+              testId={`listing-${destinationId}-description`}
+            />
+            <textarea
+              aria-label="Description"
+              data-testid={`listing-${destinationId}-description`}
+              rows={10}
+              className={cn(FIELD, "resize-y font-sans leading-relaxed")}
+              value={listing.description.value}
+              onChange={(e) => edit("description", e.target.value)}
+            />
+            <Issues issues={of("description")} />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className={LABEL}>Variations</span>
+            {variations.length === 0 ? (
+              <p className="font-sans text-[0.8rem] text-on-surface-mid">
+                None: one price
+                {product.price !== undefined ? `, ${money(product.price)}` : ""}
+                .
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {variations.map((v) => (
+                  <div
+                    key={v.name}
+                    className="rounded-field bg-surface-soft px-3 py-2"
+                  >
+                    <p className="font-sans text-[0.8rem] font-semibold text-foreground">
+                      {v.name}
+                      <span className="font-normal text-on-surface-mid">
+                        {v.pricesVary ? " · prices vary" : ""}
+                      </span>
+                    </p>
+                    <ul className="font-sans text-[0.78rem] text-on-surface-mid">
+                      {v.values.map((value) => (
+                        <li key={value.label}>
+                          {value.label}
+                          {v.pricesVary
+                            ? ` — ${value.price === undefined ? "no price" : money(value.price)}`
+                            : ""}
+                          {value.inStock ? "" : " — out of stock (quantity 0)"}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
-              {(() => {
-                const known = tag ? searchFor(brief, tag) : undefined;
-                return known && demand(known) ? (
-                  <span className="font-mono text-[0.6rem] text-prov-recipe">
-                    {demand(known)}
-                  </span>
-                ) : null;
-              })()}
-              <Issues issues={of("tags", i)} />
-            </div>
-          ))}
+            )}
+            <p className="font-sans text-[0.72rem] text-on-surface-dim">
+              {product.price !== undefined &&
+              !variations.some((v) => v.pricesVary)
+                ? `Price ${money(product.price)}. `
+                : ""}
+              Variations and prices come from the product; change them there.
+            </p>
+            <Issues issues={[...of("price"), ...of("variations")]} />
+          </div>
         </div>
-        <Issues issues={of("tags").filter((i) => i.index === undefined)} />
-      </div>
+        <div className="flex min-w-0 flex-col gap-5">
+          {listing.personalization.value.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <span className={LABEL}>Personalization</span>
+              {listing.personalization.value.map((f, i) => (
+                <div
+                  // biome-ignore lint/suspicious/noArrayIndexKey: fields follow the product's text lines
+                  key={i}
+                  className="flex flex-col gap-1.5 rounded-field bg-surface-soft px-3 py-2.5"
+                >
+                  <FieldHead
+                    label={`Field ${i + 1}`}
+                    source={listing.personalization.source}
+                    copy={f.instructions}
+                    testId={`listing-${destinationId}-field-${i + 1}`}
+                    extra={
+                      <span className="font-mono text-[0.625rem] text-on-surface-mid">
+                        {f.required ? "required" : "optional"}
+                        {f.maxChars ? ` · limit ${f.maxChars}` : ""}
+                      </span>
+                    }
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      aria-label={`Field ${i + 1} title`}
+                      data-testid={`listing-${destinationId}-field-${i + 1}-title`}
+                      className={cn(FIELD, "max-w-[320px]")}
+                      value={f.title}
+                      onChange={(e) => editField(i, { title: e.target.value })}
+                    />
+                    <Count
+                      n={f.title.length}
+                      max={rules.personalization.titleMaxChars}
+                    />
+                  </div>
+                  <textarea
+                    aria-label={`Field ${i + 1} instructions`}
+                    data-testid={`listing-${destinationId}-field-${i + 1}-instructions`}
+                    rows={2}
+                    className={cn(FIELD, "resize-y")}
+                    value={f.instructions}
+                    onChange={(e) =>
+                      editField(i, { instructions: e.target.value })
+                    }
+                  />
+                  <Count
+                    n={f.instructions.length}
+                    max={rules.personalization.instructionsMaxChars}
+                  />
+                  <Issues issues={of("personalization", i)} />
+                </div>
+              ))}
+              <Issues
+                issues={of("personalization").filter(
+                  (i) => i.index === undefined,
+                )}
+              />
+            </div>
+          ) : null}
 
-      <div className="flex flex-col gap-1.5">
-        <FieldHead
-          label="Materials"
-          source={listing.materials.source}
-          copy={listing.materials.value.join(", ")}
-          testId={`listing-${destinationId}-materials`}
-        />
-        <input
-          aria-label="Materials"
-          data-testid={`listing-${destinationId}-materials`}
-          className={FIELD}
-          value={materialsText}
-          placeholder="hardwood, oil finish"
-          onChange={(e) => {
-            setMaterialsText(e.target.value);
-            edit(
-              "materials",
-              e.target.value
-                .split(",")
-                .map((x) => x.trim())
-                .filter(Boolean),
-            );
-          }}
-        />
-        <Issues issues={of("materials")} />
-      </div>
+          <div className="flex flex-col gap-1.5">
+            <FieldHead
+              label={`Tags (${rules.tags.count})`}
+              source={listing.tags.source}
+              copy={listing.tags.value.join(", ")}
+              testId={`listing-${destinationId}-tags`}
+            />
+            {suggested.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-sans text-[0.72rem] text-on-surface-mid">
+                  From your brief:
+                </span>
+                {suggested.map((s, i) => (
+                  <button
+                    key={s.term}
+                    type="button"
+                    data-testid={`tag-suggestion-${destinationId}-${i + 1}`}
+                    onClick={() =>
+                      edit("tags", [...listing.tags.value, s.term])
+                    }
+                    className="rounded-pill border border-border-soft bg-secondary px-2.5 py-0.5 font-sans text-[0.72rem] text-foreground transition-colors hover:border-primary"
+                  >
+                    + {s.term}{" "}
+                    {demand(s) ? (
+                      <span className="ml-1 font-mono text-[0.6rem] text-on-surface-dim">
+                        {demand(s)}
+                      </span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {tags.map((tag, i) => (
+                <div
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the channel's tag slots
+                  key={i}
+                  className="flex flex-col gap-0.5"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      aria-label={`Tag ${i + 1}`}
+                      data-testid={`listing-${destinationId}-tag-${i + 1}`}
+                      className={cn(FIELD, "py-1.5")}
+                      value={tag}
+                      placeholder={`tag ${i + 1}`}
+                      onChange={(e) =>
+                        edit(
+                          "tags",
+                          tags
+                            .map((t, j) => (j === i ? e.target.value : t))
+                            .filter((t) => t.trim() !== ""),
+                        )
+                      }
+                    />
+                    <Count n={tag.length} max={rules.tags.maxChars} />
+                  </div>
+                  {(() => {
+                    const known = tag ? searchFor(brief, tag) : undefined;
+                    return known && demand(known) ? (
+                      <span className="font-mono text-[0.6rem] text-prov-recipe">
+                        {demand(known)}
+                      </span>
+                    ) : null;
+                  })()}
+                  <Issues issues={of("tags", i)} />
+                </div>
+              ))}
+            </div>
+            <Issues issues={of("tags").filter((i) => i.index === undefined)} />
+          </div>
 
-      <div className="flex flex-col gap-1">
-        <span className={LABEL}>Attributes</span>
-        <p className="font-sans text-[0.8rem] text-on-surface-mid">
-          {attributes.map((a) => `${a.label} ${a.value}`).join(" · ")}
-        </p>
+          <div className="flex flex-col gap-1.5">
+            <FieldHead
+              label="Materials"
+              source={listing.materials.source}
+              copy={listing.materials.value.join(", ")}
+              testId={`listing-${destinationId}-materials`}
+            />
+            <input
+              aria-label="Materials"
+              data-testid={`listing-${destinationId}-materials`}
+              className={FIELD}
+              value={materialsText}
+              placeholder="hardwood, oil finish"
+              onChange={(e) => {
+                setMaterialsText(e.target.value);
+                edit(
+                  "materials",
+                  e.target.value
+                    .split(",")
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                );
+              }}
+            />
+            <Issues issues={of("materials")} />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <span className={LABEL}>Attributes</span>
+            <p className="font-sans text-[0.8rem] text-on-surface-mid">
+              {attributes.map((a) => `${a.label} ${a.value}`).join(" · ")}
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );

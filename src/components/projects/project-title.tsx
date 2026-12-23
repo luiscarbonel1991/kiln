@@ -7,7 +7,7 @@ import { renameProjectAction } from "@/app/actions/project";
 import { Button } from "@/components/ui/button";
 
 const TITLE =
-  "font-serif text-[1.875rem] font-semibold leading-tight text-foreground";
+  "font-serif text-[1.5rem] font-semibold leading-tight studio:text-[1.625rem] text-foreground";
 
 // The board's title, renamed in place: Enter saves, Escape leaves it as it was.
 export function ProjectTitle({
@@ -49,8 +49,12 @@ export function ProjectTitle({
 
   if (!renaming) {
     return (
-      <div className="group/title mt-2 flex items-center gap-2">
-        <h1 className={TITLE} style={{ fontVariationSettings: "'opsz' 144" }}>
+      <div className="group/title flex min-w-0 items-center gap-1">
+        <h1
+          className={`${TITLE} min-w-0 studio:truncate`}
+          title={name}
+          style={{ fontVariationSettings: "'opsz' 144" }}
+        >
           {name}
         </h1>
         <button
@@ -69,7 +73,7 @@ export function ProjectTitle({
     );
   }
   return (
-    <div className="mt-2 flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <input
           ref={inputRef}

@@ -1,6 +1,7 @@
 "use client";
 
-import { Loader2, Sparkles, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import {
   cancelBatchAction,
@@ -8,9 +9,12 @@ import {
 } from "@/app/actions/generation";
 import { monthFitLine, useMonthFit } from "@/components/projects/month-fit";
 import { UpdateProjectButton } from "@/components/projects/product-changed";
+import { ACTION } from "@/components/projects/studio-action";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { PanelButton } from "@/components/ui/panel-button";
 import { canAfford, fromMicros } from "@/domain/generation-cost";
+import { PROVIDERS_HREF } from "@/lib/setting-words";
 import { cn } from "@/lib/utils";
 import type { BatchProgress } from "@/server/generation-repository";
 import type { MonthLimit } from "@/server/month-limit";
@@ -48,6 +52,12 @@ export interface BatchEstimate {
   warnings: string[];
 }
 
+// Why the queue would refuse the whole batch; `provider` when a key is why.
+export interface BatchRefusal {
+  refusal: string;
+  provider?: boolean;
+}
+
 const STALE_LINE =
   "The product changed since this project started: these scenes would show its earlier version. Update the project first (free)?";
 
@@ -56,8 +66,8 @@ const range = (typical: number, max: number) =>
     ? money(max)
     : `≈ ${money(typical)}–${money(max)}`;
 
-// The board's generate panel (cost before spend, one approval per batch): one
-// button for every waiting scene, a confirmation that names every card's model
+// Generate, beside the project's name (cost before spend, one approval per
+// batch): one button for every waiting scene, a confirmation that names every card's model
 // and price, the total and the month's limit (its amounts for the owner,
 // whether it fits for a member), then the running batch's
 // progress with Cancel. Generation runs in the background. When the queue would
@@ -74,7 +84,7 @@ export function GenerationPanel({
 }: {
   projectId: string;
   cardIds: string[];
-  estimate: BatchEstimate | { refusal: string } | null;
+  estimate: BatchEstimate | BatchRefusal | null;
   batch: BatchProgress | null;
   limit: MonthLimit;
   mode: "live" | "mock";
@@ -86,7 +96,7 @@ export function GenerationPanel({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const estimate = given && "refusal" in given ? null : given;
-  const refusal = given && "refusal" in given ? given.refusal : null;
+  const refused = given && "refusal" in given ? given : null;
   const member = limit.whose === "member" && mode === "live" ? limit : null;
   const fit = useMonthFit({
     projectId,
@@ -123,19 +133,33 @@ export function GenerationPanel({
     ? batch.queued + batch.running + batch.done + batch.failed + batch.canceled
     : 0;
 
-  return (
-    <div className="flex flex-col gap-3 rounded-card bg-card p-5 shadow-card">
-      <h2 className="font-sans text-[0.594rem] font-bold uppercase tracking-[0.09em] text-on-surface-dim">
-        Generate
-      </h2>
+  const month =
+    mode === "mock"
+      ? "Mock mode: nothing is paid or counted."
+      : limit.whose === "studio"
+        ? `This month: ${money(limit.spentMicros)} spent${limit.reservedMicros > 0 ? ` + ${money(limit.reservedMicros)} queued` : ""} of ${money(limit.capMicros)} (this calendar month, UTC).`
+        : null;
 
+  return (
+    <>
       {batch ? (
-        <div className="flex flex-col gap-2">
-          <p className="font-sans text-sm text-foreground">
-            Generating in the background · {batch.done} of {total} done
-            {batch.failed > 0 ? ` · ${batch.failed} failed` : ""}
+        <PanelButton
+          title="Generating"
+          align="end"
+          data-testid="generate-progress"
+          className={cn(ACTION, "text-primary")}
+          trigger={
+            <span>
+              <span className="max-sm:sr-only">Generating </span>
+              {batch.done + batch.failed} of {total}
+            </span>
+          }
+        >
+          <p className="font-sans text-[0.85rem] font-semibold text-foreground">
+            {batch.done} of {total} done
+            {batch.failed > 0 ? `, ${batch.failed} failed` : ""}
           </p>
-          <div className="h-1.5 overflow-hidden rounded-pill bg-surface-soft">
+          <div className="h-1.5 shrink-0 overflow-hidden rounded-pill bg-surface-soft">
             <div
               className="h-full rounded-pill bg-primary transition-[width]"
               style={{
@@ -143,14 +167,14 @@ export function GenerationPanel({
               }}
             />
           </div>
-          <p className="font-mono text-[0.65rem] text-on-surface-mid">
-            {batch.running} running · {batch.queued} queued · you can leave this
-            page
+          <p className="font-sans text-[0.8rem] text-on-surface-mid">
+            {batch.running} running, {batch.queued} queued. It goes on in the
+            background: you can leave this page.
           </p>
           {batch.queued > 0 ? (
             <Button
-              variant="ghost"
-              size="xs"
+              variant="outline"
+              size="sm"
               className="self-start"
               data-testid="generate-cancel-queued"
               disabled={pending}
@@ -160,55 +184,64 @@ export function GenerationPanel({
                 )
               }
             >
-              <X /> Cancel the {batch.queued} queued
+              Cancel the {batch.queued} queued
             </Button>
           ) : null}
-        </div>
+          {month ? (
+            <p className="font-sans text-[0.75rem] text-on-surface-mid">
+              {month}
+            </p>
+          ) : null}
+        </PanelButton>
       ) : null}
 
       {estimate && estimate.count > 0 ? (
         <Button
           data-testid="generate-open"
           onClick={() => setConfirming(true)}
-          className="h-9 self-start rounded-field font-semibold shadow-button"
+          className="h-10 flex-auto rounded-pill px-4 font-semibold text-[0.85rem] shadow-button studio:flex-none"
         >
-          <Sparkles /> Generate {estimate.count} scene
-          {estimate.count === 1 ? "" : "s"} · ≈ {money(estimate.typicalMicros)}–
-          {money(estimate.maxMicros)}
+          <span>
+            Generate {estimate.count}
+            <span className="max-sm:hidden">
+              {" "}
+              scene{estimate.count === 1 ? "" : "s"}
+            </span>
+          </span>
+          <span
+            className={cn(
+              "font-mono text-[0.68rem] font-normal opacity-90",
+              // Beside a running batch a phone has no room for it; the
+              // confirmation gives every price.
+              batch && "max-sm:hidden",
+            )}
+          >
+            {range(estimate.typicalMicros, estimate.maxMicros)}
+          </span>
         </Button>
-      ) : refusal ? (
-        <p className="font-mono text-[0.68rem] leading-snug text-fail">
-          {refusal}
-        </p>
-      ) : batch ? null : (
-        <p className="font-sans text-[0.75rem] text-on-surface-mid">
-          No scene is waiting.
-        </p>
-      )}
-      {staleProduct && estimate && estimate.count > 0 ? (
-        <p className="font-mono text-[0.65rem] leading-snug text-prov-brand">
-          {STALE_LINE}
-        </p>
-      ) : null}
-      {estimate && estimate.warnings.length > 0
-        ? estimate.warnings.map((w) => (
-            <p
-              key={w}
-              className="font-mono text-[0.65rem] leading-snug text-fail"
+      ) : refused ? (
+        <PanelButton
+          title="Why the scenes cannot be generated"
+          align="end"
+          data-testid="generate-refused"
+          className={cn(ACTION, "text-fail hover:text-fail")}
+          trigger="Cannot generate yet"
+        >
+          <p className="font-sans text-[0.85rem] leading-snug text-foreground">
+            {refused.refusal}
+          </p>
+          {refused.provider && limit.whose === "studio" ? (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="self-start rounded-pill"
+              data-testid="generate-refused-providers"
             >
-              {w}
-            </p>
-          ))
-        : null}
-
-      {mode === "mock" ? (
-        <p className="font-mono text-[0.65rem] leading-snug text-on-surface-mid">
-          Mock mode: nothing is paid or counted.
-        </p>
-      ) : limit.whose === "studio" ? (
-        <p className="font-mono text-[0.65rem] leading-snug text-on-surface-mid">
-          {`This month: ${money(limit.spentMicros)} spent${limit.reservedMicros > 0 ? ` + ${money(limit.reservedMicros)} queued` : ""} of ${money(limit.capMicros)} (this calendar month, UTC).`}
-        </p>
+              <Link href={PROVIDERS_HREF}>Open Settings → Providers</Link>
+            </Button>
+          ) : null}
+        </PanelButton>
       ) : null}
 
       {estimate ? (
@@ -342,9 +375,9 @@ export function GenerationPanel({
               This batch would go over the monthly cap.
             </p>
           ) : null}
-          {error ? (
-            <p className="font-mono text-[0.7rem] text-fail">{error}</p>
-          ) : null}
+          <p role="alert" className="font-sans text-[0.8rem] text-fail">
+            {error}
+          </p>
           <div className="flex justify-end gap-2">
             <Button
               variant="ghost"
@@ -360,12 +393,12 @@ export function GenerationPanel({
               onClick={generate}
               className="font-semibold shadow-button"
             >
-              {pending ? <Loader2 className="animate-spin" /> : <Sparkles />}
+              {pending ? <Loader2 className="animate-spin" /> : null}
               Generate {estimate.count}
             </Button>
           </div>
         </ConfirmDialog>
       ) : null}
-    </div>
+    </>
   );
 }

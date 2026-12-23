@@ -19,7 +19,9 @@ describe.skipIf(!enabled)("test takes (database)", async () => {
     : { id: "" };
   const { db } = await import("@/lib/db");
   const repo = await import("@/server/project-repository");
-  const { estimateProjectCards } = await import("@/server/generation-queue");
+  const { estimateProjectCards, sceneQuotes } = await import(
+    "@/server/generation-queue"
+  );
   const { upsertProducts } = await import("@/server/product-repository");
   const { planProject } = await import("@/domain/plan");
   const { Product } = await import("@/domain/product");
@@ -96,6 +98,24 @@ describe.skipIf(!enabled)("test takes (database)", async () => {
     await expect(
       estimateProjectCards(maker, id, ["etsy.video"], { test: true }),
     ).rejects.toThrow();
+  });
+
+  it("quotes each scene on its own: one refused leaves the others priced", async () => {
+    const id = await start("instagram", "content");
+    const { cards } = await estimateProjectCards(maker, id, ["instagram.hook"]);
+    // A version waits for its source's approval, so the queue refuses it.
+    const quotes = await sceneQuotes(maker, id, [
+      "instagram.story",
+      "instagram.hook",
+    ]);
+    expect(quotes["instagram.hook"]).toEqual({
+      typicalMicros: cards[0].typicalMicros,
+      maxMicros: cards[0].maxMicros,
+    });
+    expect(quotes["instagram.story"]).toEqual({
+      refusal: expect.stringMatching(/^Approve /),
+    });
+    expect(await sceneQuotes(maker, id, [])).toEqual({});
   });
 
   it("asks an Etsy scene at 2K and says so; a test take and an Instagram scene stay at 1K", async () => {

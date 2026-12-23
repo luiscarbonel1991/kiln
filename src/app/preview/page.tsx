@@ -309,13 +309,6 @@ export default function Preview() {
               purpose="Win the click: clean background, no props."
               aspect="1:1"
               view={view}
-              check={
-                view.failed
-                  ? "failed"
-                  : view.state === "to-review" || view.state === "approved"
-                    ? "passed"
-                    : null
-              }
             >
               <div
                 className="h-full w-full"

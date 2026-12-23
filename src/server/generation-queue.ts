@@ -48,6 +48,7 @@ import { db, hasDatabase } from "@/lib/db";
 import { env } from "@/lib/env";
 import { queueNoKeyLine } from "@/lib/provider-key-words";
 import { CATALOG, findRecipe, SEED_RECIPES } from "@/lib/recipes";
+import type { SceneQuote } from "@/lib/scene-offer";
 import { storeAsset } from "@/providers/asset-bytes";
 import { hasProviderKey, providerKeyId } from "@/providers/keys";
 import { providerMode } from "@/providers/mode";
@@ -284,7 +285,9 @@ export async function estimateProjectCards(
   projectId: string,
   cardIds: string[],
   // Test takes: each scene at its model's low quality, on that model alone.
-  options: { test?: boolean } = {},
+  // With `refused`, a card the queue would refuse is put there with its reason
+  // and the others are still priced; without it, one refusal ends the batch.
+  options: { test?: boolean; refused?: Map<string, QueueRefusal> } = {},
 ): Promise<{
   cards: CardEstimate[];
   // Every model the cards run (not only the first card's), and the batch's
@@ -372,12 +375,10 @@ export async function estimateProjectCards(
       next: route.next,
     };
   };
-  const cards: CardEstimate[] = [];
-  for (const id of cardIds) {
+  const cardEstimate = async (id: string): Promise<CardEstimate> => {
     const card: Card | undefined = byId.get(id);
     if (card?.type === "video") {
-      cards.push(await videoEstimate(card));
-      continue;
+      return videoEstimate(card);
     }
     if (card?.type !== "image") {
       throw new Error(`"${id}" is not an image card of this project.`);
@@ -466,14 +467,23 @@ export async function estimateProjectCards(
     const route = options.test
       ? { next: [], maxMicros: undefined }
       : cardRoute(request, routes, unlisted);
-    cards.push({
+    return {
       cardId: id,
       request,
       typicalMicros: toMicros(estimate.typical + (look?.typical ?? 0)),
       maxMicros:
         (route.maxMicros ?? toMicros(estimate.max)) + toMicros(look?.max ?? 0),
       next: route.next,
-    });
+    };
+  };
+  const cards: CardEstimate[] = [];
+  for (const id of cardIds) {
+    try {
+      cards.push(await cardEstimate(id));
+    } catch (error) {
+      if (!(options.refused && error instanceof QueueRefusal)) throw error;
+      options.refused.set(id, error);
+    }
   }
   const models = new Map<string, BatchModel>();
   for (const { request } of cards) {
@@ -504,6 +514,39 @@ export async function estimateProjectCards(
       ).length;
       return look && count > 0 ? { label: look.label, count } : null;
     })(),
+  };
+}
+
+// What the next take of each of these scenes costs, or why the queue would
+// refuse it, each on its own: one scene's refusal says nothing of another's.
+export async function sceneQuotes(
+  maker: MakerRef,
+  projectId: string,
+  cardIds: string[],
+): Promise<Record<string, SceneQuote>> {
+  if (cardIds.length === 0) return {};
+  const refused = new Map<string, QueueRefusal>();
+  const { cards } = await estimateProjectCards(maker, projectId, cardIds, {
+    refused,
+  });
+  return {
+    ...Object.fromEntries(
+      cards.map(({ cardId, typicalMicros, maxMicros }) => [
+        cardId,
+        { typicalMicros, maxMicros },
+      ]),
+    ),
+    // The queue names the card by its id; the frame that shows this is it.
+    ...Object.fromEntries(
+      [...refused].map(([cardId, { message }]) => [
+        cardId,
+        {
+          refusal: message.startsWith(`${cardId}: `)
+            ? message.slice(cardId.length + 2)
+            : message,
+        },
+      ]),
+    ),
   };
 }
 

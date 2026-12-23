@@ -547,7 +547,7 @@ describe("the panel, state by reader", () => {
 
 describe("before spending, for a product made from a photo", () => {
   const CAMERA =
-    "Seen from above, your front photo may not sit right in this setting; set the camera to eye level in Tune.";
+    "Seen from above, your front photo may not sit right in this setting; set the camera to eye level.";
   const ONE_K =
     "This model makes the setting at 1K; your product will be sharper on a 2K model.";
   const LANDED_STATES = [

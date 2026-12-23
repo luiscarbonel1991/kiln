@@ -30,7 +30,12 @@ export function SceneArt({
     >
       {image ? (
         // biome-ignore lint/performance/noImgElement: durable storage URL, not using next/image in this studio
-        <img src={image} alt="" className="h-full w-full object-cover" />
+        <img
+          src={image}
+          alt=""
+          loading="lazy"
+          className="h-full w-full object-cover"
+        />
       ) : null}
       {text ? (
         <div

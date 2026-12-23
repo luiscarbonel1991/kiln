@@ -20,6 +20,8 @@ export interface SelectOption<V extends string = string> {
   // A line under the label, in the list alone: what the choice does, or why
   // it cannot run.
   hint?: string;
+  // A colour's face, drawn as a dot before its name.
+  swatch?: string;
   disabled?: boolean;
 }
 
@@ -32,6 +34,14 @@ export interface OptionGroup<V extends string = string> {
 // it; "None" and "Any" are real choices here, so they travel under this one.
 const EMPTY = "__empty__";
 const toItem = (value: string) => (value === "" ? EMPTY : value);
+
+const Swatch = ({ face }: { face: string }) => (
+  <span
+    aria-hidden
+    className="size-3 shrink-0 rounded-pill border border-border"
+    style={{ background: face }}
+  />
+);
 
 // One choice from a list, on shadcn's Select: the options as data, in groups
 // when they have them. The chosen label is rendered here rather than read from
@@ -69,6 +79,7 @@ export function OptionSelect<V extends string>({
       disabled={o.disabled}
       data-testid={`${testId}-option-${o.value || "none"}`}
     >
+      {o.swatch ? <Swatch face={o.swatch} /> : null}
       <span className="flex min-w-0 flex-1 flex-col">
         <SelectItemText>{o.label}</SelectItemText>
         {o.hint ? (
@@ -103,7 +114,10 @@ export function OptionSelect<V extends string>({
         <SelectValue placeholder={placeholder}>
           {chosen ? (
             <span className="flex min-w-0 flex-col">
-              <span className="truncate">{chosen.label}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {chosen.swatch ? <Swatch face={chosen.swatch} /> : null}
+                <span className="truncate">{chosen.label}</span>
+              </span>
               {chosen.detail ? (
                 <span className="truncate font-mono text-[0.65rem] text-on-surface-mid">
                   {chosen.detail}

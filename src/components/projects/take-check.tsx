@@ -6,12 +6,12 @@ import { checkTakeAction } from "@/app/actions/board";
 import { type TakeCheck, takeCheckLabel } from "@/domain/qc";
 import { cn } from "@/lib/utils";
 
-const CHIP = "font-mono text-[0.6rem] [overflow-wrap:anywhere]";
+const CHIP = "font-mono text-[0.68rem] [overflow-wrap:anywhere]";
 
 const TONE: Record<TakeCheck["status"], string> = {
   passed: "text-pass",
   failed: "text-fail",
-  unchecked: "text-on-surface-dim",
+  unchecked: "text-on-surface-mid",
 };
 
 export const SCALE_TITLE =
@@ -65,7 +65,7 @@ export function TakeCheckChips({
         data-testid={`slot-check-${cardId}`}
         data-status={check?.status ?? "none"}
         title={detail}
-        className={cn(CHIP, check ? TONE[check.status] : "text-on-surface-dim")}
+        className={cn(CHIP, check ? TONE[check.status] : "text-on-surface-mid")}
       >
         {check ? takeCheckLabel(check) : "not checked"}
       </span>
@@ -75,7 +75,7 @@ export function TakeCheckChips({
           data-testid={`slot-check-again-${cardId}`}
           disabled={pending}
           onClick={again}
-          className="inline-flex items-center gap-1 font-mono text-[0.6rem] text-primary underline-offset-2 hover:underline disabled:opacity-60"
+          className="inline-flex items-center gap-1 font-mono text-[0.68rem] text-primary underline-offset-2 hover:underline disabled:opacity-60"
         >
           {pending ? <Loader2 className="size-3 animate-spin" /> : null}
           {check?.status === "failed" ? "Check again · free" : "Check · free"}

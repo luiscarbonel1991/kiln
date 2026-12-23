@@ -1,6 +1,6 @@
 "use client";
 
-import { Film, Loader2, Plus } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import { useState, useTransition } from "react";
 import {
   addVideoAction,
@@ -12,6 +12,7 @@ import type {
   ModelValue,
   ProviderNote,
 } from "@/components/models/model-choice";
+import { ControlRow } from "@/components/projects/control-row";
 import { monthFitLine, useMonthFit } from "@/components/projects/month-fit";
 import { SlotModel } from "@/components/projects/slot-model";
 import { Button } from "@/components/ui/button";
@@ -37,9 +38,9 @@ const ORIENTATIONS: { value: VideoOrientation; label: string }[] = [
   { value: "landscape", label: "Landscape 16:9" },
 ];
 
-// A video slot's choices and its Generate: the model and its resolution, the
-// start frame among the approved scenes, the motion, the length the model and
-// the destination accept, the orientation. Generating opens one confirmation
+// A video slot's choices: the model and its resolution, the start frame among
+// the approved scenes, the motion, the length the model and the destination
+// accept, the orientation. Making it (VideoMake) opens one confirmation
 // with the model, its pinned price and the month's limit (its amounts for the
 // owner, whether it fits for a member), then queues this
 // card alone (the queue re-derives the request and refuses if its price is
@@ -54,6 +55,133 @@ export function VideoControls({
   settings,
   scenes,
   busy,
+}: {
+  projectId: string;
+  destinationId: string;
+  slotKey: string;
+  cardId: string;
+  model: ModelValue;
+  notes: ProviderNote[];
+  settings: VideoSettings;
+  scenes: { key: string; label: string }[];
+  busy: boolean;
+}) {
+  const [pending, startTransition] = useTransition();
+  const choose = (choice: VideoChoice) =>
+    startTransition(() =>
+      setVideoChoiceAction({ projectId, destinationId, slotKey, choice }),
+    );
+  const pill = (active: boolean) =>
+    `rounded-pill border px-2.5 py-0.5 font-sans text-[0.78rem] transition-colors disabled:opacity-50 ${
+      active
+        ? "border-primary bg-primary text-primary-foreground"
+        : "border-border-soft bg-secondary text-foreground hover:border-primary"
+    }`;
+  return (
+    <div className="flex w-full flex-col gap-2.5">
+      <ControlRow label="Made with">
+        <fieldset className="flex flex-wrap gap-1">
+          <legend className="sr-only">Who makes the video</legend>
+          <button
+            type="button"
+            aria-pressed={!settings.stills}
+            data-testid={`video-${destinationId}-${slotKey}-by-model`}
+            disabled={pending || busy}
+            onClick={() => choose({ stills: false })}
+            className={pill(!settings.stills)}
+          >
+            A model
+          </button>
+          <button
+            type="button"
+            aria-pressed={settings.stills}
+            data-testid={`video-${destinationId}-${slotKey}-stills`}
+            disabled={pending || busy}
+            onClick={() => choose({ stills: true })}
+            className={pill(settings.stills)}
+          >
+            Stills in motion · free
+          </button>
+        </fieldset>
+      </ControlRow>
+      {settings.stills ? null : (
+        <ControlRow label="Model" top>
+          <SlotModel
+            projectId={projectId}
+            cardId={cardId}
+            kind="video"
+            value={model}
+            notes={notes}
+            disabled={pending || busy}
+          />
+        </ControlRow>
+      )}
+      <ControlRow label="Starts from">
+        <OptionSelect
+          aria-label="Starts from"
+          data-testid={`video-${destinationId}-${slotKey}-starts-from`}
+          value={settings.from ?? ""}
+          placeholder={
+            scenes.length === 0 ? "Approve a scene first" : "Pick a scene"
+          }
+          disabled={pending || busy || scenes.length === 0}
+          onChange={(from) => choose({ from })}
+          options={scenes.map((s) => ({ value: s.key, label: s.label }))}
+        />
+      </ControlRow>
+      {settings.stills ? null : (
+        <ControlRow label="Motion">
+          <OptionSelect
+            aria-label="Motion"
+            data-testid={`video-${destinationId}-${slotKey}-motion`}
+            value={settings.motion}
+            disabled={pending || busy}
+            onChange={(motion) => choose({ motion })}
+            options={Object.entries(VIDEO_MOTIONS).map(([key, m]) => ({
+              value: key as VideoMotion,
+              label: m.label,
+            }))}
+          />
+        </ControlRow>
+      )}
+      <ControlRow label="Length">
+        <OptionSelect
+          aria-label="Length"
+          data-testid={`video-${destinationId}-${slotKey}-length`}
+          value={String(settings.seconds)}
+          disabled={pending || busy}
+          onChange={(s) => choose({ seconds: Number(s) as VideoSeconds })}
+          options={settings.allowed.map((s) => ({
+            value: String(s),
+            label: `${s} s`,
+          }))}
+        />
+      </ControlRow>
+      <ControlRow label="Orientation">
+        <OptionSelect
+          aria-label="Orientation"
+          data-testid={`video-${destinationId}-${slotKey}-orientation`}
+          value={settings.orientation}
+          disabled={pending || busy}
+          onChange={(orientation) => choose({ orientation })}
+          options={ORIENTATIONS}
+        />
+      </ControlRow>
+    </div>
+  );
+}
+
+// The video's one next step: making it, by a model at its price or free from
+// stills, or why it cannot be made yet.
+export function VideoMake({
+  projectId,
+  destinationId,
+  slotKey,
+  cardId,
+  model,
+  settings,
+  scenes,
+  busy,
   rendered,
   month,
   route = null,
@@ -64,7 +192,6 @@ export function VideoControls({
   slotKey: string;
   cardId: string;
   model: ModelValue;
-  notes: ProviderNote[];
   settings: VideoSettings;
   scenes: { key: string; label: string }[];
   busy: boolean;
@@ -103,10 +230,6 @@ export function VideoControls({
     cardIds: [cardId],
     enabled: confirming && ask !== null && usd !== null,
   });
-  const choose = (choice: VideoChoice) =>
-    startTransition(() =>
-      setVideoChoiceAction({ projectId, destinationId, slotKey, choice }),
-    );
   const generate = () =>
     startTransition(async () => {
       setError(null);
@@ -131,112 +254,31 @@ export function VideoControls({
     });
   const frameLabel =
     scenes.find((s) => s.key === settings.from)?.label ?? "an approved scene";
-  const pill = (active: boolean) =>
-    `rounded-pill border px-2.5 py-0.5 font-sans text-[0.68rem] transition-colors disabled:opacity-50 ${
-      active
-        ? "border-primary bg-primary text-primary-foreground"
-        : "border-border-soft bg-secondary text-foreground hover:border-primary"
-    }`;
+  if (!settings.startFrame) {
+    return (
+      <p className="font-sans text-[0.78rem] leading-snug text-on-surface-mid">
+        {scenes.length === 0
+          ? "Approve one of the scenes first: the video starts from it."
+          : "Pick the scene it starts from."}
+      </p>
+    );
+  }
   return (
-    <div className="flex w-full flex-col gap-1.5">
-      <fieldset className="flex flex-wrap gap-1">
-        <legend className="sr-only">Who makes the video</legend>
-        <button
-          type="button"
-          aria-pressed={!settings.stills}
-          data-testid={`video-${destinationId}-${slotKey}-by-model`}
-          disabled={pending || busy}
-          onClick={() => choose({ stills: false })}
-          className={pill(!settings.stills)}
-        >
-          A model
-        </button>
-        <button
-          type="button"
-          aria-pressed={settings.stills}
-          data-testid={`video-${destinationId}-${slotKey}-stills`}
-          disabled={pending || busy}
-          onClick={() => choose({ stills: true })}
-          className={pill(settings.stills)}
-        >
-          Stills in motion · free
-        </button>
-      </fieldset>
-      {settings.stills ? null : (
-        <SlotModel
-          projectId={projectId}
-          cardId={cardId}
-          kind="video"
-          value={model}
-          notes={notes}
-          disabled={pending || busy}
-        />
-      )}
-      <div className="flex flex-col gap-0.5 font-mono text-[0.58rem] text-on-surface-mid">
-        Starts from
-        <OptionSelect
-          aria-label="Starts from"
-          data-testid={`video-${destinationId}-${slotKey}-starts-from`}
-          value={settings.from ?? ""}
-          placeholder={
-            scenes.length === 0 ? "Approve a scene first" : "Pick a scene"
-          }
-          disabled={pending || busy || scenes.length === 0}
-          onChange={(from) => choose({ from })}
-          options={scenes.map((s) => ({ value: s.key, label: s.label }))}
-        />
-      </div>
-      <div
-        className={
-          settings.stills ? "grid gap-1.5" : "grid grid-cols-2 gap-1.5"
-        }
-      >
-        {settings.stills ? null : (
-          <OptionSelect
-            aria-label="Motion"
-            data-testid={`video-${destinationId}-${slotKey}-motion`}
-            value={settings.motion}
-            disabled={pending || busy}
-            onChange={(motion) => choose({ motion })}
-            options={Object.entries(VIDEO_MOTIONS).map(([key, m]) => ({
-              value: key as VideoMotion,
-              label: m.label,
-            }))}
-          />
-        )}
-        <OptionSelect
-          aria-label="Length"
-          data-testid={`video-${destinationId}-${slotKey}-length`}
-          value={String(settings.seconds)}
-          disabled={pending || busy}
-          onChange={(s) => choose({ seconds: Number(s) as VideoSeconds })}
-          options={settings.allowed.map((s) => ({
-            value: String(s),
-            label: `${s} s`,
-          }))}
-        />
-      </div>
-      <OptionSelect
-        aria-label="Orientation"
-        data-testid={`video-${destinationId}-${slotKey}-orientation`}
-        value={settings.orientation}
-        disabled={pending || busy}
-        onChange={(orientation) => choose({ orientation })}
-        options={ORIENTATIONS}
-      />
+    <div className="flex w-full flex-col gap-2">
       {settings.stills ? (
         <>
           <Button
-            variant="secondary"
-            size="xs"
+            variant={rendered ? "outline" : "default"}
+            size="lg"
+            className="rounded-pill font-semibold"
             data-testid={`video-${destinationId}-${slotKey}-make-stills`}
             disabled={pending || busy || !settings.startFrame}
             onClick={makeStills}
           >
-            {pending ? <Loader2 className="animate-spin" /> : <Film />}
+            {pending ? <Loader2 className="animate-spin" /> : null}
             {rendered ? "Make it again · free" : "Make the video · free"}
           </Button>
-          <span className="font-sans text-[0.68rem] leading-snug text-on-surface-mid">
+          <span className="font-sans text-[0.75rem] leading-snug text-on-surface-mid">
             Kiln shows each approved scene with a slow zoom and slides to the
             next, starting from {frameLabel}: no model, no audio, nothing paid.
           </span>
@@ -244,8 +286,9 @@ export function VideoControls({
       ) : null}
       <Button
         hidden={settings.stills}
-        variant="secondary"
-        size="xs"
+        variant={rendered ? "outline" : "default"}
+        size="lg"
+        className="rounded-pill font-semibold"
         data-testid={`video-${destinationId}-${slotKey}-generate`}
         disabled={
           pending ||
@@ -257,21 +300,21 @@ export function VideoControls({
         title={blocked ?? undefined}
         onClick={() => setConfirming(true)}
       >
-        {pending ? <Loader2 className="animate-spin" /> : <Film />}
-        {rendered ? "Re-roll video" : "Generate video"}
+        {pending ? <Loader2 className="animate-spin" /> : null}
+        {rendered ? "Make it again" : "Generate the video"}
         {usd === null ? "" : ` · ${money(usd)}`}
       </Button>
       {blocked && !settings.stills ? (
         <span
           data-testid={`video-${destinationId}-${slotKey}-blocked`}
-          className="font-sans text-[0.68rem] leading-snug text-fail"
+          className="font-sans text-[0.75rem] leading-snug text-fail"
         >
           {blocked}
         </span>
       ) : null}
-      {error ? (
-        <span className="font-mono text-[0.6rem] text-fail">{error}</span>
-      ) : null}
+      <p role="alert" className="font-sans text-[0.75rem] text-fail">
+        {error}
+      </p>
 
       <ConfirmDialog
         open={confirming}
@@ -343,7 +386,7 @@ export function VideoControls({
             disabled={pending || overCap || (ask !== null && fit !== "fits")}
             onClick={generate}
           >
-            {pending ? <Loader2 className="animate-spin" /> : <Film />}
+            {pending ? <Loader2 className="animate-spin" /> : null}
             Generate · {usd === null ? "" : money(usd)}
           </Button>
         </div>
@@ -365,8 +408,8 @@ export function AddVideoButton({
   return (
     <span className="inline-flex items-center gap-2">
       <Button
-        variant="ghost"
-        size="xs"
+        variant="outline"
+        size="sm"
         data-testid={`video-${destinationId}-add`}
         disabled={pending}
         onClick={() =>
@@ -379,9 +422,9 @@ export function AddVideoButton({
         {pending ? <Loader2 className="animate-spin" /> : <Plus />}
         Add video
       </Button>
-      {error ? (
-        <span className="font-mono text-[0.6rem] text-fail">{error}</span>
-      ) : null}
+      <span role="alert" className="font-sans text-[0.75rem] text-fail">
+        {error}
+      </span>
     </span>
   );
 }

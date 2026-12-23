@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChatPanel } from "@/components/chat/chat-panel";
-import type { BatchEstimate } from "@/components/projects/generation-panel";
+import type {
+  BatchEstimate,
+  BatchRefusal,
+} from "@/components/projects/generation-panel";
 import { GenerationPoller } from "@/components/projects/generation-poller";
 import {
   boardRows,
   ProjectBoard,
+  takeableCardIds,
   waitingCardIds,
 } from "@/components/projects/project-board";
 import { ProjectsHeader } from "@/components/projects/projects-header";
@@ -16,10 +20,16 @@ import { projectCost } from "@/domain/project-cost";
 import { cardsWithOwnPrompt } from "@/lib/project-refresh";
 import { providerBlock } from "@/lib/provider-block";
 import { healthForReader, type ReadersHealth } from "@/lib/provider-key-words";
+import { CATALOG } from "@/lib/recipes";
+import { studioPlace } from "@/lib/studio-place";
 import { providerMode } from "@/providers/mode";
 import { chatPanelData } from "@/server/chat/chat-view";
 import { projectDrafts } from "@/server/etsy-drafts";
-import { estimateProjectCards, scenePrompts } from "@/server/generation-queue";
+import {
+  estimateProjectCards,
+  scenePrompts,
+  sceneQuotes,
+} from "@/server/generation-queue";
 import {
   outputFacts,
   projectGenerationState,
@@ -29,7 +39,7 @@ import {
 import { makerPage } from "@/server/guarded";
 import type { CurrentMaker, MakerRef } from "@/server/maker-repository";
 import { getMakerBrand, getMakerPreferences } from "@/server/maker-repository";
-import { monthLimit } from "@/server/month-limit";
+import { monthFits, monthLimit } from "@/server/month-limit";
 import { productDrift } from "@/server/product-version";
 import { loadProjectBoard } from "@/server/project-repository";
 import { type ProviderHealth, providerHealth } from "@/server/provider-health";
@@ -37,6 +47,9 @@ import { frameSettings } from "@/server/setting-view";
 import { resultsConnector } from "@/server/shop-connector";
 import { takeRoutes } from "@/server/take-routes";
 import { textWorstCase } from "@/server/text-calls";
+
+const destinationName = (id: string | undefined) =>
+  CATALOG.destinations.find((d) => d.id === id)?.name ?? id ?? "";
 
 // The estimate of a batch of every waiting scene, built exactly as the queue
 // would build it: each card's model and price, and a line for each provider
@@ -51,7 +64,7 @@ async function batchEstimate(
   health: ReadersHealth<ProviderHealth>[],
   // Whom a member asks about a key; null for the owner.
   ask: string | null,
-): Promise<BatchEstimate | { refusal: string } | null> {
+): Promise<BatchEstimate | BatchRefusal | null> {
   if (cardIds.length === 0) return null;
   try {
     const { cards, models, fallbacks, look } = await estimateProjectCards(
@@ -61,11 +74,14 @@ async function batchEstimate(
     );
     const labelOf = (cardId: string) => {
       const ref = parseSlotCardId(cardId);
-      return (
-        plan.destinations
-          .find((d) => d.destinationId === ref?.destinationId)
-          ?.slots.find((s) => s.key === ref?.slotKey)?.label ?? cardId
-      );
+      const label = plan.destinations
+        .find((d) => d.destinationId === ref?.destinationId)
+        ?.slots.find((s) => s.key === ref?.slotKey)?.label;
+      if (!label) return cardId;
+      // The batch covers every destination, not only the one on show.
+      return plan.destinations.length > 1
+        ? `${destinationName(ref?.destinationId)}: ${label}`
+        : label;
     };
     // A provider that cannot take a paid call now (no key, a rejected key)
     // refuses the batch before the click, with why (DOGFOOD #44).
@@ -75,7 +91,9 @@ async function batchEstimate(
       const why = providerBlock(health, provider, providerMode(), ask);
       return why ? [why] : [];
     });
-    if (blocked.length > 0) return { refusal: blocked.join(" ") };
+    if (blocked.length > 0) {
+      return { refusal: blocked.join(" "), provider: true };
+    }
     const warnings = health.flatMap((h) => {
       const count = cards.filter(
         (c) => c.request.model.provider === h.provider,
@@ -106,7 +124,9 @@ async function batchEstimate(
       warnings,
     };
   } catch (error) {
-    if (error instanceof QueueRefusal) return { refusal: error.message };
+    if (error instanceof QueueRefusal) {
+      return { refusal: error.message, provider: error.reason === "provider" };
+    }
     return null;
   }
 }
@@ -125,6 +145,20 @@ function designLine(
   return `A design: ${drawn.length} of ${drawings.length} drawings drawn, ${traced} traced. They live in the studio, and the chat's SVG specialist works on them too.`;
 }
 
+// The frame `?ask=etsy.hero` names, as the chat's message starts: read from
+// the plan, so the address never writes the maker's words.
+function askedFrame(plan: ProjectPlan | null | undefined, asked: unknown) {
+  const ref = typeof asked === "string" ? parseSlotCardId(asked) : null;
+  const slot = plan?.destinations
+    .find((d) => d.destinationId === ref?.destinationId)
+    ?.slots.find((s) => s.key === ref?.slotKey);
+  if (!ref || !slot || typeof asked !== "string") return undefined;
+  return {
+    frame: asked,
+    text: `About ${destinationName(ref.destinationId)}'s ${slot.label} (${asked}): `,
+  };
+}
+
 export default makerPage(async function ProjectBoardPage(
   maker: CurrentMaker,
   {
@@ -132,11 +166,12 @@ export default makerPage(async function ProjectBoardPage(
     searchParams,
   }: {
     params: Promise<{ id: string }>;
-    searchParams: Promise<{ chat?: string }>;
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
   },
 ) {
   const { id } = await params;
-  const chatOpen = (await searchParams).chat === "1";
+  const query = await searchParams;
+  const chatOpen = query.chat === "1";
   const loaded = await loadProjectBoard(maker, id);
   if (!loaded) notFound();
   const { board, product, version } = loaded;
@@ -183,17 +218,15 @@ export default makerPage(async function ProjectBoardPage(
   const spend = plan ? await projectSpend(maker, board.id) : null;
   const cost =
     plan && spend ? projectCost(plan, spend.byCard, spend.directMicros) : null;
-  const estimate =
-    plan && board.master
-      ? await batchEstimate(
-          maker,
-          board.id,
-          waitingCardIds(boardRows({ ...board, plan }, generation.jobs)),
-          plan,
-          health,
-          ask,
-        )
-      : null;
+  const rows = plan ? boardRows({ ...board, plan }, generation.jobs) : [];
+  const ready = plan && board.master;
+  const [estimate, quotes, fits] = await Promise.all([
+    ready
+      ? batchEstimate(maker, board.id, waitingCardIds(rows), plan, health, ask)
+      : null,
+    ready ? sceneQuotes(maker, board.id, takeableCardIds(rows)) : {},
+    providerMode() === "live" ? monthFits(maker) : () => true,
+  ]);
   // The scenes' routes, read once: a take and a setting are priced on them.
   const routes = await takeRoutes(maker);
   // Each frame set in a place's setting alone, in this reader's words.
@@ -218,6 +251,8 @@ export default makerPage(async function ProjectBoardPage(
         generation={generation}
         limit={limit}
         estimate={estimate}
+        quotes={quotes}
+        fits={fits}
         mode={providerMode()}
         brand={brand}
         notes={health}
@@ -235,6 +270,8 @@ export default makerPage(async function ProjectBoardPage(
         composed={composed}
         drafts={await projectDrafts(maker, board.id)}
         settings={settings}
+        place={studioPlace(query, board.plan.destinations)}
+        chatOpen={chatOpen}
       />
     ) : (
       <main className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-24 text-center">
@@ -278,21 +315,22 @@ export default makerPage(async function ProjectBoardPage(
           project
         </span>
       </ProjectsHeader>
-      {chat ? (
-        <div className="flex flex-1">
-          <div className="min-w-0 flex-1">{content}</div>
+      {/* The same tree with the chat or without it: opening it never loses
+          what is half-written on the board. */}
+      <div data-studio={chat ? "chat" : "full"} className="flex flex-1">
+        <div className="min-w-0 flex-1">{content}</div>
+        {chat ? (
           <aside className="fixed inset-0 z-40 lg:sticky lg:top-(--projects-header) lg:z-auto lg:h-[calc(100dvh-var(--projects-header))] lg:w-[380px] lg:shrink-0 lg:self-start lg:border-l lg:border-border-soft">
             <ChatPanel
               data={chat}
               projectId={board.id}
               title={board.name}
               closeHref={`/projects/${board.id}`}
+              ask={askedFrame(plan, query.ask)}
             />
           </aside>
-        </div>
-      ) : (
-        content
-      )}
+        ) : null}
+      </div>
     </div>
   );
 });

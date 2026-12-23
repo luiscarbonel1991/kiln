@@ -21,7 +21,7 @@ export function HomeResults({ listings }: { listings: FollowedListing[] }) {
         return (
           <Link
             key={`${l.projectId}-${l.destinationId}`}
-            href={`/projects/${l.projectId}#results-${l.destinationId}`}
+            href={`/projects/${l.projectId}?destination=${l.destinationId}&tab=results`}
             data-testid={`home-results-${l.projectId}-${l.destinationId}`}
             className="flex flex-col gap-2 rounded-card bg-card p-5 shadow-card transition-colors hover:bg-surface-soft sm:flex-row sm:items-start sm:justify-between"
           >

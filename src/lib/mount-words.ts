@@ -33,7 +33,7 @@ export const MOUNT_STUDIO_BUSY =
 export const MOUNT_SERVER_BUSY =
   "Kiln is busy mounting other products; try again in a moment.";
 export const MOUNT_ANGLE =
-  "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level in Tune, then make another setting.";
+  "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.";
 export const MOUNT_SIZE_CHANGED =
   "Your product's size changed since this setting was made; make another setting.";
 export const mountShapeWords = (size: string) =>

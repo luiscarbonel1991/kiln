@@ -27,10 +27,10 @@ const REPLACES = "The new setting replaces this one.";
 export const SETTING_FOUND = "Kiln found where your product goes.";
 // Before anything is spent, for a product made from a photo.
 const CAMERA_ABOVE =
-  "Seen from above, your front photo may not sit right in this setting; set the camera to eye level in Tune.";
+  "Seen from above, your front photo may not sit right in this setting; set the camera to eye level.";
 const ONE_K =
   "This model makes the setting at 1K; your product will be sharper on a 2K model.";
-const PROVIDERS_HREF = "/settings#providers";
+export const PROVIDERS_HREF = "/settings#providers";
 
 export const SETTING_BUTTON: Record<SettingState, string> = {
   none: "Setting only",
