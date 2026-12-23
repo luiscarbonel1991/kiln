@@ -61,11 +61,15 @@ afterEach(() => {
 // A loop whose rows are cut out, in order, by the given children: the first
 // row by the first, the second by the second (the last one serves the rest).
 // Each child has a model path of its own in this test's folder.
+// firstTimeoutMs is the first row's own limit: a short one must not reach the
+// healthy child after it, which on a busy machine takes a second to start and
+// answer.
 async function loopOn(
   queue: ClaimedCutout[],
   children: (StandIn | { entry: string })[],
   overrides: {
     timeoutMs?: number;
+    firstTimeoutMs?: number;
     renewMs?: number;
     renewCutoutLease?: (id: string) => Promise<boolean>;
   } = {},
@@ -111,7 +115,11 @@ async function loopOn(
     leaseSec: 120,
     renewMs: overrides.renewMs ?? 30_000,
     sweepMs: 20_000,
-    timeoutMs: overrides.timeoutMs ?? 120_000,
+    // Read by the loop for each row, once its segmenter is picked.
+    get timeoutMs() {
+      const usual = overrides.timeoutMs ?? 120_000;
+      return asked <= 1 ? (overrides.firstTimeoutMs ?? usual) : usual;
+    },
     ...fakes,
     pickSegmenter: async () =>
       segmenters[Math.min(asked++, segmenters.length - 1)],
@@ -250,7 +258,8 @@ describe("the cut-out loop and its process", () => {
   it("a child that does not answer within the limit is killed, its row fails as took too long, and the next row is cut out at once", async () => {
     const [first, second] = [claimed("a"), claimed("b")];
     const d = await loopOn([first, second], ["never-answers", "answers"], {
-      timeoutMs: 400,
+      // Short, but long enough for the child to start.
+      firstTimeoutMs: 1_500,
     });
     const at = Date.now();
     d.loop.wake();
