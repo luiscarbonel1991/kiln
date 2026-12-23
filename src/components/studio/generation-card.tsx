@@ -145,6 +145,21 @@ export function GenerationCard({
       ? (job.error ?? "failed")
       : null;
 
+  // What became of it, said as it changes. A try that failed is said by the
+  // alert under the buttons; one that ended without a take never says "ready".
+  const busy = inQueue || card.status === "rendering";
+  const said = busy
+    ? inQueue
+      ? busyLabel.replace("…", "")
+      : "Generating"
+    : job?.status === "canceled" && projectMode && card.outputs[0]
+      ? "stopped, the take before is still here"
+      : job?.status === "failed" || job?.status === "canceled"
+        ? null
+        : card.status === "done"
+          ? "take ready"
+          : null;
+
   // Vectorize: trace the rendered line-art into a REAL SVG. Only exposed for
   // line-art recipes (tracing a photo produces a bloated, posterized file).
   // centerline = a single path per stroke; outline = region borders (solid
@@ -185,11 +200,7 @@ export function GenerationCard({
           testId={`card-${card.id}`}
         />
         <p aria-live="polite" className="sr-only">
-          {inQueue || card.status === "rendering"
-            ? `${card.direction}: ${inQueue ? busyLabel.replace("…", "") : "Generating"}`
-            : card.status === "done"
-              ? `${card.direction}: take ready`
-              : ""}
+          {said ? `${card.direction}: ${said}` : ""}
         </p>
         {purpose ? (
           <p className="px-0.5 pt-2 font-mono text-[0.625rem] leading-snug text-on-surface-mid">

@@ -10,6 +10,7 @@ import { planProject } from "@/domain/plan";
 import { Product } from "@/domain/product";
 import { TakeCheck } from "@/domain/qc";
 import type { JobView } from "@/domain/queue";
+import { makingOf, nextShown, type Shown } from "@/lib/making";
 import { slotCards } from "@/lib/project-start";
 import { CATALOG } from "@/lib/recipes";
 
@@ -140,6 +141,26 @@ describe("a scene being made, on its print", () => {
     expect(print(markup)).toContain(">Retrying<");
   });
 
+  it("keeps still while a second try waits its turn", () => {
+    const markup = draw({ status: "queued", attempt: 1 });
+    expect(print(markup)).toContain('data-making="waiting"');
+    expect(print(markup)).toContain(">Retrying<");
+  });
+
+  it("says a failed try failed, over the take before it", () => {
+    const markup = draw({ status: "failed", attempt: 2 });
+    expect(print(markup)).not.toContain("data-making");
+    expect(print(markup)).toContain(TAKE);
+    expect(print(markup)).toContain(">Last take failed<");
+    expect(said(markup)).toMatch(/: Last take failed, showing the one before$/);
+  });
+
+  it("a stopped try leaves the take as it was", () => {
+    const markup = draw({ status: "canceled", attempt: 1 });
+    expect(print(markup)).not.toContain("Last take failed");
+    expect(said(markup)).toMatch(/: To review$/);
+  });
+
   it("drops the check's mark: it was read in the take being replaced", () => {
     expect(print(draw())).toContain("wax-corner");
     expect(print(draw({ status: "running", attempt: 1 }))).not.toContain(
@@ -150,6 +171,42 @@ describe("a scene being made, on its print", () => {
   it("a frame nobody is making is left as it is", () => {
     expect(draw()).not.toContain("data-making");
     expect(draw({ status: "done", attempt: 1 })).not.toContain("data-making");
+  });
+});
+
+describe("a take landing", () => {
+  const running: Shown = {
+    take: "/a.png",
+    making: "running",
+    word: "Generating",
+    landed: false,
+  };
+
+  it("holds the old take, still blurred, until the new one has loaded", () => {
+    const next = nextShown(running, { take: "/b.png", making: null });
+    expect(next).toEqual({ shown: running, arriving: true });
+  });
+
+  it("holds a first take the same way", () => {
+    const first = { ...running, take: undefined };
+    const next = nextShown(first, { take: "/b.png", making: null });
+    expect(next).toEqual({ shown: first, arriving: true });
+  });
+
+  it("clears at once when no new take came: a failed or stopped try", () => {
+    const next = nextShown(running, { take: "/a.png", making: null });
+    expect(next.arriving).toBe(false);
+    expect(next.shown).toMatchObject({ making: null, landed: false });
+  });
+
+  it("settles: what is already shown changes nothing", () => {
+    const landed: Shown = { take: "/b.png", making: null, landed: true };
+    const next = nextShown(landed, { take: "/b.png", making: null });
+    expect(next.shown).toBe(landed);
+  });
+
+  it("a frame in no queue is never shown as being made", () => {
+    expect(makingOf({ state: "queued", failed: false })).toBeNull();
   });
 });
 
@@ -195,6 +252,6 @@ describe("reduced motion", () => {
     const at = css.indexOf("@media (prefers-reduced-motion: no-preference)");
     expect(at).toBeGreaterThan(0);
     expect(css.slice(0, at)).not.toMatch(/animation|transition/);
-    expect(css.slice(at)).toMatch(/animation:/);
+    expect(css.slice(at)).toMatch(/transition:/);
   });
 });

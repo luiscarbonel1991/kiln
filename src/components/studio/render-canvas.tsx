@@ -1,12 +1,13 @@
 "use client";
 
 import { AlertTriangle, Download, Film, Play } from "lucide-react";
-import { type Making, MakingPrint } from "@/components/making-print";
+import { MakingPrint } from "@/components/making-print";
 import { ZoomableImage } from "@/components/studio/zoomable-image";
 import type { Card } from "@/domain/card";
 import { isRenderableUrl } from "@/lib/asset-url";
 import { assetFilename, downloadAsset } from "@/lib/download";
 import { gradientForSeed } from "@/lib/gradient";
+import type { Making } from "@/lib/making";
 
 // The card's 178px render surface. Shows the real output (image or video, click to
 // zoom) once it resolves to a storage URL; otherwise a deterministic gradient
@@ -40,8 +41,11 @@ export function RenderCanvas({
   const showOutput =
     (status === "done" || rendering) && isRenderableUrl(outputUrl);
   return (
-    <div className="relative h-[178px] overflow-hidden rounded-render shadow-render">
+    // The zoom button fills the print, blurred and clipped with it: its focus
+    // is drawn on the frame.
+    <div className="relative h-[178px] overflow-hidden rounded-render shadow-render has-[.making-take_:focus-visible]:ring-2 has-[.making-take_:focus-visible]:ring-ring">
       <MakingPrint
+        take={showOutput ? outputUrl : undefined}
         making={rendering ? making : null}
         word={word}
         wordClassName="top-2.5 bottom-auto left-2.5"

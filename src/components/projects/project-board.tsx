@@ -1,4 +1,4 @@
-import { type Making, MakingPrint, makingOf } from "@/components/making-print";
+import { MakingPrint } from "@/components/making-print";
 import type {
   ModelValue,
   ProviderNote,
@@ -86,6 +86,7 @@ import { threeQuarterFor } from "@/domain/scene-reference";
 import { VIDEO_MOTIONS } from "@/domain/video";
 import { isRenderableUrl, isVideoUrl } from "@/lib/asset-url";
 import { frameCostLine, money } from "@/lib/frame-cost";
+import { type Making, makingOf } from "@/lib/making";
 import { planChangeLines } from "@/lib/plan-changes";
 import { plateHref } from "@/lib/plate-href";
 import { plural } from "@/lib/plural";
@@ -371,7 +372,16 @@ export function ProjectBoard({
         // The take the print shows, to open large: none for an exact frame
         // (drawn from the spec) or a placeholder.
         const take = shownTake(slot, card);
-        const making = makingOf(view);
+        const making = makingOf(view, jobs[cardId]);
+        // A last try that failed leaves the take before it on show.
+        const note =
+          !making &&
+          !view.failed &&
+          slot.fill !== "exact" &&
+          isRenderableUrl(take) &&
+          jobs[cardId]?.status === "failed"
+            ? "Last take failed"
+            : undefined;
         const art = (at: "print" | "strip") => (
           <FrameArt
             slot={slot}
@@ -384,6 +394,7 @@ export function ProjectBoard({
             at={at}
             making={making}
             word={state}
+            note={note}
           />
         );
         return {
@@ -402,6 +413,7 @@ export function ProjectBoard({
                   : position.replace(`${destination.name} photo`, "Photo"),
           label: slot.label,
           state,
+          said: note ? `${note}, showing the one before` : state,
           tone: view.failed
             ? ("fail" as const)
             : view.state === "to-review"
@@ -846,6 +858,7 @@ function FrameArt({
   at,
   making,
   word,
+  note,
 }: {
   slot: PlanSlot;
   cardId: string;
@@ -856,17 +869,19 @@ function FrameArt({
   alt: string;
   at: "print" | "strip";
   making: Making | null;
-  // Its state in a word.
+  // Its state in a word, and what to say of a take that is not being made.
   word: string;
+  note?: string;
 }) {
   const made = {
     making,
     word: at === "print" ? word : undefined,
+    note: at === "print" ? note : undefined,
     still: at === "strip",
   };
   if (video) {
     return (
-      <MakingPrint {...made}>
+      <MakingPrint {...made} take={card?.outputs[0]}>
         <VideoArt
           seed={cardId}
           output={card?.outputs[0]}
@@ -895,7 +910,7 @@ function FrameArt({
     );
   }
   return (
-    <MakingPrint {...made}>
+    <MakingPrint {...made} take={shownTake(slot, card)}>
       <SceneArt
         seed={cardId}
         output={shownTake(slot, card)}

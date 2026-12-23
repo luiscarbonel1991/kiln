@@ -125,36 +125,67 @@ function painter(canvas: HTMLCanvasElement) {
   };
 }
 
+function freeContext(canvas: HTMLCanvasElement) {
+  canvas.getContext("webgl")?.getExtension("WEBGL_lose_context")?.loseContext();
+}
+
 // The light over a print while its take is made. Decoration only: without
 // WebGL the blurred print under it says the same, and with reduced motion it
-// is one still frame.
+// is one still frame. Its canvas lives only while it is needed, since a
+// browser keeps a handful of WebGL contexts for the whole page.
 export function MakingVeil({ running }: { running: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const paint = useRef<ReturnType<typeof painter>>(null);
+  const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const canvas = ref.current;
-    if (!running || !canvas) return;
-    paint.current ??= painter(canvas);
-    const draw = paint.current;
-    if (!draw) return;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const host = ref.current;
+    if (!running || !host) return;
+    const canvas = document.createElement("canvas");
+    host.append(canvas);
+    const draw = painter(canvas);
+    if (!draw) {
+      canvas.remove();
+      return;
+    }
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
     let last = 0;
-    let until = Number.POSITIVE_INFINITY;
+    let onScreen = true;
     const tick = (now: number) => {
-      if (now > until) return;
+      if (calm.matches) {
+        draw(0);
+        return;
+      }
       if (now - last >= FRAME_MS) {
         last = now;
-        draw(still.matches ? 0 : now / 1000);
+        draw(now / 1000);
       }
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
+    const start = () => {
+      cancelAnimationFrame(frame);
+      if (onScreen) frame = requestAnimationFrame(tick);
+    };
+    // A frame of the strip not on show, or scrolled away, draws nothing.
+    const seen = new IntersectionObserver((entries) => {
+      onScreen = entries.at(-1)?.isIntersecting ?? true;
+      start();
+    });
+    const sized = new ResizeObserver(start);
+    seen.observe(canvas);
+    sized.observe(canvas);
+    calm.addEventListener("change", start);
+    const end = () => {
+      cancelAnimationFrame(frame);
+      seen.disconnect();
+      sized.disconnect();
+      calm.removeEventListener("change", start);
+      freeContext(canvas);
+      canvas.remove();
+    };
     return () => {
-      until = performance.now() + FADE_MS;
-      // Unmounted: nothing is left to fade.
-      if (!canvas.isConnected) cancelAnimationFrame(frame);
+      // It keeps moving while it fades; unmounted, there is nothing to fade.
+      if (host.isConnected) setTimeout(end, FADE_MS);
+      else end();
     };
   }, [running]);
-  return <canvas ref={ref} aria-hidden className="making-veil" />;
+  return <span ref={ref} aria-hidden className="making-veil" />;
 }

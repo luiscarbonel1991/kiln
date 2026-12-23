@@ -24,6 +24,8 @@ export interface StudioFrame {
   label: string;
   // Its state in a word, and whether it asks something of the maker.
   state: string;
+  // What is said aloud of it: its state, or what became of its last try.
+  said: string;
   tone: Tone;
   thumb: ReactNode;
   print: ReactNode;
@@ -433,7 +435,7 @@ export function ProjectStudio({
       {/* The frame on show and its state, said as either changes: once, and
           outside the tabs, so it is there whichever is open. */}
       <p aria-live="polite" className="sr-only">
-        {frame ? `${frame.position}, ${frame.label}: ${frame.state}` : ""}
+        {frame ? `${frame.position}, ${frame.label}: ${frame.said}` : ""}
       </p>
     </Studio.Provider>
   );
