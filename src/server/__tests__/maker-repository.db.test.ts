@@ -233,11 +233,11 @@ describe.skipIf(!enabled)("maker models (database)", async () => {
       }),
     ).rejects.toThrow(/twice/);
     await db.$executeRaw`UPDATE "Maker" SET "models" = ${JSON.stringify({
-      image: { provider: "openai", model: "gpt-image-1.5", quality: "high" },
+      image: { provider: "openai", model: "gpt-image-2", quality: "high" },
       video: { provider: "openai", model: "sora-2" },
     })}::jsonb WHERE "id" = ${maker.id}`;
     expect(await repo.getMakerModels(maker)).toEqual({
-      image: { provider: "openai", model: "gpt-image-1.5", quality: "high" },
+      image: { provider: "openai", model: "gpt-image-2", quality: "high" },
       video: DEFAULT_MAKER_MODELS.video,
       text: DEFAULT_MAKER_MODELS.text,
     });

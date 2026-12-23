@@ -8,6 +8,7 @@ import {
   Save,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { OptionSelect } from "@/components/ui/option-select";
 import { cn } from "@/lib/utils";
 import {
   analyzeSvgGeometryAction,
@@ -208,22 +209,16 @@ export function CostPanel({ vectorUrl }: { vectorUrl: string }) {
                       {((layer.lengthPx * price.scaleMmPerPx) / 10).toFixed(1)}{" "}
                       cm
                     </span>
-                    <select
+                    <OptionSelect
+                      aria-label={`Operation for the ${layer.color} layer`}
+                      data-testid={`laser-layer-${layer.color.replace("#", "")}`}
+                      className="flex-1"
                       value={assignment[layer.color] ?? "cut"}
-                      onChange={(e) =>
-                        setAssignment((a) => ({
-                          ...a,
-                          [layer.color]: e.target.value as Operation,
-                        }))
+                      onChange={(op) =>
+                        setAssignment((a) => ({ ...a, [layer.color]: op }))
                       }
-                      className="flex-1 rounded-field bg-secondary px-2 py-1 font-sans text-[0.6875rem] text-foreground outline-none focus:ring-1 focus:ring-ring"
-                    >
-                      {OPS.map((op) => (
-                        <option key={op} value={op}>
-                          {op}
-                        </option>
-                      ))}
-                    </select>
+                      options={OPS.map((op) => ({ value: op, label: op }))}
+                    />
                   </div>
                 ))}
               </div>
@@ -237,17 +232,21 @@ export function CostPanel({ vectorUrl }: { vectorUrl: string }) {
                   <NumberInput value={qty} onChange={setQty} min={1} />
                 </Field>
                 <Field label="Material">
-                  <Select
+                  <PresetSelect
+                    label="Material"
+                    testId="laser-material"
                     value={materialIdx}
                     onChange={setMaterialIdx}
-                    options={MATERIAL_PRESETS.map((m, i) => [i, m.name])}
+                    options={MATERIAL_PRESETS.map((m) => m.name)}
                   />
                 </Field>
                 <Field label="Machine">
-                  <Select
+                  <PresetSelect
+                    label="Machine"
+                    testId="laser-machine"
                     value={machineIdx}
                     onChange={setMachineIdx}
-                    options={MACHINE_PRESETS.map((m, i) => [i, m.name])}
+                    options={MACHINE_PRESETS.map((m) => m.name)}
                   />
                 </Field>
                 <Field label="Finishing (min)">
@@ -504,27 +503,27 @@ function NumberInput({
   );
 }
 
-function Select({
+function PresetSelect({
+  label,
+  testId,
   value,
   onChange,
   options,
 }: {
+  label: string;
+  testId: string;
   value: number;
   onChange: (v: number) => void;
-  options: [number, string][];
+  options: string[];
 }) {
   return (
-    <select
-      value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
-      className="w-full rounded-field bg-secondary px-2 py-1 font-sans text-[0.6875rem] text-foreground outline-none focus:ring-1 focus:ring-ring"
-    >
-      {options.map(([i, name]) => (
-        <option key={i} value={i}>
-          {name}
-        </option>
-      ))}
-    </select>
+    <OptionSelect
+      aria-label={label}
+      data-testid={testId}
+      value={String(value)}
+      onChange={(i) => onChange(Number(i))}
+      options={options.map((name, i) => ({ value: String(i), label: name }))}
+    />
   );
 }
 

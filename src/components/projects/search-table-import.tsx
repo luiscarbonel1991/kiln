@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { MaterialCombobox } from "@/components/projects/material-combobox";
 import { Button } from "@/components/ui/button";
 import { FilePick } from "@/components/ui/file-pick";
+import { OptionSelect } from "@/components/ui/option-select";
 import {
   columnsFit,
   guessColumns,
@@ -163,31 +164,28 @@ export function SearchTableImport({
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {SearchColumn.options.map((column) => (
-              <label key={column} className="flex min-w-0 flex-col gap-1">
+              <div key={column} className="flex min-w-0 flex-col gap-1">
                 <span className={`${LABEL} truncate`}>
                   {COLUMN_LABEL[column]}
                 </span>
-                <select
+                <OptionSelect
                   aria-label={`${COLUMN_LABEL[column]} column`}
                   data-testid={`${testId}-column-${column}`}
                   value={columns[column] ?? ""}
-                  onChange={(e) => pick(column, e.target.value)}
-                  className={`${FIELD} py-1.5`}
-                >
-                  <option value="">
-                    {column === "term" ? "Pick one" : "None"}
-                  </option>
-                  {table.headers.map((h, i) => (
-                    <option
-                      // biome-ignore lint/suspicious/noArrayIndexKey: a table may repeat a header
-                      key={`${h}-${i}`}
-                      value={h}
-                    >
-                      {h || `Column ${i + 1}`}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(next) => pick(column, next)}
+                  options={[
+                    {
+                      value: "",
+                      label: column === "term" ? "Pick one" : "None",
+                    },
+                    // A table may repeat a header or leave one empty; a
+                    // column is picked by its name, so each shows once.
+                    ...[...new Set(table.headers)]
+                      .filter((h) => h.trim())
+                      .map((h) => ({ value: h, label: h })),
+                  ]}
+                />
+              </div>
             ))}
           </div>
           <p className={NOTE} data-testid={`${testId}-preview`}>

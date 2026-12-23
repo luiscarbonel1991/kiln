@@ -1,5 +1,6 @@
 "use client";
 
+import { OptionSelect } from "@/components/ui/option-select";
 import type { ModelConfig } from "@/domain/model-config";
 
 const ASPECTS = ["1:1", "4:5", "5:4", "3:2", "2:3", "16:9", "9:16"].map(
@@ -48,19 +49,14 @@ export function ModelParams({
     <div className="font-mono text-[0.6875rem]">
       <div className={rowClass}>
         <span className="text-on-surface-dim">aspect</span>
-        <select
+        <OptionSelect
           value={aspect}
-          onChange={(e) => onEdit({ aspect: e.target.value })}
+          onChange={(next) => onEdit({ aspect: next })}
+          options={aspects}
           aria-label="Aspect ratio"
           data-testid={`${testId}-aspect`}
-          className={fieldClass}
-        >
-          {aspects.map((a) => (
-            <option key={a.value} value={a.value}>
-              {a.label}
-            </option>
-          ))}
-        </select>
+          className="w-auto max-w-[70%]"
+        />
       </div>
       {tuning ? (
         <>

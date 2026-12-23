@@ -20,6 +20,7 @@ import {
 } from "@/components/shops/category-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   draftChanges,
@@ -36,8 +37,6 @@ import type { DraftDetail, ReadBack } from "@/server/etsy-drafts";
 
 const LABEL =
   "font-sans text-[0.594rem] font-bold uppercase tracking-[0.09em] text-on-surface-dim";
-const SELECT =
-  "h-9 w-full rounded-field border border-input bg-card px-2.5 font-sans text-[0.85rem] text-foreground disabled:opacity-60";
 
 interface Form {
   title: string;
@@ -217,40 +216,42 @@ export function DraftEditor({
             />
           )}
         />
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className={LABEL}>{FIELD_LABEL.whoMade}</span>
-          <select
+          <OptionSelect
+            aria-label={FIELD_LABEL.whoMade}
             data-testid="draft-who-made"
-            className={SELECT}
+            size="default"
             value={form.whoMade ?? ""}
             disabled={locked}
-            onChange={(e) => set({ whoMade: e.target.value || undefined })}
-          >
-            <option value="">—</option>
-            {WhoMade.options.map((w) => (
-              <option key={w} value={w}>
-                {WHO_MADE_LABEL[w]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1">
+            onChange={(next) => set({ whoMade: next || undefined })}
+            options={[
+              { value: "", label: "Not set" },
+              ...WhoMade.options.map((w) => ({
+                value: w,
+                label: WHO_MADE_LABEL[w],
+              })),
+            ]}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
           <span className={LABEL}>{FIELD_LABEL.whenMade}</span>
-          <select
+          <OptionSelect
+            aria-label={FIELD_LABEL.whenMade}
             data-testid="draft-when-made"
-            className={SELECT}
+            size="default"
             value={form.whenMade ?? ""}
             disabled={locked}
-            onChange={(e) => set({ whenMade: e.target.value || undefined })}
-          >
-            <option value="">—</option>
-            {WhenMade.options.map((w) => (
-              <option key={w} value={w}>
-                {whenMadeLabel(w)}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={(next) => set({ whenMade: next || undefined })}
+            options={[
+              { value: "", label: "Not set" },
+              ...WhenMade.options.map((w) => ({
+                value: w,
+                label: whenMadeLabel(w),
+              })),
+            ]}
+          />
+        </div>
       </div>
       {draft.variations ? (
         <p className="font-sans text-[0.75rem] text-on-surface-mid">

@@ -666,7 +666,7 @@ Kiln generates with several models from two providers, OpenAI and Google:
 
 | Kind | Models |
 | --- | --- |
-| Images | gpt-image-2, gpt-image-1.5, gpt-image-1-mini (the last two retire 2026-12-01), Gemini Nano Banana 2.1, Gemini Nano Banana 3, Gemini 3 Pro Image, Gemini 3.1 Flash Image (Nano Banana 2, deprecated by Google on 2026-10-06), Gemini 3.1 Flash-Lite Image |
+| Images | gpt-image-2 (retires 2027-02-10), Gemini Nano Banana 2.1, Gemini Nano Banana 3, Gemini 3 Pro Image, Gemini 3.1 Flash Image (Nano Banana 2, deprecated by Google on 2026-10-06), Gemini 3.1 Flash-Lite Image |
 | Video | Gemini Omni 1.2 Flash (3 to 15 s at 720p or 1080p, vertical 9:16 or landscape 16:9, with sound) |
 | Text (vision, art direction, the chat) | GPT-6.1 Sol, GPT-6 Astra, GPT-6.1 Terra, GPT-6 Luna, Gemini 3.8 Flash, Gemini 4 Argon, Gemini 3.6 Flash, Gemini 3.5 Flash-Lite |
 

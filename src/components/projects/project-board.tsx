@@ -100,7 +100,7 @@ import type { TakeCheck } from "@/domain/qc";
 import type { JobView } from "@/domain/queue";
 import { threeQuarterFor } from "@/domain/scene-reference";
 import { VIDEO_MOTIONS } from "@/domain/video";
-import { isRenderableUrl } from "@/lib/asset-url";
+import { isRenderableUrl, isVideoUrl } from "@/lib/asset-url";
 import { frameCostLine, money } from "@/lib/frame-cost";
 import { planChangeLines } from "@/lib/plan-changes";
 import { plateHref } from "@/lib/plate-href";
@@ -496,9 +496,31 @@ export function ProjectBoard({
                           card?.model,
                         )
                       : null;
+                  // The take the print shows, to open large: none for an
+                  // exact frame (drawn from the spec) or a placeholder.
+                  const shownTake = video
+                    ? card?.outputs[0]
+                    : slot.fill === "photo" && slot.photo
+                      ? slot.photo
+                      : slot.before
+                        ? card?.outputs[0]
+                        : slot.exact
+                          ? undefined
+                          : slot.fill === "shared"
+                            ? slot.approvedOutput
+                            : card?.outputs[0];
+                  const zoom = isRenderableUrl(shownTake)
+                    ? {
+                        src: shownTake,
+                        type: isVideoUrl(shownTake)
+                          ? ("video" as const)
+                          : ("image" as const),
+                      }
+                    : undefined;
                   return (
                     <SlotFrame
                       key={slot.key}
+                      zoom={zoom}
                       testId={`slot-${plan.destinationId}-${slot.key}`}
                       position={framePosition(
                         destination,

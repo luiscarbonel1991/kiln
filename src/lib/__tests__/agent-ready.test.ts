@@ -27,7 +27,7 @@ const CLICKABLE = new Set([
   "DropdownMenu.Item",
   "ToggleGroup.Item",
 ]);
-const FIELDS = new Set(["input", "select", "textarea"]);
+const FIELDS = new Set(["input", "select", "textarea", "OptionSelect"]);
 
 type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
 

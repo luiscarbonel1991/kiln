@@ -1,5 +1,6 @@
 "use client";
 
+import { type OptionGroup, OptionSelect } from "@/components/ui/option-select";
 import {
   catalogFor,
   DEFAULT_IMAGE_QUALITY,
@@ -39,15 +40,86 @@ export interface ProviderNote {
   given?: boolean;
 }
 
-const SELECT =
-  "min-w-0 rounded-field border border-border bg-card px-2 py-1 font-sans text-[0.75rem] text-foreground disabled:opacity-50";
+const PROVIDERS: ProviderId[] = ["openai", "google"];
+const modelKey = (m: { provider: string; model: string }) =>
+  `${m.provider}/${m.model}`;
 
 function groupNote(note: ProviderNote | undefined): string {
   if (!note) return "";
-  if (!note.keyPresent) return " — no API key";
-  if (note.keyRejected) return " — key rejected";
-  if (note.lastError) return " — last call failed";
+  if (!note.keyPresent) return ", no API key";
+  if (note.keyRejected) return ", key rejected";
+  if (note.lastError) return ", last call failed";
   return "";
+}
+
+// What the picker lists: the offered models under their provider, each with
+// its price at this frame and what its provider has announced. A value Kiln no
+// longer offers is listed too, disabled, so the picker still names it.
+export function modelGroups({
+  kind,
+  value,
+  notes = [],
+  frame,
+}: {
+  kind: ModelKind;
+  value: ModelValue;
+  notes?: ProviderNote[];
+  frame?: { aspect?: string; size?: ImageSize };
+}): OptionGroup[] {
+  const catalog = catalogFor(kind);
+  const groups = PROVIDERS.flatMap((provider): OptionGroup[] => {
+    const models = catalog.filter((m) => m.provider === provider);
+    if (models.length === 0) return [];
+    const note = notes.find((n) => n.provider === provider);
+    return [
+      {
+        label: `${PROVIDER_LABELS[provider]}${groupNote(note)}`,
+        options: models.map((m) => {
+          const hint = [
+            m.retires ? `Retires ${m.retires}` : null,
+            m.deprecated ? `Deprecated ${m.deprecated}` : null,
+            note?.unlisted?.models.includes(m.id)
+              ? `No longer offered by ${PROVIDER_LABELS[provider]}`
+              : null,
+          ].filter(Boolean);
+          return {
+            value: modelKey({ provider: m.provider, model: m.id }),
+            label: m.label,
+            detail:
+              priceHint(
+                {
+                  provider: m.provider,
+                  model: m.id,
+                  quality: value.quality,
+                  resolution: value.resolution,
+                },
+                kind,
+                frame,
+              ) ?? undefined,
+            hint: hint.length > 0 ? hint.join(". ") : undefined,
+          };
+        }),
+      },
+    ];
+  });
+  const offered = catalog.some(
+    (m) => m.provider === value.provider && m.id === value.model,
+  );
+  return offered
+    ? groups
+    : [
+        ...groups,
+        {
+          label: "Pick another",
+          options: [
+            {
+              value: modelKey(value),
+              label: modelLabel(value),
+              disabled: true,
+            },
+          ],
+        },
+      ];
 }
 
 // One model choice: the catalog's models of both providers, grouped by
@@ -82,7 +154,6 @@ export function ModelChoice({
   const offered = catalog.some(
     (m) => m.provider === value.provider && m.id === value.model,
   );
-  const key = `${value.provider}/${value.model}`;
   const pick = (next: string) => {
     const choice = catalog.find((m) => `${m.provider}/${m.id}` === next);
     if (!choice) return;
@@ -101,102 +172,42 @@ export function ModelChoice({
         : undefined,
     });
   };
-  const providers: ProviderId[] = ["openai", "google"];
   return (
     <div
       className={cn("flex min-w-0 flex-wrap items-center gap-1.5", className)}
     >
-      <select
+      <OptionSelect
         aria-label={label}
         data-testid={testId}
-        className={cn(SELECT, "w-0 min-w-0 flex-1 basis-0")}
-        value={key}
+        className="flex-1 basis-40"
+        value={modelKey(value)}
         disabled={disabled}
-        onChange={(e) => pick(e.target.value)}
-      >
-        {providers.map((provider) => {
-          const models = catalog.filter((m) => m.provider === provider);
-          if (models.length === 0) return null;
-          const note = notes.find((n) => n.provider === provider);
-          return (
-            <optgroup
-              key={provider}
-              label={`${PROVIDER_LABELS[provider]}${groupNote(note)}`}
-            >
-              {models.map((m) => {
-                const price = priceHint(
-                  {
-                    provider: m.provider,
-                    model: m.id,
-                    quality: value.quality,
-                    resolution: value.resolution,
-                  },
-                  kind,
-                  frame,
-                );
-                return (
-                  <option key={m.id} value={`${m.provider}/${m.id}`}>
-                    {[
-                      m.label,
-                      price,
-                      m.retires ? `retires ${m.retires}` : null,
-                      m.deprecated ? `deprecated ${m.deprecated}` : null,
-                      note?.unlisted?.models.includes(m.id)
-                        ? `no longer offered by ${PROVIDER_LABELS[provider]}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </option>
-                );
-              })}
-            </optgroup>
-          );
-        })}
-        {offered ? null : (
-          <option value={key} disabled>
-            {modelLabel(value)}
-          </option>
-        )}
-      </select>
+        onChange={pick}
+        groups={modelGroups({ kind, value, notes, frame })}
+      />
       {entry?.qualities && offered ? (
-        <select
+        <OptionSelect
           aria-label={`${label} quality`}
           data-testid={`${testId}-quality`}
-          className={SELECT}
+          className="w-auto"
           value={value.quality ?? DEFAULT_IMAGE_QUALITY}
           disabled={disabled}
-          onChange={(e) =>
-            onChange({ ...value, quality: e.target.value as ImageQuality })
-          }
-        >
-          {entry.qualities.map((q) => (
-            <option key={q} value={q}>
-              {q}
-            </option>
-          ))}
-        </select>
+          onChange={(quality) => onChange({ ...value, quality })}
+          options={entry.qualities.map((q) => ({ value: q, label: q }))}
+        />
       ) : null}
       {entry?.seconds && offered ? (
-        <select
+        <OptionSelect
           aria-label={`${label} resolution`}
           data-testid={`${testId}-resolution`}
-          className={SELECT}
+          className="w-auto"
           value={value.resolution ?? DEFAULT_VIDEO_RESOLUTION}
           disabled={disabled}
-          onChange={(e) =>
-            onChange({
-              ...value,
-              resolution: e.target.value as VideoResolution,
-            })
-          }
-        >
-          {(Object.keys(entry.seconds) as VideoResolution[]).map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
+          onChange={(resolution) => onChange({ ...value, resolution })}
+          options={(Object.keys(entry.seconds) as VideoResolution[]).map(
+            (r) => ({ value: r, label: r }),
+          )}
+        />
       ) : null}
     </div>
   );

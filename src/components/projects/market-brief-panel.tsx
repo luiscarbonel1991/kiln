@@ -17,6 +17,7 @@ import { saveBriefAction } from "@/app/actions/market-brief";
 import { SearchTableImport } from "@/components/projects/search-table-import";
 import { Button } from "@/components/ui/button";
 import { MenuRoot, MenuTrigger } from "@/components/ui/menu";
+import { OptionSelect } from "@/components/ui/option-select";
 import {
   bandLabel,
   CONVERSION_LABELS,
@@ -515,22 +516,23 @@ export function MarketBriefPanel({
               className="flex flex-col gap-2 rounded-field bg-surface-soft p-3"
             >
               <div className="flex flex-wrap items-center gap-2">
-                <select
+                <OptionSelect
                   aria-label={`Note ${i + 1} search`}
                   data-testid={`${testId}-note-${i + 1}-search`}
                   value={n.term}
-                  onChange={(e) => editNote(i, { term: e.target.value })}
-                  className={cn(FIELD, "w-auto max-w-[260px]")}
-                >
-                  <option value="">Any search</option>
-                  {brief.searches
-                    .filter((s) => s.term.trim())
-                    .map((s) => (
-                      <option key={s.term} value={s.term}>
-                        {s.term}
-                      </option>
-                    ))}
-                </select>
+                  onChange={(term) => editNote(i, { term })}
+                  className="w-auto max-w-[260px]"
+                  options={[
+                    { value: "", label: "Any search" },
+                    ...[
+                      ...new Set(
+                        brief.searches
+                          .map((s) => s.term)
+                          .filter((t) => t.trim()),
+                      ),
+                    ].map((term) => ({ value: term, label: term })),
+                  ]}
+                />
                 <span className="font-mono text-[0.6rem] text-on-surface-dim">
                   read {n.readOn}
                 </span>
