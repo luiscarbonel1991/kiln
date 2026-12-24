@@ -8,6 +8,10 @@ import {
 } from "@/server/chat/chat-repository";
 import type { KilnMessage } from "@/server/chat/messages";
 import { MAX_STEPS } from "@/server/chat/run-turn";
+import {
+  type SuggestionView,
+  sceneSuggestions,
+} from "@/server/chat/scene-suggestions";
 import { SPECIALIST_CHOICES, SpecialistId } from "@/server/chat/specialists";
 import { isDesign } from "@/server/designs";
 import {
@@ -53,6 +57,8 @@ export interface ChatPanelData {
   design: boolean;
   // The status of each lesson an agent proposed in it, by id.
   lessons: Record<string, string>;
+  // Where each change suggested for a scene stands now, by its call.
+  suggestions: Record<string, SuggestionView>;
   // What its paid tools spent and hold (its text is on its replies); null in
   // a mock run, where nothing is paid.
   runs: SessionSpend | null;
@@ -142,6 +148,7 @@ export async function chatPanelData(
     firstSpecialist: design ? "svg" : "kiln",
     design,
     lessons: await lessonStatuses(maker, proposed),
+    suggestions: await sceneSuggestions(maker, chat?.messages ?? []),
     runs: await runsOf(maker, chat?.id ?? null),
   };
 }

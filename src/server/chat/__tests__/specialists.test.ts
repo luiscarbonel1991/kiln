@@ -46,6 +46,19 @@ describe("the specialists", () => {
     );
   });
 
+  it("asked for an opinion, Scenes and the general mode suggest, free and without a click", () => {
+    for (const id of ["scenes", "kiln"] as const) {
+      expect(Object.keys(chatTools(CTX, SPECIALISTS[id]))).toContain(
+        "suggest_tuning",
+      );
+      expect(SPECIALISTS[id].instructions).toContain("suggest_tuning");
+    }
+    expect(Object.keys(chatTools(CTX, SPECIALISTS.etsy))).not.toContain(
+      "suggest_tuning",
+    );
+    expect(TOOL_APPROVAL.suggest_tuning).toBeUndefined();
+  });
+
   it("know Kiln's own data: every knob and stop, and Etsy's text rules", () => {
     for (const knob of KnobKey.options) {
       expect(SPECIALISTS.scenes.instructions).toContain(KNOBS[knob].label);

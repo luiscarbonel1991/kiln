@@ -6,31 +6,31 @@ import {
   type ProjectPlan,
   parseSlotCardId,
   type SlotRef,
-  withSlotPlace,
   withSlotTuning,
 } from "@/domain/plan";
 import { slotLook, slotView } from "@/domain/plan-look";
 import type { Product } from "@/domain/product";
 import { lookLabel, productStyles } from "@/domain/product-look";
 import {
-  CameraStop,
-  DistanceStop,
   effectiveKnobs,
   KNOBS,
-  type KnobChoice,
-  KnobKey,
-  knobStops,
   knobSummary,
-  LightStop,
-  PropsStop,
   REASONS,
   ReasonKey,
   reasonMove,
-  SettingStop,
-  ShadowStop,
 } from "@/domain/scene-knobs";
 import { kilnPick, threeQuarterFor } from "@/domain/scene-reference";
+import { destinationName } from "@/lib/plan-changes";
+import {
+  type ChangeLine,
+  planSlot,
+  previewChange,
+  relooks,
+  retunes,
+  SceneChange,
+} from "@/lib/scene-change";
 import { fetchAsset } from "@/providers/asset-bytes";
+import { followedProduct } from "@/server/followed-product";
 import { noteApproval, noteReason } from "@/server/lessons";
 import type { MakerRef } from "@/server/maker-repository";
 import { framedProjects, projectFrames } from "@/server/project-frames";
@@ -40,7 +40,8 @@ import {
   setSlotOff,
   setVideoChoice,
 } from "@/server/project-repository";
-import { relookSlot, retuneSlot } from "@/server/slot-tuning";
+import { changeScene } from "@/server/scene-change";
+import { retuneSlot } from "@/server/slot-tuning";
 import { makeStillsVideo } from "@/server/stills-video";
 import { defineTool, ToolRefusal } from "@/server/tools/registry";
 
@@ -218,9 +219,7 @@ export const rejectFrame = defineTool({
     }
     const ref = refOf(frame);
     const loaded = await loadProjectBoard(maker, project);
-    const slot = loaded?.board.plan?.destinations
-      .find((d) => d.destinationId === ref.destinationId)
-      ?.slots.find((s) => s.key === ref.slotKey);
+    const slot = planSlot(loaded?.board.plan, ref);
     if (!slot?.knobs) {
       throw new ToolRefusal(
         `${frame} was planned before knobs: tune it in the editor instead.`,
@@ -268,31 +267,6 @@ export const rejectFrame = defineTool({
     };
   },
 });
-
-// A knob's stops for a client: each stop's key and what it does.
-const knobHelp = (knob: KnobKey) =>
-  `${KNOBS[knob].label}: ${knobStops(knob)
-    .map((stop) => {
-      const about = (KNOBS[knob].stops as Record<string, { label: string }>)[
-        stop
-      ];
-      return `${stop} (${about.label})`;
-    })
-    .join(", ")}; "default" returns it to the scene's own.`;
-
-const knob = <S extends z.ZodEnum>(stops: S, key: KnobKey) =>
-  stops.or(z.literal("default")).optional().describe(knobHelp(key));
-
-const KnobsInput = z
-  .object({
-    setting: knob(SettingStop, "setting"),
-    camera: knob(CameraStop, "camera"),
-    distance: knob(DistanceStop, "distance"),
-    light: knob(LightStop, "light"),
-    shadow: knob(ShadowStop, "shadow"),
-    props: knob(PropsStop, "props"),
-  })
-  .strict();
 
 // A slot's knobs as a tool answers them: each offered knob, its stop and who
 // set it, the board's one-line summary, and its look (a product in more than
@@ -370,84 +344,42 @@ const refusal = (error: unknown) =>
         error instanceof Error ? error.message : "Kiln could not change it.",
       );
 
+// The scene a change is for: the frame is one, and the change names something.
+async function sceneOf(
+  maker: MakerRef,
+  project: string,
+  frame: string,
+  change: SceneChange,
+): Promise<FrameView> {
+  const view = await frameOf(maker, project, frame);
+  if (view.fill !== "scene") {
+    throw new ToolRefusal(
+      `${frame} is not a scene (${view.fill}): only a scene has knobs.`,
+    );
+  }
+  if (!relooks(change) && !retunes(change)) {
+    throw new ToolRefusal("Name a knob to set, a place, or a look.");
+  }
+  return view;
+}
+
 export const tuneFrame = defineTool({
   name: "tune_frame",
   title: "Tune a scene",
   description:
     "Set a scene's knobs (setting, camera, distance, light, shadow, props), its place, and its colour and style, as the frame's own controls on the board do: free, nothing is generated. Each knob takes one of its stops, or \"default\"; a knob the scene does not offer is refused. A place (\"on a walnut desk\") puts the scene there; null returns it to the product's places. A colour or style key (list_products; \"original\" is the product's own drawing) shows the scene in that look, Kiln drawing it from the design file; null returns it to the project's. The answer is the scene's knobs after the change, and its look; a look's textWarning says the product's text contradicts that colour (tell the maker: the product needs that colour's own name, material or things to avoid). The next take reads it once you quote it and generate. A scene in the queue, or whose take is approved, is not tuned.",
-  input: FrameRef.extend({
-    knobs: KnobsInput.optional(),
-    place: z
-      .string()
-      .trim()
-      .min(1)
-      .max(160)
-      .nullable()
-      .optional()
-      .describe("Where the scene stands, in a few words; null clears it."),
-    colour: z
-      .string()
-      .min(1)
-      .max(64)
-      .nullable()
-      .optional()
-      .describe("A colour key of the product; null for the project's."),
-    style: z
-      .string()
-      .min(1)
-      .max(64)
-      .nullable()
-      .optional()
-      .describe(
-        'A style key of the product, or "original"; null for the project\'s.',
-      ),
-  }),
+  input: FrameRef.extend(SceneChange.shape),
   hints: { idempotent: true },
-  run: async (
-    { project, frame, knobs = {}, place, colour, style },
-    { maker },
-  ) => {
-    const view = await frameOf(maker, project, frame);
-    if (view.fill !== "scene") {
-      throw new ToolRefusal(
-        `${frame} is not a scene (${view.fill}): only a scene has knobs.`,
-      );
-    }
-    const choices = KnobKey.options.flatMap((k): KnobChoice[] => {
-      const stop = knobs[k];
-      if (stop === undefined) return [];
-      return [
-        { knob: k, stop: stop === "default" ? null : stop } as KnobChoice,
-      ];
-    });
-    const relooks = colour !== undefined || style !== undefined;
-    if (choices.length === 0 && place === undefined && !relooks) {
-      throw new ToolRefusal("Name a knob to set, a place, or a look.");
-    }
+  run: async ({ project, frame, ...change }, { maker }) => {
+    await sceneOf(maker, project, frame, change);
     const ref = refOf(frame);
-    let tuned: Awaited<ReturnType<typeof retuneSlot>> | null = null;
-    try {
-      if (relooks) {
-        tuned = await relookSlot(maker, project, ref, {
-          ...(colour !== undefined ? { colour } : {}),
-          ...(style !== undefined ? { style } : {}),
-        });
-      }
-      if (choices.length > 0 || place !== undefined) {
-        tuned = await retuneSlot(maker, project, ref, (plan) =>
-          choices.reduce(
-            (p, choice) => withSlotTuning(p, ref, choice),
-            place === undefined ? plan : withSlotPlace(plan, ref, place),
-          ),
-        );
-      }
-    } catch (error) {
-      throw refusal(error);
-    }
+    const tuned = await changeScene(maker, project, ref, change).catch(
+      (error) => {
+        throw refusal(error);
+      },
+    );
     if (!tuned) throw new ToolRefusal("Kiln could not change it.");
-    const slot = tuned.plan.destinations
-      .find((d) => d.destinationId === ref.destinationId)
-      ?.slots.find((s) => s.key === ref.slotKey);
+    const slot = planSlot(tuned.plan, ref);
     const loaded = await loadProjectBoard(maker, project);
     return {
       data: {
@@ -461,6 +393,64 @@ export const tuneFrame = defineTool({
             )
           : {}),
         next: `The next take of ${frame} reads this: quote it, then generate.`,
+      },
+    };
+  },
+});
+
+const SuggestTuning = FrameRef.extend({
+  why: z
+    .string()
+    .trim()
+    .min(1)
+    .max(240)
+    .describe(
+      "What you saw and what this fixes, in one sentence, in the maker's language.",
+    ),
+  ...SceneChange.shape,
+});
+
+export const suggestTuning = defineTool({
+  name: "suggest_tuning",
+  title: "Suggest a change to a scene",
+  description:
+    "Put one idea for a scene in front of the maker, with an Apply button: the same changes tune_frame makes (knobs, place, colour, style) and why. It changes nothing and is free: the maker applies it with a click, or not. One idea a call, each able to stand on its own, so they can take one and leave another. Call it when the maker asks what you think or what you would change; when they tell you to make a change, call tune_frame. A change the scene does not offer, or already has, is refused.",
+  input: SuggestTuning,
+  hints: { readOnly: true, idempotent: true, chatOnly: true },
+  run: async ({ project, frame, why, ...change }, { maker }) => {
+    const view = await sceneOf(maker, project, frame, change);
+    const loaded = await loadProjectBoard(maker, project);
+    const plan = loaded?.board.plan;
+    if (!plan) throw new ToolRefusal("This project has no plan to change.");
+    const product = followedProduct(loaded);
+    let changes: ChangeLine[];
+    try {
+      changes = previewChange({
+        plan,
+        ref: refOf(frame),
+        change,
+        product,
+        masterUrl: loaded.board.master?.assetUrl,
+      });
+    } catch (error) {
+      throw refusal(error);
+    }
+    if (changes.length === 0) {
+      throw new ToolRefusal(
+        `${frame} is already like that: suggest something it does not have.`,
+      );
+    }
+    return {
+      data: {
+        project,
+        frame,
+        label: `${destinationName(view.destinationId)} · ${view.label}`,
+        why,
+        changes,
+        ...(product && change.colour
+          ? textWarningOf(product, change.colour)
+          : {}),
+        next: "The maker sees it with an Apply button. Nothing changed: do not apply it yourself.",
       },
     };
   },

@@ -23,6 +23,7 @@ import type { ImageSize } from "@/domain/model-defaults";
 import type { Route } from "@/domain/model-routing";
 import type { PlanSlot, SlotView, VideoSettings } from "@/domain/plan";
 import type { TakeCheck } from "@/domain/qc";
+import { askHref } from "@/lib/ask-frame";
 import type { SceneOffer } from "@/lib/scene-offer";
 import { type FrameSettingView, PROVIDERS_HREF } from "@/lib/setting-words";
 import type { TuneView } from "@/lib/slot-tune";
@@ -501,8 +502,9 @@ export function SlotPanel({
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               {scene || slot.fill === "video" ? (
                 <Link
-                  href={`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}&chat=1&ask=${encodeURIComponent(cardId)}`}
+                  href={askHref(projectId, cardId)}
                   scroll={false}
+                  aria-label={`Ask Kiln about ${slot.label}`}
                   data-testid={`slot-${destinationId}-${slot.key}-ask`}
                   className={LINK}
                 >

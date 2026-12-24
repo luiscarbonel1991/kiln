@@ -9,6 +9,7 @@ import { AssembledPromptTray } from "@/components/studio/assembled-prompt-tray";
 import { CardActions } from "@/components/studio/card-actions";
 import { CardFieldRow } from "@/components/studio/card-field-row";
 import { RenderCanvas } from "@/components/studio/render-canvas";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/icons";
 import { assemblePrompt, type FieldKey } from "@/domain/cascade";
 import { toMicros } from "@/domain/generation-cost";
@@ -16,6 +17,7 @@ import type { MasterAsset } from "@/domain/master-asset";
 import { isActiveJob } from "@/domain/queue";
 import { SEED_BRAND } from "@/domain/seed";
 import type { BaseUnderstanding } from "@/domain/understanding";
+import { askHref } from "@/lib/ask-frame";
 import {
   cardEstimate,
   estimateHint,
@@ -62,6 +64,7 @@ export function GenerationCard({
   const editCardPrompt = useProject((s) => s.editCardPrompt);
   const applyVector = useProject((s) => s.applyVector);
   const job = useProject((s) => s.jobs[card.id]);
+  const projectId = useProject((s) => s.projectId);
   const [open, setOpen] = useState(false);
   const [vectorizing, setVectorizing] = useState(false);
   const [vectorError, setVectorError] = useState<string | null>(null);
@@ -209,6 +212,22 @@ export function GenerationCard({
           <span className="font-mono text-[0.625rem] text-on-surface-dim">
             base: master asset
           </span>
+          {projectMode && projectId ? (
+            <Button
+              asChild
+              size="sm"
+              variant="outline"
+              className="ml-auto rounded-pill"
+              data-testid={`card-${card.id}-ask`}
+            >
+              <Link
+                href={askHref(projectId, card.id)}
+                aria-label={`Ask Kiln about ${card.direction}`}
+              >
+                Ask Kiln
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </div>
 

@@ -40,9 +40,11 @@ describe.skipIf(!enabled)("the project's look (database)", async () => {
   const { upsertProducts, getProduct, updateProduct } = await import(
     "@/server/product-repository"
   );
-  const { setSlotLookAction, updateProjectProductAction } = await import(
-    "@/app/actions/board"
-  );
+  const {
+    applySceneChangeAction,
+    setSlotLookAction,
+    updateProjectProductAction,
+  } = await import("@/app/actions/board");
   const { Product } = await import("@/domain/product");
   const { DOOR_TAG } = await import("@/domain/__tests__/fixtures/door-tag");
 
@@ -186,6 +188,27 @@ describe.skipIf(!enabled)("the project's look (database)", async () => {
         colour: "black-white",
       }),
     ).toEqual({ error: "Only a scene takes a colour and style of its own." });
+  });
+
+  it("a change with a look and a choice the scene does not offer leaves both undone", async () => {
+    const [id] = created;
+    const look = async () =>
+      (
+        await repo.loadProjectBoard(maker, id)
+      )?.board.plan?.destinations[0].slots.find((s) => s.key === "hero")?.look;
+    const apply = (over: object) =>
+      applySceneChangeAction({
+        projectId: id,
+        destinationId: "etsy",
+        slotKey: "hero",
+        ...over,
+      });
+    const was = await look();
+    expect(was).toBeDefined();
+    expect(await apply({ colour: null, knobs: { props: "none" } })).toEqual({
+      error: expect.stringContaining("props"),
+    });
+    expect(await look()).toEqual(was);
   });
 
   it("an update that takes the frame's colour away writes the frame in the project's look", async () => {

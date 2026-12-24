@@ -49,6 +49,8 @@ export interface ToolHints {
   // It writes to the maker's shop and runs only after the maker's click in
   // Kiln's chat: the MCP server does not offer it.
   makerClick?: boolean;
+  // It shows the maker a card in Kiln's chat, so no other client is offered it.
+  chatOnly?: boolean;
 }
 
 export interface Tool {

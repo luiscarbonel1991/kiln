@@ -218,6 +218,41 @@ describe("the mock chat", () => {
     });
   });
 
+  it("asked what it would change, suggests for the frame named, then a second idea", async () => {
+    const { mockReply } = await import("@/providers/mock/chat-model");
+    const asked = user("About Etsy's Gift (etsy.gift): what would you change?");
+    expect(mockReply([system, asked])).toMatchObject({
+      tool: "suggest_tuning",
+      input: { project: "p1", frame: "etsy.gift" },
+    });
+    const after = (what: string) =>
+      mockReply([
+        system,
+        asked,
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "c1",
+              toolName: "suggest_tuning",
+              output: {
+                type: "json",
+                value: { frame: "etsy.gift", changes: [{ what }] },
+              },
+            },
+          ],
+        },
+      ]);
+    expect(after("Camera")).toMatchObject({
+      tool: "suggest_tuning",
+      input: { frame: "etsy.gift", knobs: { light: "warm" } },
+    });
+    expect(after("Light")).toMatchObject({
+      text: expect.stringContaining("Nothing changed"),
+    });
+  });
+
   it("asks to generate on the quote it got, and stops when the maker says no", async () => {
     const { mockReply } = await import("@/providers/mock/chat-model");
     const after = (

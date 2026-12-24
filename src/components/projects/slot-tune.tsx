@@ -13,7 +13,12 @@ import { Input } from "@/components/ui/input";
 import { OptionSelect } from "@/components/ui/option-select";
 import { toMicros } from "@/domain/generation-cost";
 import type { KnobChoice } from "@/domain/scene-knobs";
-import type { TuneKnob, TuneLookOption, TuneView } from "@/lib/slot-tune";
+import {
+  inertLines,
+  type TuneKnob,
+  type TuneLookOption,
+  type TuneView,
+} from "@/lib/slot-tune";
 import { cn } from "@/lib/utils";
 
 const NOTE = "font-sans text-[0.75rem] leading-snug";
@@ -133,21 +138,11 @@ export function SlotTune({
         />
       ) : null}
       {children}
-      {tune.inert.prompt ? (
-        <p className={cn(NOTE, "text-fail")}>
-          This scene runs its own prompt from the editor; these choices reach it
-          once that prompt is cleared.
+      {inertLines(tune.inert).map((line) => (
+        <p key={line} className={cn(NOTE, "text-fail")}>
+          {line}
         </p>
-      ) : null}
-      {tune.inert.fields.length > 0 ? (
-        <p className={cn(NOTE, "text-fail")}>
-          Written in the editor:{" "}
-          {tune.inert.fields
-            .map((f) => DIRECTION_LABEL[f].toLowerCase())
-            .join(", ")}
-          . These choices leave it as written.
-        </p>
-      ) : null}
+      ))}
       {tune.reasons.length > 0 ? (
         <div className="flex flex-col gap-2 border-border-soft border-t pt-3">
           <span className="font-sans text-[0.8rem] font-semibold text-foreground">
@@ -443,6 +438,7 @@ export function TakeButton({
   variant = "outline",
   className,
   testId,
+  onQueued,
 }: {
   projectId: string;
   cardId: string;
@@ -452,6 +448,8 @@ export function TakeButton({
   variant?: "default" | "outline" | "accent";
   className?: string;
   testId: string;
+  // It is in the queue, and this button goes.
+  onQueued?: () => void;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -464,6 +462,7 @@ export function TakeButton({
         shownMaxMicros: toMicros(price.max),
       });
       setError("error" in result ? result.error : null);
+      if (!("error" in result)) onQueued?.();
     });
   const [low, high] = [usd(price.typical), usd(price.max)];
   return (

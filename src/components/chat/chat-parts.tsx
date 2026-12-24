@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Streamdown } from "streamdown";
 import { decideLessonAction } from "@/app/actions/lessons";
 import { money } from "@/components/chat/chat-spend";
+import { SuggestionCard } from "@/components/chat/suggestion-card";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -25,6 +26,7 @@ import {
 import { draftApprovalLines } from "@/lib/drafts-view";
 import { memberOverLimit, overLimitLine } from "@/lib/month-limit-words";
 import type { KilnMessage } from "@/server/chat/messages";
+import type { SuggestionView } from "@/server/chat/scene-suggestions";
 import type { SpecialistId } from "@/server/chat/specialists";
 
 // One message of the chat as the maker reads it: the maker's own on the
@@ -396,6 +398,7 @@ export function ChatMessage({
   specialists,
   specialist,
   lessons,
+  suggestions,
   onSwitch,
   onAnswer,
 }: {
@@ -407,6 +410,8 @@ export function ChatMessage({
   specialist: SpecialistId;
   // Each proposed lesson's status when the chat opened, by id.
   lessons: Record<string, string>;
+  // Where each change suggested for a scene stands, by its call.
+  suggestions: Record<string, SuggestionView>;
   onSwitch: (id: SpecialistId) => void;
   onAnswer: (approvalId: string, approved: boolean) => void;
 }) {
@@ -476,6 +481,21 @@ export function ChatMessage({
                 known={id ? lessons[id] : undefined}
               />
             );
+          }
+          if (name === "suggest_tuning" && tool.state === "output-available") {
+            return (
+              <SuggestionCard
+                key={key}
+                part={tool}
+                view={suggestions[tool.toolCallId]}
+                disabled={busy}
+              />
+            );
+          }
+          // An idea the scene already has, or cannot take: the refusal is for
+          // the agent, whose reply goes on without it.
+          if (name === "suggest_tuning" && tool.state === "output-error") {
+            return null;
           }
           const title = toolTitles[name] ?? name;
           if (

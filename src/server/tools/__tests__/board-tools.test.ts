@@ -362,6 +362,61 @@ describe("tune_frame", () => {
   });
 });
 
+describe("suggest_tuning", () => {
+  const suggest = (over: Record<string, unknown>) =>
+    call("suggest_tuning", {
+      project: "p1",
+      frame: "etsy.hero",
+      why: "The props compete with the piece.",
+      ...over,
+    });
+
+  it("answers what would move and changes nothing", async () => {
+    const answer = await suggest({ knobs: { props: "none" } });
+    expect(answer).toMatchObject({
+      ok: true,
+      output: {
+        data: {
+          project: "p1",
+          frame: "etsy.hero",
+          why: "The props compete with the piece.",
+          changes: [{ what: "Props", from: "Styled", to: "None" }],
+        },
+      },
+    });
+    expect(state.tuned).toEqual([]);
+    expect(state.looks).toEqual([]);
+  });
+
+  it("refuses what could not be applied, what is already so, and nothing at all", async () => {
+    expect(await suggest({ knobs: { camera: "above" } })).toEqual({
+      ok: false,
+      error: "this scene has no camera knob",
+    });
+    expect(await suggest({ knobs: { props: "styled" } })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("already"),
+    });
+    expect(await suggest({})).toEqual({
+      ok: false,
+      error: "Name a knob to set, a place, or a look.",
+    });
+    expect(
+      await suggest({ frame: "etsy.size", knobs: { props: "none" } }),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("not a scene"),
+    });
+  });
+
+  it("is Kiln's chat's alone: another client has no Apply to show", async () => {
+    const { MCP_TOOLS } = await import("@/server/tools");
+    expect(TOOLS.map((t) => t.name)).toContain("suggest_tuning");
+    expect(MCP_TOOLS.map((t) => t.name)).not.toContain("suggest_tuning");
+    expect(MCP_TOOLS.map((t) => t.name)).toContain("tune_frame");
+  });
+});
+
 describe("switch_frame", () => {
   it("switches a frame off and on", async () => {
     await call("switch_frame", {

@@ -1,7 +1,7 @@
 import type { PlanChange } from "@/domain/plan";
 import { CATALOG } from "@/lib/recipes";
 
-const destinationName = (id: string) =>
+export const destinationName = (id: string) =>
   CATALOG.destinations.find((d) => d.id === id)?.name ?? id;
 
 // What an update would do to the plan, a line per destination ("Etsy: adds
