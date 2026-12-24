@@ -1,4 +1,3 @@
-import { ArrowDown, ArrowRight, PenLine, Plus } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { HomeProjects } from "@/components/home/home-projects";
@@ -157,10 +156,9 @@ export default makerPage(async function ProjectsPage(maker: CurrentMaker) {
               {projects.length > RECENT ? (
                 <a
                   href="#projects"
-                  className="inline-flex items-center gap-1 font-sans text-[0.8rem] font-semibold text-primary hover:underline"
+                  className="font-sans text-[0.8rem] font-semibold text-primary hover:underline"
                 >
-                  All {projects.length} projects{" "}
-                  <ArrowDown className="size-3.5" />
+                  All {projects.length} projects
                 </a>
               ) : null}
             </div>
@@ -280,9 +278,9 @@ function Opening({
           <Link
             href={next.href}
             data-testid="home-next"
-            className="inline-flex h-10 items-center gap-2 rounded-field bg-primary px-4 font-sans text-[0.875rem] font-semibold text-primary-foreground shadow-button transition-colors hover:bg-primary/85"
+            className="inline-flex h-10 items-center rounded-field bg-primary px-4 font-sans text-[0.875rem] font-semibold text-primary-foreground shadow-button transition-colors hover:bg-primary/85"
           >
-            {next.label} <ArrowRight className="size-4" />
+            {next.label}
           </Link>
         ) : null}
         <Link
@@ -294,7 +292,6 @@ function Opening({
               : "inline-flex h-10 items-center gap-2 rounded-field bg-primary px-4 font-sans text-[0.875rem] font-semibold text-primary-foreground shadow-button transition-colors hover:bg-primary/85"
           }
         >
-          <Plus className="size-4" />{" "}
           {returning ? "New project" : "Add a product"}
         </Link>
       </div>
@@ -361,13 +358,13 @@ function Products({ products }: { products: Product[] }) {
                   href={`/projects/new?product=${encodeURIComponent(p.id)}`}
                   className="inline-flex items-center gap-1 font-sans text-[0.75rem] font-semibold text-primary hover:underline"
                 >
-                  <Plus className="size-3" /> New project
+                  New project
                 </Link>
                 <Link
                   href={`/products/${encodeURIComponent(p.id)}`}
                   className="inline-flex items-center gap-1 font-sans text-[0.75rem] font-semibold text-on-surface-mid hover:text-foreground hover:underline"
                 >
-                  <PenLine className="size-3" /> Edit
+                  Edit
                 </Link>
               </span>
             </div>

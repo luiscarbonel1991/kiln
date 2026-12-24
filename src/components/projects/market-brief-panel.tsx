@@ -1,21 +1,17 @@
 "use client";
 
-import {
-  ArrowUp,
-  ChevronDown,
-  Loader2,
-  MapPin,
-  Plus,
-  Save,
-  Table2,
-  X,
-} from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState, useTransition } from "react";
 import { setSlotPlaceAction } from "@/app/actions/board";
 import { saveBriefAction } from "@/app/actions/market-brief";
 import { SearchTableImport } from "@/components/projects/search-table-import";
 import { Button } from "@/components/ui/button";
+import {
+  ArrowUpIcon,
+  CaretDownIcon,
+  Spinner,
+  XIcon,
+} from "@/components/ui/icons";
 import { MenuRoot, MenuTrigger } from "@/components/ui/menu";
 import { OptionSelect } from "@/components/ui/option-select";
 import {
@@ -269,7 +265,7 @@ export function MarketBriefPanel({
             onClick={save}
             className="font-semibold shadow-button"
           >
-            {pending ? <Loader2 className="animate-spin" /> : <Save />}
+            {pending ? <Spinner /> : null}
             {dirty ? "Save" : "Saved"}
           </Button>
         ) : null}
@@ -399,7 +395,7 @@ export function MarketBriefPanel({
                               })
                             }
                           >
-                            <ArrowUp />
+                            <ArrowUpIcon />
                           </Button>
                         ) : null}
                         <Button
@@ -415,7 +411,7 @@ export function MarketBriefPanel({
                             })
                           }
                         >
-                          <X />
+                          <XIcon />
                         </Button>
                       </div>
                     </div>
@@ -475,11 +471,11 @@ export function MarketBriefPanel({
               data-testid={`${testId}-import-open`}
               onClick={() => setImporting(true)}
             >
-              <Table2 /> Paste or open a table
+              Paste or open a table
             </Button>
           ) : null}
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
             data-testid={`${testId}-add-search`}
             disabled={brief.searches.length >= MAX_SEARCHES}
@@ -492,7 +488,7 @@ export function MarketBriefPanel({
               })
             }
           >
-            <Plus /> Add a search
+            Add a search
           </Button>
         </div>
       </div>
@@ -546,7 +542,7 @@ export function MarketBriefPanel({
                     change({ notes: brief.notes.filter((_, j) => j !== i) })
                   }
                 >
-                  <X />
+                  <XIcon />
                 </Button>
               </div>
               <textarea
@@ -559,7 +555,6 @@ export function MarketBriefPanel({
                 className={cn(FIELD, "resize-y")}
               />
               <div className="flex flex-wrap items-center gap-2">
-                <MapPin className="size-3.5 flex-shrink-0 text-on-surface-mid" />
                 <input
                   aria-label={`Note ${i + 1} place`}
                   data-testid={`${testId}-note-${i + 1}-place`}
@@ -578,8 +573,8 @@ export function MarketBriefPanel({
                         !n.place.trim() || frames.length === 0 || placing
                       }
                     >
-                      {placing ? <Loader2 className="animate-spin" /> : null}
-                      Use it for <ChevronDown />
+                      {placing ? <Spinner /> : null}
+                      Use it for <CaretDownIcon />
                     </Button>
                   </MenuTrigger>
                   <DropdownMenu.Portal>
@@ -610,7 +605,7 @@ export function MarketBriefPanel({
         ) : null}
         <div>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
             data-testid={`${testId}-add-note`}
             disabled={brief.notes.length >= MAX_NOTES}
@@ -628,7 +623,7 @@ export function MarketBriefPanel({
               })
             }
           >
-            <Plus /> Add a page-1 note
+            Add a page-1 note
           </Button>
         </div>
       </div>

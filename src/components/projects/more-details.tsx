@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { CaretDownIcon } from "@/components/ui/icons";
 import type { Treatment, Unit } from "@/domain/product";
 import { counter } from "@/lib/product-checks";
 import { cn } from "@/lib/utils";
@@ -76,7 +76,7 @@ export function MoreDetails({
         onClick={() => setOpen((o) => !o)}
         className="inline-flex items-center gap-1.5 self-start font-sans text-[0.8rem] font-semibold text-on-surface-mid hover:text-foreground"
       >
-        <ChevronDown
+        <CaretDownIcon
           className={cn(
             "size-3.5 transition-transform",
             open ? "" : "-rotate-90",

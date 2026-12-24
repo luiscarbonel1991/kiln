@@ -1,6 +1,12 @@
-import { MessageCircle, Palette, Plus, Settings2, Store } from "lucide-react";
 import Link from "next/link";
 import { SignOutButton } from "@/components/account/sign-out-button";
+import {
+  ChatCircleIcon,
+  PaletteIcon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+  StorefrontIcon,
+} from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
 // Header for the project pages: the wordmark (the maker's projects), the chat, the
@@ -43,7 +49,7 @@ export function ProjectsHeader({
           data-testid="header-chat"
           className="inline-flex h-7 items-center gap-1 rounded-field px-2.5 font-sans text-[0.8rem] font-semibold text-on-surface-mid transition-colors hover:text-foreground"
         >
-          <MessageCircle className="size-3.5" />
+          <ChatCircleIcon className="size-4 sm:hidden" />
           <span className="hidden sm:inline">Chat</span>
         </Link>
         <Link
@@ -51,7 +57,7 @@ export function ProjectsHeader({
           aria-label="Studio"
           className="inline-flex h-7 items-center gap-1 rounded-field px-2.5 font-sans text-[0.8rem] font-semibold text-on-surface-mid transition-colors hover:text-foreground"
         >
-          <Palette className="size-3.5" />
+          <PaletteIcon className="size-4 sm:hidden" />
           <span className="hidden sm:inline">Studio</span>
         </Link>
         <Link
@@ -59,7 +65,7 @@ export function ProjectsHeader({
           aria-label="Shops"
           className="inline-flex h-7 items-center gap-1 rounded-field px-2.5 font-sans text-[0.8rem] font-semibold text-on-surface-mid transition-colors hover:text-foreground"
         >
-          <Store className="size-3.5" />
+          <StorefrontIcon className="size-4 sm:hidden" />
           <span className="hidden sm:inline">Shops</span>
         </Link>
         <Link
@@ -67,7 +73,7 @@ export function ProjectsHeader({
           aria-label="Settings"
           className="inline-flex h-7 items-center gap-1 rounded-field px-2.5 font-sans text-[0.8rem] font-semibold text-on-surface-mid transition-colors hover:text-foreground"
         >
-          <Settings2 className="size-3.5" />
+          <SlidersHorizontalIcon className="size-4 sm:hidden" />
           <span className="hidden sm:inline">Settings</span>
         </Link>
         <Link
@@ -75,7 +81,7 @@ export function ProjectsHeader({
           aria-label="New project"
           className="inline-flex h-7 items-center gap-1 rounded-field bg-primary px-2.5 font-sans text-[0.8rem] font-semibold text-primary-foreground shadow-button transition-colors hover:bg-primary/85"
         >
-          <Plus className="size-3.5" />
+          <PlusIcon className="size-4 min-[400px]:hidden" />
           <span className="hidden min-[400px]:inline">New project</span>
         </Link>
         <SignOutButton />

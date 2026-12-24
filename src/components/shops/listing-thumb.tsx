@@ -1,5 +1,3 @@
-import { ImageOff } from "lucide-react";
-
 // A listing's first photo at list size, framed like a thumb; a quiet tile
 // when Etsy gave none.
 export function ListingThumb({
@@ -22,11 +20,7 @@ export function ListingThumb({
           loading="lazy"
           className="size-full object-cover"
         />
-      ) : (
-        <span className="flex size-full items-center justify-center text-on-surface-dim">
-          <ImageOff className="size-4" />
-        </span>
-      )}
+      ) : null}
     </span>
   );
 }

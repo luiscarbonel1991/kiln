@@ -1,8 +1,8 @@
 "use client";
 
-import { Download, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { DownloadSimpleIcon, XIcon } from "@/components/ui/icons";
 import { assetFilename, downloadAsset } from "@/lib/download";
 
 // Click-to-zoom image/video. The thumbnail fills its container; clicking opens a
@@ -134,7 +134,7 @@ export function Lightbox({
         data-testid="zoom-download"
         className="absolute top-5 right-[68px] flex size-10 items-center justify-center rounded-pill bg-card/90 text-foreground shadow-render transition-colors hover:bg-card"
       >
-        <Download className="size-5" />
+        <DownloadSimpleIcon className="size-5" />
       </button>
       <button
         ref={close}
@@ -144,7 +144,7 @@ export function Lightbox({
         data-testid="zoom-close"
         className="absolute top-5 right-5 flex size-10 items-center justify-center rounded-pill bg-card/90 text-foreground shadow-render transition-colors hover:bg-card"
       >
-        <X className="size-5" />
+        <XIcon className="size-5" />
       </button>
     </div>,
     document.body,

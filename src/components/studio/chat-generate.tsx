@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowRight, Check, ImageIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { generateImage } from "@/app/actions/generate";
 import { PROMPT_PRESETS } from "@/components/studio/constants";
 import { Button } from "@/components/ui/button";
+import { ArrowRightIcon } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { isRenderableUrl } from "@/lib/asset-url";
 import { gradientForPrompt } from "@/lib/gradient";
@@ -68,7 +68,6 @@ export function ChatGenerate() {
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 pb-1">
         {messages.length === 0 && !pending ? (
           <div className="m-auto flex flex-col items-center gap-3 text-center text-on-surface-dim">
-            <ImageIcon className="size-6 opacity-60" />
             <p className="text-[0.8125rem]">
               Describe the base image to create
             </p>
@@ -128,7 +127,7 @@ export function ChatGenerate() {
           onClick={takeAsMaster}
           data-testid="chat-use-as-master"
         >
-          <Check /> Use this as master asset
+          Use this as master asset
         </Button>
       ) : null}
 
@@ -151,7 +150,7 @@ export function ChatGenerate() {
           aria-label="Send prompt"
           data-testid="chat-send"
         >
-          <ArrowRight />
+          <ArrowRightIcon />
         </Button>
       </div>
       {error ? (

@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { CheckCircleIcon } from "@/components/ui/icons";
 
 // The key actions are the server's; these render the cards only.
 vi.mock("@/app/actions/settings", () => ({
@@ -250,16 +251,17 @@ describe("the line under a key's row", () => {
 });
 
 describe("when a call last worked", () => {
-  // The pine tick only once a call has worked; until then a neutral mark.
+  // The pine tick only once a call has worked; until then the words alone.
   // A row or card with an alarm says what is wrong, not when a call worked.
-  const tick = "lucide-circle-check";
+  const tick = renderToStaticMarkup(createElement(CheckCircleIcon)).match(
+    /<path.*(?=<\/svg>)/,
+  )?.[0] as string;
   it("ticks only a call that worked, on the owner's rows", () => {
     const worked = owners([row()]);
     expect(worked).toContain(tick);
     expect(text(worked)).toContain("Last call that worked: Nov 20, 10:00 AM");
     const never = owners([row({ lastOkAt: null, lastOkWhen: null })]);
     expect(never).not.toContain(tick);
-    expect(never).toContain("text-on-surface-dim");
     expect(text(never)).toContain("No call that worked yet");
     const alarmed = text(owners([rejected]));
     expect(alarmed).toContain("replace it");

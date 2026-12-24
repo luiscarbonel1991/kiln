@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Check, Loader2, Plus, X } from "lucide-react";
 import { useState, useTransition } from "react";
 import { saveMakerRoutesAction } from "@/app/actions/settings";
 import {
@@ -8,6 +7,12 @@ import {
   type ProviderNote,
 } from "@/components/models/model-choice";
 import { Button } from "@/components/ui/button";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  Spinner,
+  XIcon,
+} from "@/components/ui/icons";
 import { Switch } from "@/components/ui/switch";
 import {
   DEFAULT_EFFORT,
@@ -265,7 +270,7 @@ export function RoutesForm({
           disabled={pending || !dirty}
           onClick={save}
         >
-          {pending ? <Loader2 className="animate-spin" /> : <Check />}
+          {pending ? <Spinner /> : null}
           Save routes
         </Button>
         {message?.ok ? (
@@ -386,7 +391,7 @@ function RouteEditor({
                   disabled={pending || i === 0}
                   onClick={() => move(i, i - 1)}
                 >
-                  <ArrowUp />
+                  <ArrowUpIcon />
                 </Button>
                 <Button
                   size="icon-xs"
@@ -396,7 +401,7 @@ function RouteEditor({
                   disabled={pending || i === route.models.length - 1}
                   onClick={() => move(i, i + 1)}
                 >
-                  <ArrowDown />
+                  <ArrowDownIcon />
                 </Button>
                 <Button
                   size="icon-xs"
@@ -408,7 +413,7 @@ function RouteEditor({
                     setModels(route.models.filter((_, j) => j !== i))
                   }
                 >
-                  <X />
+                  <XIcon />
                 </Button>
               </div>
               {/* A member cannot fix it, so their row is not an alarm. */}
@@ -452,7 +457,6 @@ function RouteEditor({
               ])
             }
           >
-            <Plus />
             Add a fallback
           </Button>
         ) : null}

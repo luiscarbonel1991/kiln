@@ -1,12 +1,5 @@
 "use client";
 
-import {
-  Download,
-  PackagePlus,
-  RefreshCw,
-  Scissors,
-  Spline,
-} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { enqueueGenerationAction } from "@/app/actions/generation";
@@ -16,6 +9,7 @@ import { AssembledPromptTray } from "@/components/studio/assembled-prompt-tray";
 import { CardActions } from "@/components/studio/card-actions";
 import { CardFieldRow } from "@/components/studio/card-field-row";
 import { RenderCanvas } from "@/components/studio/render-canvas";
+import { Spinner } from "@/components/ui/icons";
 import { assemblePrompt, type FieldKey } from "@/domain/cascade";
 import { toMicros } from "@/domain/generation-cost";
 import type { MasterAsset } from "@/domain/master-asset";
@@ -284,7 +278,7 @@ export function GenerationCard({
           <div className="flex border-border-soft border-t">
             {vectorizing ? (
               <span className="flex flex-1 items-center justify-center gap-1.5 py-3 font-sans text-[0.78rem] font-medium text-on-surface-dim">
-                <RefreshCw className="size-3 animate-spin" /> Vectorizing…
+                <Spinner className="size-3" /> Vectorizing…
               </span>
             ) : (
               <>
@@ -294,7 +288,7 @@ export function GenerationCard({
                   data-testid={`card-${card.id}-centerline`}
                   className="flex flex-1 items-center justify-center gap-1.5 border-border-soft border-r py-3 font-sans text-[0.78rem] font-medium text-on-surface-mid transition-colors hover:bg-secondary"
                 >
-                  <Scissors className="size-3" /> Centerline
+                  Centerline
                 </button>
                 <button
                   type="button"
@@ -302,7 +296,7 @@ export function GenerationCard({
                   data-testid={`card-${card.id}-outline`}
                   className="flex flex-1 items-center justify-center gap-1.5 py-3 font-sans text-[0.78rem] font-medium text-on-surface-mid transition-colors hover:bg-secondary"
                 >
-                  <Spline className="size-3" /> Outline
+                  Outline
                 </button>
               </>
             )}
@@ -328,7 +322,7 @@ export function GenerationCard({
               data-testid={`card-${card.id}-download-svg`}
               className="flex w-full items-center justify-center gap-1.5 border-border-soft border-t py-3 font-sans text-[0.78rem] font-semibold text-prov-recipe transition-colors hover:bg-secondary"
             >
-              <Download className="size-3" /> Download .svg
+              Download .svg
             </button>
           ) : null}
           {card.vectorUrl && !vectorizing ? (
@@ -337,7 +331,7 @@ export function GenerationCard({
               href={`/projects/new?design=${encodeURIComponent(card.vectorUrl)}`}
               className="flex w-full items-center justify-center gap-1.5 border-border-soft border-t py-3 font-sans text-[0.78rem] font-semibold text-primary transition-colors hover:bg-secondary"
             >
-              <PackagePlus className="size-3" /> Make it a product
+              Make it a product
             </Link>
           ) : null}
           {costModule && card.vectorUrl && !vectorizing ? (

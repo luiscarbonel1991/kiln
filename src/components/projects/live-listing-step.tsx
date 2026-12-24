@@ -1,18 +1,17 @@
 "use client";
 
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronDown,
-  ImagePlus,
-  Loader2,
-  X,
-} from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState, useTransition } from "react";
 import { uploadListingPhotoAction } from "@/app/actions/live-listing";
 import { Button } from "@/components/ui/button";
 import { FilePick } from "@/components/ui/file-pick";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CaretDownIcon,
+  Spinner,
+  XIcon,
+} from "@/components/ui/icons";
 import { MenuRoot, MenuTrigger } from "@/components/ui/menu";
 import { etsyListingId, MAX_LIVE_PHOTOS } from "@/domain/live-listing";
 import { cn } from "@/lib/utils";
@@ -158,7 +157,7 @@ export function LiveListingStep({
                             ? frameLabel(row.replaceWith)
                             : "Keep as it is"}
                         </span>
-                        <ChevronDown className="size-3 flex-shrink-0 text-on-surface-mid" />
+                        <CaretDownIcon className="size-3 flex-shrink-0 text-on-surface-mid" />
                       </button>
                     </MenuTrigger>
                     <DropdownMenu.Portal>
@@ -204,7 +203,7 @@ export function LiveListingStep({
                     disabled={i === 0}
                     onClick={() => move(i, -1)}
                   >
-                    <ArrowUp />
+                    <ArrowUpIcon />
                   </Button>
                   <Button
                     variant="ghost"
@@ -214,7 +213,7 @@ export function LiveListingStep({
                     disabled={i === rows.length - 1}
                     onClick={() => move(i, 1)}
                   >
-                    <ArrowDown />
+                    <ArrowDownIcon />
                   </Button>
                 </div>
                 <Button
@@ -224,7 +223,7 @@ export function LiveListingStep({
                   data-testid={`live-photo-${i + 1}-remove`}
                   onClick={() => onRows(rows.filter((_, j) => j !== i))}
                 >
-                  <X />
+                  <XIcon />
                 </Button>
               </li>
             ))}
@@ -241,7 +240,7 @@ export function LiveListingStep({
               disabled={uploading}
               onFiles={add}
             >
-              {uploading ? <Loader2 className="animate-spin" /> : <ImagePlus />}
+              {uploading ? <Spinner /> : null}
               {rows.length === 0
                 ? "Add the listing's photos"
                 : "Add more photos"}

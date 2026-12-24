@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Cloud, RefreshCw } from "lucide-react";
+import { Spinner } from "@/components/ui/icons";
+import { cn } from "@/lib/utils";
 import type { PersistenceStatus } from "@/store/use-project-persistence";
 
 const LABEL: Record<PersistenceStatus, string> = {
@@ -14,14 +15,13 @@ const LABEL: Record<PersistenceStatus, string> = {
 export function AutosaveStatus({ status }: { status: PersistenceStatus }) {
   const spinning = status === "saving" || status === "restoring";
   return (
-    <span className="flex items-center gap-1.5 font-sans text-xs text-on-surface-mid">
-      {spinning ? (
-        <RefreshCw className="size-3 animate-spin" />
-      ) : status === "saved" ? (
-        <Check className="size-3 text-prov-recipe" />
-      ) : (
-        <Cloud className="size-3" />
+    <span
+      className={cn(
+        "flex items-center gap-1.5 font-sans text-xs",
+        status === "saved" ? "text-prov-recipe" : "text-on-surface-mid",
       )}
+    >
+      {spinning ? <Spinner className="size-3" /> : null}
       {LABEL[status]}
     </span>
   );

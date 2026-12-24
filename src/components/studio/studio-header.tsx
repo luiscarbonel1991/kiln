@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowLeft, LayoutGrid, Plus, Settings2 } from "lucide-react";
 import Link from "next/link";
 import { AutosaveStatus } from "@/components/studio/autosave-status";
 import { PhaseIndicator } from "@/components/studio/phase-indicator";
@@ -47,9 +46,7 @@ export function StudioHeader({
         ) : null}
         {boardHref ? (
           <Button variant="ghost" size="sm" asChild data-testid="studio-board">
-            <Link href={boardHref}>
-              <LayoutGrid /> Board
-            </Link>
+            <Link href={boardHref}>Board</Link>
           </Button>
         ) : (
           <>
@@ -60,9 +57,7 @@ export function StudioHeader({
               asChild
               data-testid="studio-settings"
             >
-              <Link href="/settings">
-                <Settings2 /> Settings
-              </Link>
+              <Link href="/settings">Settings</Link>
             </Button>
             <Button
               variant="ghost"
@@ -70,20 +65,18 @@ export function StudioHeader({
               asChild
               data-testid="studio-new-project"
             >
-              <Link href="/projects/new">
-                <Plus /> New project
-              </Link>
+              <Link href="/projects/new">New project</Link>
             </Button>
           </>
         )}
         {showStartOver && !boardHref ? (
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={onStartOver}
             data-testid="studio-start-over"
           >
-            <ArrowLeft /> Start over
+            Start over
           </Button>
         ) : null}
       </div>

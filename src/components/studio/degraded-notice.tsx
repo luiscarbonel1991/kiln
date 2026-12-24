@@ -1,7 +1,7 @@
 "use client";
 
-import { Loader2, Route, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { Spinner, WarningIcon } from "@/components/ui/icons";
 import type { RanOn } from "@/domain/model-routing";
 import type { Degraded } from "@/server/text-calls";
 
@@ -34,7 +34,7 @@ export function DegradedNotice({
   return (
     <div className="mb-5 flex flex-col gap-3 rounded-card border border-dashed border-fail/50 bg-secondary/60 p-4">
       <p className="flex items-start gap-2 font-sans text-[0.8125rem] leading-snug text-foreground">
-        <TriangleAlert className="mt-0.5 size-4 flex-shrink-0 text-fail" />
+        <WarningIcon className="mt-0.5 size-4 flex-shrink-0 text-fail" />
         <span>
           {degraded.label} could not answer: {degraded.message} Kiln used{" "}
           {fellBackTo}.
@@ -51,7 +51,7 @@ export function DegradedNotice({
             }
             className="inline-flex items-center gap-2 rounded-field bg-primary px-4 py-2 font-sans text-sm font-semibold text-primary-foreground shadow-button disabled:opacity-60"
           >
-            {pending ? <Loader2 className="size-4 animate-spin" /> : null}
+            {pending ? <Spinner className="size-4" /> : null}
             {verb} with {alt.label}
             {alt.usd === null ? "" : ` · ≈ ${money(alt.usd)}`}
           </button>
@@ -77,7 +77,6 @@ export function RanOnNotice({
       data-testid={testId}
       className="mb-5 flex items-start gap-2 rounded-card border border-border-soft bg-secondary/60 px-4 py-3 font-sans text-[0.8rem] leading-snug text-on-surface-mid"
     >
-      <Route className="mt-0.5 size-4 flex-shrink-0 text-prov-image" />
       <span>
         Answered by{" "}
         <span className="font-semibold text-foreground">{ranOn.label}</span>,

@@ -1,6 +1,5 @@
 "use client";
 
-import { Loader2, Plus } from "lucide-react";
 import { useState, useTransition } from "react";
 import {
   addVideoAction,
@@ -17,6 +16,7 @@ import { monthFitLine, useMonthFit } from "@/components/projects/month-fit";
 import { SlotModel } from "@/components/projects/slot-model";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Spinner } from "@/components/ui/icons";
 import { OptionSelect } from "@/components/ui/option-select";
 import { canAfford, toMicros } from "@/domain/generation-cost";
 import { modelLabel } from "@/domain/model-defaults";
@@ -275,7 +275,7 @@ export function VideoMake({
             disabled={pending || busy || !settings.startFrame}
             onClick={makeStills}
           >
-            {pending ? <Loader2 className="animate-spin" /> : null}
+            {pending ? <Spinner /> : null}
             {rendered ? "Make it again · free" : "Make the video · free"}
           </Button>
           <span className="font-sans text-[0.75rem] leading-snug text-on-surface-mid">
@@ -300,7 +300,7 @@ export function VideoMake({
         title={blocked ?? undefined}
         onClick={() => setConfirming(true)}
       >
-        {pending ? <Loader2 className="animate-spin" /> : null}
+        {pending ? <Spinner /> : null}
         {rendered ? "Make it again" : "Generate the video"}
         {usd === null ? "" : ` · ${money(usd)}`}
       </Button>
@@ -386,7 +386,7 @@ export function VideoMake({
             disabled={pending || overCap || (ask !== null && fit !== "fits")}
             onClick={generate}
           >
-            {pending ? <Loader2 className="animate-spin" /> : null}
+            {pending ? <Spinner /> : null}
             Generate · {usd === null ? "" : money(usd)}
           </Button>
         </div>
@@ -419,7 +419,7 @@ export function AddVideoButton({
           })
         }
       >
-        {pending ? <Loader2 className="animate-spin" /> : <Plus />}
+        {pending ? <Spinner /> : null}
         Add video
       </Button>
       <span role="alert" className="font-sans text-[0.75rem] text-fail">

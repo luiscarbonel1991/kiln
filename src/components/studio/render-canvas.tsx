@@ -1,8 +1,12 @@
 "use client";
 
-import { AlertTriangle, Download, Film, Play } from "lucide-react";
 import { MakingPrint } from "@/components/making-print";
 import { ZoomableImage } from "@/components/studio/zoomable-image";
+import {
+  DownloadSimpleIcon,
+  PlayIcon,
+  WarningIcon,
+} from "@/components/ui/icons";
 import type { Card } from "@/domain/card";
 import { isRenderableUrl } from "@/lib/asset-url";
 import { assetFilename, downloadAsset } from "@/lib/download";
@@ -74,25 +78,25 @@ export function RenderCanvas({
           data-testid={`${testId}-download`}
           className="absolute top-2.5 left-2.5 z-10 flex size-7 items-center justify-center rounded-pill bg-card/90 text-foreground shadow-render transition-colors hover:bg-card"
         >
-          <Download className="size-3.5" />
+          <DownloadSimpleIcon className="size-3.5" />
         </button>
       ) : null}
       {type === "video" ? (
-        <span className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 rounded-pill bg-prov-recipe px-2 py-0.5 font-mono text-[0.625rem] text-primary-foreground">
-          <Film className="size-2.5" /> Video{seconds ? ` ${seconds}s` : ""}
+        <span className="pointer-events-none absolute top-2.5 right-2.5 flex items-center rounded-pill bg-prov-recipe px-2 py-0.5 font-mono text-[0.625rem] text-primary-foreground">
+          Video{seconds ? ` ${seconds}s` : ""}
         </span>
       ) : null}
       {type === "video" && !rendering && !showOutput && !failed ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="flex size-11 items-center justify-center rounded-pill bg-card/90 shadow-render">
-            <Play className="size-[18px] fill-foreground text-foreground" />
+            <PlayIcon weight="fill" className="size-[18px] text-foreground" />
           </span>
         </div>
       ) : null}
       {failed ? (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-background/70 px-4 text-center">
           <span className="flex items-center gap-1.5 font-mono text-[0.6875rem] text-fail">
-            <AlertTriangle className="size-3" /> generation failed
+            <WarningIcon className="size-3" /> generation failed
           </span>
           <span className="font-sans text-[0.625rem] text-on-surface-mid">
             Re-roll to retry

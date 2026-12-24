@@ -1,6 +1,5 @@
 "use client";
 
-import { Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 // Header entry point to the project gallery. Always visible (even on the upload
@@ -13,7 +12,7 @@ export function ProjectsButton({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
       data-testid="studio-projects"
     >
-      <Layers /> Projects
+      Projects
     </Button>
   );
 }

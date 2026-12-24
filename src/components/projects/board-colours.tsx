@@ -1,4 +1,4 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRightIcon } from "@/components/ui/icons";
 import { lookVerified, type Product, safeLink } from "@/domain/product";
 import { isRenderableUrl } from "@/lib/asset-url";
 import { plural } from "@/lib/plural";
@@ -85,7 +85,7 @@ export function BoardColours({
                       data-testid={`board-colour-${c.key}-supplier`}
                       className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline"
                     >
-                      Supplier page <ArrowUpRight className="size-3" />
+                      Supplier page <ArrowUpRightIcon className="size-3" />
                     </a>
                   ) : null}
                   {lookVerified(c) ? null : (

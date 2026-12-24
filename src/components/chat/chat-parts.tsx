@@ -1,13 +1,5 @@
 "use client";
 
-import {
-  AlertCircle,
-  Check,
-  ChevronRight,
-  CircleSlash,
-  Loader2,
-  Sparkles,
-} from "lucide-react";
 import { useState, useTransition } from "react";
 import { Streamdown } from "streamdown";
 import { decideLessonAction } from "@/app/actions/lessons";
@@ -18,6 +10,13 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  CaretRightIcon,
+  CheckIcon,
+  ProhibitIcon,
+  Spinner,
+  WarningCircleIcon,
+} from "@/components/ui/icons";
 import {
   Message,
   MessageContent,
@@ -186,7 +185,6 @@ function ApprovalCard({
           data-testid={`chat-approve-${name}`}
           onClick={() => onAnswer(true)}
         >
-          <Check />
           {paid && quote
             ? `Approve · at most ${money(quote.atMostUsd)}`
             : "Approve"}
@@ -216,13 +214,13 @@ function ToolLine({
 }) {
   const icon =
     tool.state === "output-available" ? (
-      <Check className="size-3 text-prov-recipe" />
+      <CheckIcon className="size-3 text-prov-recipe" />
     ) : tool.state === "output-error" ? (
-      <AlertCircle className="size-3 text-fail" />
+      <WarningCircleIcon className="size-3 text-fail" />
     ) : tool.state === "output-denied" ? (
-      <CircleSlash className="size-3 text-on-surface-dim" />
+      <ProhibitIcon className="size-3 text-on-surface-dim" />
     ) : (
-      <Loader2 className="size-3 animate-spin text-on-surface-dim" />
+      <Spinner className="size-3 text-on-surface-dim" />
     );
   const status =
     tool.state === "output-denied"
@@ -250,7 +248,7 @@ function ToolLine({
         {status ? (
           <span className="font-normal text-on-surface-dim">· {status}</span>
         ) : null}
-        <ChevronRight className="size-3 transition-transform group-data-[state=open]:rotate-90" />
+        <CaretRightIcon className="size-3 transition-transform group-data-[state=open]:rotate-90" />
       </CollapsibleTrigger>
       {tool.state === "output-error" && tool.errorText ? (
         <p className="pl-2.5 font-sans text-[0.75rem] text-fail">
@@ -449,7 +447,6 @@ export function ChatMessage({
                 className="flex items-start gap-2 rounded-field bg-prov-recipe/10 px-3 py-2"
                 data-testid="chat-event"
               >
-                <Sparkles className="mt-0.5 size-3 shrink-0 text-prov-recipe" />
                 <span className="font-sans text-[0.78rem] text-foreground">
                   {part.data.text}
                 </span>

@@ -1,9 +1,9 @@
 "use client";
 
-import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { leaveOutListingAction } from "@/app/actions/shops";
 import { Button } from "@/components/ui/button";
+import { EyeSlashIcon, Spinner } from "@/components/ui/icons";
 
 // Leave a listing out of the best sellers (an add-on, a sample: not a
 // product to refresh), or put it back.
@@ -28,13 +28,13 @@ export function LeaveOut({
       {out ? (
         <Button
           size="sm"
-          variant="ghost"
+          variant="secondary"
           disabled={pending}
           onClick={toggle}
           aria-label={`Put ${title} back in the ranking`}
           data-testid={`put-back-${listingId}`}
         >
-          {pending ? <Loader2 className="animate-spin" /> : <Eye />}
+          {pending ? <Spinner /> : null}
           Put back
         </Button>
       ) : (
@@ -48,7 +48,7 @@ export function LeaveOut({
           data-testid={`leave-out-${listingId}`}
           className="text-on-surface-dim hover:text-foreground"
         >
-          {pending ? <Loader2 className="animate-spin" /> : <EyeOff />}
+          {pending ? <Spinner /> : <EyeSlashIcon />}
         </Button>
       )}
       {error ? (

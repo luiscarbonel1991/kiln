@@ -1,10 +1,10 @@
 "use client";
 
-import { ClipboardPaste, Download, FileUp, Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ImportResult } from "@/app/actions/products";
 import { Button } from "@/components/ui/button";
 import { FilePick } from "@/components/ui/file-pick";
+import { Spinner, XIcon } from "@/components/ui/icons";
 import { productLabel } from "@/domain/product-package";
 import { plural } from "@/lib/plural";
 
@@ -39,17 +39,17 @@ export function ImportCatalogCard({
           testId="catalog-file"
           onFiles={async ([file]) => onImport(await file.text(), file.name)}
         >
-          {importing ? <Loader2 className="animate-spin" /> : <FileUp />}
+          {importing ? <Spinner /> : null}
           Import a catalog (.json)
         </FilePick>
         <Button
-          variant="ghost"
+          variant="secondary"
           size="sm"
           data-testid="catalog-paste"
           disabled={importing}
           onClick={() => setPasting((open) => !open)}
         >
-          <ClipboardPaste /> Paste JSON
+          Paste JSON
         </Button>
       </div>
       {pasting ? (
@@ -84,16 +84,16 @@ export function ImportCatalogCard({
         <a
           href="/templates/product-package.json"
           download="kiln-product-template.json"
-          className="inline-flex items-center gap-1 font-sans text-[0.75rem] font-semibold text-primary hover:underline"
+          className="font-sans text-[0.75rem] font-semibold text-primary hover:underline"
         >
-          <Download className="size-3" /> Download the template
+          Download the template
         </a>
         <a
           href="/templates/product-package.schema.json"
           download="kiln-product-package.schema.json"
-          className="inline-flex items-center gap-1 font-sans text-[0.75rem] font-semibold text-primary hover:underline"
+          className="font-sans text-[0.75rem] font-semibold text-primary hover:underline"
         >
-          <Download className="size-3" /> Every field and limit (JSON Schema)
+          Download every field and limit (JSON Schema)
         </a>
       </div>
     </div>
@@ -133,7 +133,7 @@ export function ImportResultPanel({
         onClick={onDismiss}
         className="absolute top-4 right-4 text-on-surface-dim hover:text-foreground"
       >
-        <X className="size-4" />
+        <XIcon className="size-4" />
       </button>
       {"error" in outcome ? (
         <p className="font-sans text-sm text-fail">{outcome.error}</p>

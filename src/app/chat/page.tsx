@@ -1,7 +1,7 @@
-import { Plus } from "lucide-react";
 import Link from "next/link";
 import { MakerChat } from "@/components/chat/maker-chat";
 import { ProjectsHeader } from "@/components/projects/projects-header";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { listChatSessions } from "@/server/chat/chat-repository";
 import { chatPanelData } from "@/server/chat/chat-view";
@@ -48,14 +48,15 @@ export default makerPage(async function ChatPage(
           aria-label="Conversations"
           className="hidden min-h-0 flex-col gap-2 overflow-y-auto lg:flex"
         >
-          <Link
-            href="/chat"
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="mb-1 self-start bg-card"
             data-testid="chat-page-new"
-            className="inline-flex h-8 items-center gap-1.5 self-start rounded-field px-2.5 font-sans text-[0.8rem] font-semibold text-on-surface-mid transition-colors hover:text-foreground"
           >
-            <Plus className="size-3.5" />
-            New conversation
-          </Link>
+            <Link href="/chat">New conversation</Link>
+          </Button>
           {sessions.length === 0 ? (
             <p className="px-2.5 font-sans text-[0.78rem] text-on-surface-mid">
               No conversations yet.

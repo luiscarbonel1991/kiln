@@ -1,8 +1,8 @@
 "use client";
 
-import { Maximize2 } from "lucide-react";
 import { useState } from "react";
 import { Lightbox } from "@/components/studio/zoomable-image";
+import { CornersOutIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
 // Opens a frame's take large from the board, so a take can be checked in
@@ -34,7 +34,7 @@ export function PrintZoom({
           type === "video" ? "top-3 left-3" : "right-3 bottom-3",
         )}
       >
-        <Maximize2 className="size-3.5" />
+        <CornersOutIcon className="size-3.5" />
       </button>
       {open ? (
         <Lightbox

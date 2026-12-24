@@ -1,14 +1,5 @@
 "use client";
 
-import {
-  ChevronDown,
-  ImagePlus,
-  Loader2,
-  Plus,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
 import Link from "next/link";
 import { DropdownMenu, ToggleGroup } from "radix-ui";
 import { useRef, useState, useTransition } from "react";
@@ -43,6 +34,12 @@ import {
 } from "@/components/studio/degraded-notice";
 import { Button } from "@/components/ui/button";
 import { FilePick } from "@/components/ui/file-pick";
+import {
+  CaretDownIcon,
+  Spinner,
+  TrashIcon,
+  XIcon,
+} from "@/components/ui/icons";
 import { MenuRoot, MenuTrigger } from "@/components/ui/menu";
 import { contrastInk } from "@/domain/exact";
 import type { RanOn } from "@/domain/model-routing";
@@ -805,7 +802,7 @@ export function ProductEditor({
           disabled={busy}
           onClick={onCancel}
         >
-          <X />
+          <XIcon />
         </Button>
       </div>
 
@@ -914,10 +911,8 @@ export function ProductEditor({
             className="flex items-center gap-3 rounded-render border border-dashed border-border bg-surface-soft px-4 py-3 text-left transition-colors hover:border-primary"
           >
             {uploading ? (
-              <Loader2 className="size-5 animate-spin text-on-surface-mid" />
-            ) : (
-              <ImagePlus className="size-5 text-on-surface-mid" />
-            )}
+              <Spinner className="size-5 text-on-surface-mid" />
+            ) : null}
             <span className="flex flex-col">
               <span className="font-sans text-sm font-semibold text-foreground">
                 Add a photo or design file
@@ -936,7 +931,7 @@ export function ProductEditor({
             disabled={busy}
             onClick={() => fill()}
           >
-            {drafting ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {drafting ? <Spinner /> : null}
             Fill from the photo{draftPrice ? ` · ${draftPrice}` : ""}
           </Button>
         ) : null}
@@ -1205,12 +1200,12 @@ export function ProductEditor({
                         }
                         className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-pill bg-card text-on-surface-mid shadow-render hover:text-foreground"
                       >
-                        <X className="size-2.5" />
+                        <XIcon className="size-2.5" />
                       </button>
                     </span>
                   ) : (
                     <FilePick
-                      variant="ghost"
+                      variant="secondary"
                       size="xs"
                       disabled={busy}
                       accept="image/png,image/jpeg,image/webp"
@@ -1219,7 +1214,7 @@ export function ProductEditor({
                       title="A close photo of the material in this colour, even light, no text: scenes copy its look"
                       onFiles={([chosen]) => uploadSample(i, chosen)}
                     >
-                      <ImagePlus /> Material photo
+                      Material photo
                     </FilePick>
                   )}
                   {i === defaultColour ? (
@@ -1250,7 +1245,7 @@ export function ProductEditor({
                         );
                       }}
                     >
-                      <Trash2 />
+                      <TrashIcon />
                     </Button>
                   ) : null}
                 </div>
@@ -1326,7 +1321,7 @@ export function ProductEditor({
           )}
           {colours.length < 8 ? (
             <Button
-              variant="ghost"
+              variant="secondary"
               size="xs"
               className="self-start"
               data-testid="colour-add"
@@ -1335,7 +1330,7 @@ export function ProductEditor({
                 setColours((all) => [...all, { name: "", hex: "#808080" }]);
               }}
             >
-              <Plus /> Add colour
+              Add colour
             </Button>
           ) : null}
         </div>
@@ -1408,7 +1403,7 @@ export function ProductEditor({
                       className="inline-flex items-center gap-1 rounded-[9px] px-1.5 py-1 font-sans text-[0.8rem] text-foreground hover:bg-secondary"
                     >
                       {viewName(v.label)}
-                      <ChevronDown className="size-3 text-on-surface-mid" />
+                      <CaretDownIcon className="size-3 text-on-surface-mid" />
                     </button>
                   </MenuTrigger>
                   <DropdownMenu.Portal>
@@ -1449,20 +1444,20 @@ export function ProductEditor({
                   }
                   className="p-1 text-on-surface-mid hover:text-foreground"
                 >
-                  <X className="size-3" />
+                  <XIcon className="size-3" />
                 </button>
               </span>
             ))}
             {views.length < 2 ? (
               <FilePick
-                variant="ghost"
+                variant="secondary"
                 size="xs"
                 disabled={busy}
                 accept={PRODUCT_FILE_TYPES}
                 testId="product-view-add"
                 onFiles={([chosen]) => uploadView(chosen)}
               >
-                <ImagePlus /> Add a view
+                Add a view
               </FilePick>
             ) : null}
           </div>
@@ -1519,7 +1514,6 @@ export function ProductEditor({
       ) : null}
       {review ? (
         <output className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-field bg-secondary px-4 py-3">
-          <Sparkles className="size-3.5 text-primary" />
           <span className="font-sans text-[0.8125rem] text-foreground">
             {reviewSummary(review.model, open.length, review.checks.length)}
           </span>
@@ -1552,7 +1546,7 @@ export function ProductEditor({
           onClick={save}
           className="h-10 rounded-field px-5 font-semibold shadow-button"
         >
-          {saving ? <Loader2 className="animate-spin" /> : null}
+          {saving ? <Spinner /> : null}
           {editing ? "Save changes" : "Save product"}
         </Button>
         <Button
@@ -1569,7 +1563,7 @@ export function ProductEditor({
           disabled={busy}
           onClick={() => runReview()}
         >
-          {reviewing ? <Loader2 className="animate-spin" /> : <Sparkles />}
+          {reviewing ? <Spinner /> : null}
           Review with AI{reviewPrice ? ` · ${reviewPrice}` : ""}
         </Button>
         {needed.length > 0 ? (

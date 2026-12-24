@@ -1,6 +1,5 @@
 "use client";
 
-import { Check, Copy, Loader2, Save, Sparkles } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 import { saveListingAction, writeListingAction } from "@/app/actions/board";
 import {
@@ -8,6 +7,7 @@ import {
   RanOnNotice,
 } from "@/components/studio/degraded-notice";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/icons";
 import type { DestinationText } from "@/domain/destination";
 import {
   checkListing,
@@ -93,7 +93,7 @@ function CopyButton({
   const [copied, setCopied] = useState(false);
   return (
     <Button
-      variant="ghost"
+      variant="outline"
       size="xs"
       aria-label={`Copy ${label}`}
       data-testid={testId}
@@ -103,7 +103,7 @@ function CopyButton({
         setTimeout(() => setCopied(false), 1500);
       }}
     >
-      {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
+      {copied ? "Copied" : "Copy"}
     </Button>
   );
 }
@@ -329,7 +329,7 @@ export function ListingPanel({
             disabled={writing || pending}
             onClick={() => write()}
           >
-            {writing ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {writing ? <Spinner /> : null}
             Write it with the text model
             {writePrice ? ` · ${writePrice}` : ""}
           </Button>
@@ -340,7 +340,7 @@ export function ListingPanel({
             onClick={save}
             className="font-semibold shadow-button"
           >
-            {pending ? <Loader2 className="animate-spin" /> : <Save />}
+            {pending ? <Spinner /> : null}
             {dirty || !saved ? "Save" : "Saved"}
           </Button>
         </div>

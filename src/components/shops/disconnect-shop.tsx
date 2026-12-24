@@ -1,9 +1,9 @@
 "use client";
 
-import { Loader2, Unplug } from "lucide-react";
 import { useState, useTransition } from "react";
 import { disconnectShopAction } from "@/app/actions/shops";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/icons";
 
 // Settings → Shops: forget the connected shop (Kiln drops its tokens), after
 // a second click.
@@ -20,7 +20,7 @@ export function DisconnectShop({ shopName }: { shopName: string }) {
         data-testid="shop-disconnect"
         onClick={() => setAsking(true)}
       >
-        <Unplug /> Disconnect
+        Disconnect
       </Button>
     );
   }
@@ -44,7 +44,7 @@ export function DisconnectShop({ shopName }: { shopName: string }) {
             })
           }
         >
-          {pending ? <Loader2 className="animate-spin" /> : null}
+          {pending ? <Spinner /> : null}
           Disconnect
         </Button>
         <Button

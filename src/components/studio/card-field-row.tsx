@@ -1,6 +1,5 @@
 "use client";
 
-import { Lock, Unlock } from "lucide-react";
 import {
   PaletteSwatches,
   parseHexList,
@@ -9,6 +8,7 @@ import {
   PROV_TOKENS,
   ProvenanceBadge,
 } from "@/components/studio/provenance-badge";
+import { LockIcon, LockOpenIcon } from "@/components/ui/icons";
 import type { Field } from "@/domain/field";
 import { cn } from "@/lib/utils";
 
@@ -43,9 +43,9 @@ export function CardFieldRow({
         )}
       >
         {field.locked ? (
-          <Lock className="size-3.5" />
+          <LockIcon className="size-3.5" />
         ) : (
-          <Unlock className="size-3.5" />
+          <LockOpenIcon className="size-3.5" />
         )}
       </button>
       <div className="min-w-0 flex-1">

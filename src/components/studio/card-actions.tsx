@@ -1,6 +1,6 @@
 "use client";
 
-import { Film, RefreshCw, Sparkles } from "lucide-react";
+import { Spinner } from "@/components/ui/icons";
 import type { Card } from "@/domain/card";
 import { cn } from "@/lib/utils";
 
@@ -53,7 +53,7 @@ export function CardActions({
     return (
       <div className="flex border-border-soft border-t">
         <span className="flex flex-1 items-center justify-center gap-1.5 py-3 font-sans text-[0.78rem] font-medium text-on-surface-dim">
-          <RefreshCw className="size-3 animate-spin" /> {busyLabel}
+          <Spinner className="size-3" /> {busyLabel}
         </span>
       </div>
     );
@@ -68,7 +68,6 @@ export function CardActions({
           data-testid={`${testId}-generate`}
           className="flex flex-1 items-center justify-center gap-1.5 py-3 font-sans text-[0.78rem] font-semibold text-primary transition-colors hover:bg-secondary"
         >
-          <Sparkles className="size-3" />
           {status === "error"
             ? "Retry"
             : isVideo
@@ -95,7 +94,7 @@ export function CardActions({
           !isVideo && canPromote && "border-border-soft border-r",
         )}
       >
-        <RefreshCw className="size-3" /> Re-roll
+        Re-roll
         {generateHint ? (
           <span className="font-mono text-[0.625rem] font-normal text-on-surface-mid">
             {generateHint}
@@ -109,7 +108,7 @@ export function CardActions({
           data-testid={`${testId}-to-video`}
           className="flex flex-1 items-center justify-center gap-1.5 py-3 font-sans text-[0.78rem] font-medium text-on-surface-mid transition-colors hover:bg-secondary"
         >
-          <Film className="size-3" /> To video
+          To video
         </button>
       )}
     </div>

@@ -1,6 +1,5 @@
 "use client";
 
-import { FileUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { MaterialCombobox } from "@/components/projects/material-combobox";
 import { Button } from "@/components/ui/button";
@@ -92,7 +91,7 @@ export function SearchTableImport({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={LABEL}>Paste a table, or open a CSV</span>
         <FilePick
-          variant="ghost"
+          variant="secondary"
           size="xs"
           accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values"
           testId={`${testId}-file`}
@@ -106,7 +105,7 @@ export function SearchTableImport({
             setText(await chosenFile.text());
           }}
         >
-          <FileUp /> Open a CSV
+          Open a CSV
         </FilePick>
       </div>
       <textarea

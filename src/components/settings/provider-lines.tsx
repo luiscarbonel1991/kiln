@@ -1,4 +1,4 @@
-import { Circle, CircleAlert, CircleCheck, KeyRound } from "lucide-react";
+import { CheckCircleIcon, WarningCircleIcon } from "@/components/ui/icons";
 import { keyLine, MOCK_CALLS_LINE } from "@/lib/provider-key-words";
 import type { ProviderHealth } from "@/server/provider-health";
 
@@ -7,10 +7,8 @@ export function LastCall({ when }: { when: string | null }) {
   return (
     <div className="flex items-center gap-2 font-sans text-[0.8rem] text-on-surface-mid">
       {when ? (
-        <CircleCheck className="size-3.5 flex-shrink-0 text-prov-recipe" />
-      ) : (
-        <Circle className="size-3.5 flex-shrink-0 text-on-surface-dim" />
-      )}
+        <CheckCircleIcon className="size-3.5 flex-shrink-0 text-prov-recipe" />
+      ) : null}
       {when ? `Last call that worked: ${when}` : "No call that worked yet"}
     </div>
   );
@@ -51,7 +49,6 @@ export function ProviderLines({
           className="flex items-start gap-2 font-sans text-[0.8rem] leading-snug text-on-surface-mid"
           data-testid={`provider-${h.provider}-key`}
         >
-          <KeyRound className="mt-0.5 size-3.5 flex-shrink-0" />
           {mock || ask === null
             ? MOCK_CALLS_LINE
             : keyLine({
@@ -68,7 +65,7 @@ export function ProviderLines({
           className="flex items-start gap-2 font-sans text-[0.8rem] leading-snug text-foreground"
           data-testid={`provider-${h.provider}-error`}
         >
-          <CircleAlert className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
+          <WarningCircleIcon className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {errorLine}{" "}
             <span className="font-mono text-[0.65rem] text-on-surface-dim">

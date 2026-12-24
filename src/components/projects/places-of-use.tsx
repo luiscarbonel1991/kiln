@@ -1,8 +1,8 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { TrashIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
 // Where the piece is used, the most typical first: the in-use and lifestyle
@@ -49,7 +49,7 @@ export function PlacesOfUse({
               data-testid={`place-${i + 1}-remove`}
               onClick={() => onChange(places.filter((_, j) => j !== i))}
             >
-              <Trash2 />
+              <TrashIcon />
             </Button>
           </div>
           {notes?.(`useContexts.${i}`)}
@@ -58,13 +58,13 @@ export function PlacesOfUse({
       {notes?.(`useContexts.${places.length}`)}
       {places.length < max ? (
         <Button
-          variant="ghost"
+          variant="secondary"
           size="xs"
           className="self-start"
           data-testid="place-add"
           onClick={() => onChange([...places, ""])}
         >
-          <Plus /> {places.length === 0 ? "Add a place" : "Add another place"}
+          {places.length === 0 ? "Add a place" : "Add another place"}
         </Button>
       ) : null}
       <span className="font-sans text-[0.75rem] text-on-surface-mid">

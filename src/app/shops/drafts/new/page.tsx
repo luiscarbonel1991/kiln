@@ -1,9 +1,9 @@
-import { CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { connection as dynamic } from "next/server";
 import { ProjectsHeader } from "@/components/projects/projects-header";
 import { DraftPreviewForm } from "@/components/shops/draft-preview";
 import { DraftRules } from "@/components/shops/draft-rules";
+import { WarningCircleIcon } from "@/components/ui/icons";
 import {
   type DraftPreview,
   DraftRefusal,
@@ -83,7 +83,7 @@ export default makerPage(async function NewDraftPage(
             className="flex items-start gap-2 rounded-render border border-fail/40 bg-card px-4 py-3 font-sans text-sm text-foreground"
             role="alert"
           >
-            <CircleAlert className="mt-0.5 size-4 flex-shrink-0 text-fail" />
+            <WarningCircleIcon className="mt-0.5 size-4 flex-shrink-0 text-fail" />
             <span className="[overflow-wrap:anywhere]">{error}</span>
           </p>
         )}

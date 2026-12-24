@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, Copy, Loader2, Send, UserPlus } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
 import type { z } from "zod";
@@ -13,6 +12,7 @@ import {
 import { PersonMark } from "@/components/settings/person-mark";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { InviteForm } from "@/lib/account-forms";
 import type { InvitationView, TeamMemberView, TeamView } from "@/server/team";
@@ -62,7 +62,7 @@ function SendLink({
               .catch(() => undefined)
           }
         >
-          <Send /> Send the invitation
+          Send the invitation
         </Button>
       ) : null}
       <Button
@@ -72,7 +72,6 @@ function SendLink({
         data-testid="invitation-copy"
         onClick={copy}
       >
-        {copied ? <Check /> : <Copy />}
         {copied ? "Copied" : "Copy the link"}
       </Button>
     </div>
@@ -273,11 +272,7 @@ export function Team({ team }: { team: TeamView }) {
                   data-testid="invite-submit"
                   className="h-10 rounded-field"
                 >
-                  {isSubmitting ? (
-                    <Loader2 className="animate-spin" />
-                  ) : (
-                    <UserPlus />
-                  )}
+                  {isSubmitting ? <Spinner /> : null}
                   Invite
                 </Button>
               </div>

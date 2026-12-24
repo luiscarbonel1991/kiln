@@ -1,10 +1,10 @@
 "use client";
 
-import { Loader2, Undo2 } from "lucide-react";
 import { type MouseEvent, useEffect, useState, useTransition } from "react";
 import { checkSampleAction, correctSampleAction } from "@/app/actions/products";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Spinner } from "@/components/ui/icons";
 import { colourDifference, SAME_COLOUR } from "@/lib/material-check";
 
 type Named = { name: string; hex: string };
@@ -129,7 +129,7 @@ export function MaterialCheck({
           />
           {pending ? (
             <span className="absolute inset-0 flex items-center justify-center bg-card/50">
-              <Loader2 className="size-5 animate-spin text-on-surface-mid" />
+              <Spinner className="size-5 text-on-surface-mid" />
             </span>
           ) : null}
         </button>
@@ -204,12 +204,12 @@ export function MaterialCheck({
         {changed ? (
           <Button
             size="sm"
-            variant="ghost"
+            variant="secondary"
             data-testid="material-check-undo"
             disabled={pending}
             onClick={undo}
           >
-            <Undo2 /> Undo
+            Undo
           </Button>
         ) : (
           <span />

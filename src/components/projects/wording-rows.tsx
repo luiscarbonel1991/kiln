@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { TrashIcon } from "@/components/ui/icons";
 import { wordingHint } from "@/lib/product-checks";
 import { cn } from "@/lib/utils";
 
@@ -122,7 +122,6 @@ export function WordingRows({
                       : "bg-secondary text-on-surface-mid hover:bg-surface-soft",
                   )}
                 >
-                  {row.optional ? <Check className="size-3" /> : null}
                   {row.optional ? "Optional" : "Required"}
                 </button>
                 <Button
@@ -133,7 +132,7 @@ export function WordingRows({
                   className="ml-auto sm:ml-0"
                   onClick={() => onChange(rows.filter((_, j) => j !== i))}
                 >
-                  <Trash2 />
+                  <TrashIcon />
                 </Button>
               </div>
             </div>
@@ -165,13 +164,13 @@ export function WordingRows({
       })}
       {rows.length < max ? (
         <Button
-          variant="ghost"
+          variant="secondary"
           size="xs"
           className="self-start"
           data-testid="wording-add"
           onClick={() => onChange([...rows, emptyWordingRow()])}
         >
-          <Plus /> {rows.length === 0 ? "Add a line (optional)" : "Add a line"}
+          {rows.length === 0 ? "Add a line (optional)" : "Add a line"}
         </Button>
       ) : null}
       {rows.length > 0 ? (

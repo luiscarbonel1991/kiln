@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronDown, RotateCcw } from "lucide-react";
 import { ModelChoice } from "@/components/models/model-choice";
 import { ModelParams } from "@/components/studio/model-params";
+import { CaretDownIcon } from "@/components/ui/icons";
 import { canUse, PROVIDER_CAPABILITIES } from "@/domain/capabilities";
 import type { ModelConfig } from "@/domain/model-config";
 import type { ImageSize } from "@/domain/model-defaults";
@@ -52,7 +52,7 @@ export function AssembledPromptTray({
         data-testid={`${testId}-prompt-toggle`}
         className="flex w-full items-center gap-1.5 px-4 py-3 font-sans text-xs font-medium text-on-surface-mid"
       >
-        <ChevronDown
+        <CaretDownIcon
           className={cn("size-3.5 transition-transform", open && "rotate-180")}
         />
         Assembled prompt and model
@@ -74,9 +74,9 @@ export function AssembledPromptTray({
                 type="button"
                 onClick={() => onEditPrompt("")}
                 data-testid={`${testId}-prompt-reset`}
-                className="flex items-center gap-1 self-end font-sans text-[0.625rem] text-on-surface-mid transition-colors hover:text-primary"
+                className="self-end font-sans text-[0.6875rem] font-semibold text-primary hover:underline"
               >
-                <RotateCcw className="size-2.5" /> reset to fields
+                Reset to fields
               </button>
             ) : null}
           </div>

@@ -1,13 +1,5 @@
 "use client";
 
-import {
-  CircleAlert,
-  CircleCheck,
-  ImagePlus,
-  Loader2,
-  Save,
-  X,
-} from "lucide-react";
 import { type ReactNode, useId, useRef, useState, useTransition } from "react";
 import {
   addDraftPhotoAction,
@@ -19,6 +11,12 @@ import {
   CategoryPicker,
 } from "@/components/shops/category-picker";
 import { Button } from "@/components/ui/button";
+import {
+  CheckCircleIcon,
+  Spinner,
+  WarningCircleIcon,
+  XIcon,
+} from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { OptionSelect } from "@/components/ui/option-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -126,7 +124,7 @@ export function DraftEditor({
           className="flex items-start gap-2 rounded-render border border-prov-brand/40 bg-card px-4 py-3 font-sans text-[0.8rem] text-foreground"
           data-testid="draft-locked"
         >
-          <CircleAlert className="mt-0.5 size-4 flex-shrink-0 text-prov-brand" />
+          <WarningCircleIcon className="mt-0.5 size-4 flex-shrink-0 text-prov-brand" />
           {draft.why}
         </p>
       ) : null}
@@ -280,7 +278,7 @@ export function DraftEditor({
                 setReview(draftChanges(before, changeOf(draft, form)));
               }}
             >
-              <Save /> Save to Etsy
+              Save to Etsy
             </Button>
           ) : review.length === 0 ? (
             <p className="font-sans text-[0.8rem] text-on-surface-mid">
@@ -327,7 +325,7 @@ export function DraftEditor({
                     })
                   }
                 >
-                  {pending ? <Loader2 className="animate-spin" /> : null}
+                  {pending ? <Spinner /> : null}
                   Send the changes
                 </Button>
                 <Button
@@ -349,8 +347,8 @@ export function DraftEditor({
                 aria-live="polite"
                 data-testid="draft-saved"
               >
-                <CircleCheck className="size-4 text-prov-recipe" /> Saved, and
-                read back from Etsy as sent.
+                <CheckCircleIcon className="size-4 text-prov-recipe" /> Saved,
+                and read back from Etsy as sent.
               </p>
             ) : (
               <div className="flex flex-col gap-1" role="alert">
@@ -440,7 +438,7 @@ function DraftPhotos({ draft }: { draft: DraftDetail }) {
                   className="absolute top-1 right-1 rounded-full bg-card/90 p-0.5 text-on-surface-mid hover:text-fail"
                   onClick={() => setRemoving(image.id)}
                 >
-                  <X className="size-3.5" />
+                  <XIcon className="size-3.5" />
                 </button>
               )}
             </span>
@@ -487,11 +485,7 @@ function DraftPhotos({ draft }: { draft: DraftDetail }) {
               disabled={pending}
               onClick={() => input.current?.click()}
             >
-              {pending ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <ImagePlus className="size-4" />
-              )}
+              {pending ? <Spinner className="size-4" /> : null}
               Add a photo
             </button>
             <input

@@ -1,6 +1,5 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Check, Suggestion } from "@/lib/product-review";
 
@@ -23,7 +22,6 @@ export function ReviewNote({
     <div data-review className="flex flex-col gap-1.5">
       {suggestion ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-field bg-secondary px-3 py-2">
-          <Sparkles className="size-3 flex-shrink-0 text-primary" />
           <span className="font-sans text-[0.75rem] text-foreground">
             Suggested:{" "}
             <span className="font-semibold">

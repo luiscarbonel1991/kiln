@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowRight, Eye, EyeOff, Loader2, PenLine, Plus } from "lucide-react";
 import Link from "next/link";
 import { ToggleGroup } from "radix-ui";
 import { useMemo, useState, useTransition } from "react";
@@ -36,6 +35,7 @@ import {
 } from "@/components/projects/slot-frame";
 import { ReadyMark } from "@/components/ready-mark";
 import { Button } from "@/components/ui/button";
+import { PencilSimpleIcon, Spinner } from "@/components/ui/icons";
 import type { BrandKit } from "@/domain/brand";
 import { colourTextWarning } from "@/domain/colour-text";
 import {
@@ -538,7 +538,7 @@ export function NewProjectFlow({
                 aria-label={`Edit ${p.name}`}
                 className="absolute top-3 right-3 rounded-pill bg-card p-1.5 text-on-surface-mid opacity-0 shadow-card transition group-hover/product:opacity-100 hover:text-foreground focus-visible:opacity-100"
               >
-                <PenLine className="size-3.5" />
+                <PencilSimpleIcon className="size-3.5" />
               </Link>
             </div>
           ))}
@@ -547,13 +547,10 @@ export function NewProjectFlow({
               type="button"
               data-testid="product-new"
               onClick={() => setCreating(true)}
-              className="flex flex-col justify-center gap-2 rounded-card bg-card p-5 text-left shadow-card transition-shadow hover:ring-1 hover:ring-primary"
+              className="flex flex-col gap-2 rounded-card bg-card p-5 text-left shadow-card transition-shadow hover:ring-1 hover:ring-primary"
             >
-              <span className="flex size-8 items-center justify-center rounded-pill bg-primary/10 text-primary">
-                <Plus className="size-4" />
-              </span>
-              <span className="font-serif text-lg leading-tight text-foreground">
-                New product
+              <span className="font-serif text-lg leading-tight text-primary">
+                Add a product
               </span>
               <span className="font-sans text-[0.8rem] leading-snug text-on-surface-mid">
                 Type it in, from a photo or a design file. No file format to
@@ -809,13 +806,12 @@ export function NewProjectFlow({
                                 />
                               ) : null}
                               <Button
-                                variant="ghost"
+                                variant="secondary"
                                 size="xs"
                                 className="self-start"
                                 data-testid={`plan-slot-${id}-switch`}
                                 onClick={() => toggleSlot(id)}
                               >
-                                {isOff ? <Eye /> : <EyeOff />}
                                 {isOff ? "Switch on" : "Switch off"}
                               </Button>
                             </div>
@@ -930,8 +926,8 @@ export function NewProjectFlow({
                 disabled={starting}
                 className="h-10 rounded-field px-5 font-semibold shadow-button"
               >
-                {starting ? <Loader2 className="animate-spin" /> : null}
-                Start project <ArrowRight />
+                {starting ? <Spinner /> : null}
+                Start project
               </Button>
             </div>
             {startError ? (
@@ -1049,9 +1045,7 @@ function ProjectLook({
         onStyle={(style) => style && onLook({ style })}
       />
       <p className={NOTE} data-testid="project-look-note">
-        {pending ? (
-          <Loader2 className="mr-1 inline size-3 animate-spin" />
-        ) : null}
+        {pending ? <Spinner className="mr-1 inline size-3" /> : null}
         Scenes and exact frames show {lookLabel(product, look)}
         {own
           ? `; the product's default stays ${colourOf(product, product.defaultColour).name}.`

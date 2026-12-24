@@ -1,15 +1,5 @@
 "use client";
 
-import {
-  ChevronDown,
-  ExternalLink,
-  Heart,
-  Loader2,
-  Plus,
-  Search,
-  Star,
-  X,
-} from "lucide-react";
 import { useState, useTransition } from "react";
 import {
   findShopsAction,
@@ -18,6 +8,14 @@ import {
   watchShopAction,
 } from "@/app/actions/shops";
 import { Button } from "@/components/ui/button";
+import {
+  ArrowUpRightIcon,
+  CaretDownIcon,
+  HeartIcon,
+  Spinner,
+  StarIcon,
+  XIcon,
+} from "@/components/ui/icons";
 import {
   type FavouredListing,
   moneyLabel,
@@ -176,10 +174,8 @@ export function OtherShops({
           disabled={pending || name.trim().length < 2}
         >
           {pending && found === null && name.trim().length >= 2 ? (
-            <Loader2 className="animate-spin" />
-          ) : (
-            <Search />
-          )}
+            <Spinner />
+          ) : null}
           Find
         </Button>
       </form>
@@ -204,7 +200,7 @@ export function OtherShops({
               data-testid="shop-found-close"
               onClick={() => setFound(null)}
             >
-              <X />
+              <XIcon />
             </Button>
           </div>
           {found.length === 0 ? (
@@ -242,7 +238,6 @@ export function OtherShops({
                   disabled={pending || watched.has(s.shopId)}
                   onClick={() => watch(s)}
                 >
-                  <Plus />{" "}
                   {s.shopId === yourShopId
                     ? "Yours"
                     : watched.has(s.shopId)
@@ -305,7 +300,7 @@ export function OtherShops({
                           <span className="min-w-0 [overflow-wrap:anywhere]">
                             {s.name}
                           </span>
-                          <ExternalLink className="size-3 flex-shrink-0 text-on-surface-dim group-hover/name:text-primary" />
+                          <ArrowUpRightIcon className="size-3 flex-shrink-0 text-on-surface-dim group-hover/name:text-primary" />
                         </a>
                         {yours ? (
                           <span className="rounded-badge bg-prov-recipe/10 px-1.5 py-px font-mono text-[0.6rem] text-prov-recipe">
@@ -360,7 +355,11 @@ export function OtherShops({
                       {reviewsLabel(s)}
                       {s.reviews?.average ? (
                         <span className="inline-flex items-center gap-0.5 font-normal text-[0.7rem] text-on-surface-mid">
-                          <Star className="size-3 fill-prov-brand text-prov-brand" />
+                          <StarIcon
+                            weight="fill"
+                            aria-label="Average rating"
+                            className="size-3 text-prov-brand"
+                          />
                           {s.reviews.average.toFixed(1)}
                         </span>
                       ) : null}
@@ -383,7 +382,7 @@ export function OtherShops({
                         aria-label={`${open === s.shopId ? "Hide" : "Show"} ${s.name}'s most favoured listings`}
                         onClick={() => toggle(s.shopId)}
                       >
-                        <ChevronDown
+                        <CaretDownIcon
                           className={`transition-transform ${open === s.shopId ? "rotate-180" : ""}`}
                         />
                         Top listings
@@ -400,7 +399,7 @@ export function OtherShops({
                           disabled={pending}
                           onClick={() => unwatch(s.shopId)}
                         >
-                          <X />
+                          <XIcon />
                         </Button>
                       )}
                     </div>
@@ -415,7 +414,7 @@ export function OtherShops({
                         sales only as a lifetime total, never per listing.
                       </span>
                       {shown === undefined ? (
-                        <Loader2 className="size-4 animate-spin text-on-surface-dim" />
+                        <Spinner className="size-4 text-on-surface-dim" />
                       ) : typeof shown === "string" ? (
                         <span className="font-mono text-[0.65rem] text-fail">
                           {shown}
@@ -448,7 +447,10 @@ export function OtherShops({
                                   {l.title}
                                 </span>
                                 <span className="inline-flex items-center gap-1 font-sans text-[0.68rem] text-on-surface-mid">
-                                  <Heart className="size-3" />
+                                  <HeartIcon
+                                    aria-label="Favourites"
+                                    className="size-3"
+                                  />
                                   {count(l.favourites)} ·{" "}
                                   {moneyLabel(l.price, l.currency)}
                                 </span>
@@ -481,7 +483,7 @@ export function OtherShops({
                   disabled={pending}
                   onClick={() => unwatch(f.shopId)}
                 >
-                  <X />
+                  <XIcon />
                 </Button>
               </li>
             ))}

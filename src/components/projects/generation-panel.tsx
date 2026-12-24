@@ -1,6 +1,5 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import {
@@ -12,6 +11,7 @@ import { UpdateProjectButton } from "@/components/projects/product-changed";
 import { ACTION } from "@/components/projects/studio-action";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Spinner } from "@/components/ui/icons";
 import { PanelButton } from "@/components/ui/panel-button";
 import { canAfford, fromMicros } from "@/domain/generation-cost";
 import { PROVIDERS_HREF } from "@/lib/setting-words";
@@ -393,7 +393,7 @@ export function GenerationPanel({
               onClick={generate}
               className="font-semibold shadow-button"
             >
-              {pending ? <Loader2 className="animate-spin" /> : null}
+              {pending ? <Spinner /> : null}
               Generate {estimate.count}
             </Button>
           </div>
