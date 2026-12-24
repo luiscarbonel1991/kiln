@@ -1,9 +1,9 @@
-import { CircleAlert, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { connection as dynamic } from "next/server";
 import { ProjectsHeader } from "@/components/projects/projects-header";
 import { DraftEditor } from "@/components/shops/draft-editor";
 import { DraftRules } from "@/components/shops/draft-rules";
+import { ArrowUpRightIcon, WarningCircleIcon } from "@/components/ui/icons";
 import { WRITE_LABEL, WRITE_STATUS, whenLabel } from "@/lib/drafts-view";
 import {
   type DraftDetail,
@@ -76,7 +76,8 @@ export default makerPage(async function DraftPage(
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-sans text-[0.8rem] font-semibold text-primary hover:underline"
               >
-                Open in Etsy&apos;s editor <ExternalLink className="size-3.5" />
+                Open in Etsy&apos;s editor{" "}
+                <ArrowUpRightIcon className="size-3.5" />
               </a>
             </div>
             <DraftRules />
@@ -132,7 +133,7 @@ export default makerPage(async function DraftPage(
             className="flex items-start gap-2 rounded-render border border-fail/40 bg-card px-4 py-3 font-sans text-sm text-foreground"
             role="alert"
           >
-            <CircleAlert className="mt-0.5 size-4 flex-shrink-0 text-fail" />
+            <WarningCircleIcon className="mt-0.5 size-4 flex-shrink-0 text-fail" />
             <span className="[overflow-wrap:anywhere]">{error}</span>
           </p>
         )}

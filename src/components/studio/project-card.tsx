@@ -1,8 +1,8 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { PencilSimpleIcon, TrashIcon } from "@/components/ui/icons";
 import type { Phase, ProjectSummary } from "@/domain/persisted-project";
 import { isRenderableUrl } from "@/lib/asset-url";
 import { gradientForSeed, hashSeed } from "@/lib/gradient";
@@ -125,7 +125,7 @@ export function ProjectCard({
           data-testid={`project-${summary.id}-rename`}
           className="flex size-7 items-center justify-center rounded-pill bg-card/90 text-on-surface-mid shadow-render transition hover:text-foreground"
         >
-          <Pencil className="size-3.5" />
+          <PencilSimpleIcon className="size-3.5" />
         </button>
         <button
           type="button"
@@ -134,7 +134,7 @@ export function ProjectCard({
           data-testid={`project-${summary.id}-delete`}
           className="flex size-7 items-center justify-center rounded-pill bg-card/90 text-on-surface-mid shadow-render transition hover:text-destructive"
         >
-          <Trash2 className="size-3.5" />
+          <TrashIcon className="size-3.5" />
         </button>
       </div>
 

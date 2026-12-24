@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { analyzeMaster } from "@/app/actions/analyze";
 import {
@@ -138,7 +137,7 @@ export function AnalysisPhase({ master }: { master: MasterAsset }) {
               type="button"
               onClick={() => setAttempt((n) => n + 1)}
               data-testid="analysis-retry"
-              className="mt-3 inline-flex items-center gap-2 rounded-field bg-primary px-4 py-2 font-sans text-sm font-semibold text-primary-foreground shadow-button"
+              className="mt-3 inline-flex items-center rounded-field bg-primary px-4 py-2 font-sans text-sm font-semibold text-primary-foreground shadow-button"
             >
               Try again
             </button>
@@ -200,9 +199,9 @@ export function AnalysisPhase({ master }: { master: MasterAsset }) {
               type="button"
               onClick={goToPlanning}
               data-testid="analysis-continue"
-              className="inline-flex w-fit items-center gap-2 rounded-field bg-primary px-5 py-[11px] font-sans text-sm font-semibold text-primary-foreground shadow-button transition-colors hover:bg-primary/90"
+              className="inline-flex w-fit items-center rounded-field bg-primary px-5 py-[11px] font-sans text-sm font-semibold text-primary-foreground shadow-button transition-colors hover:bg-primary/90"
             >
-              Continue to planning <ArrowRight className="size-[15px]" />
+              Continue to planning
             </button>
           </div>
         ) : null}

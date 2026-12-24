@@ -1,6 +1,5 @@
 "use client";
 
-import { Check, Copy, KeyRound, Loader2, Plus } from "lucide-react";
 import { useState, useTransition } from "react";
 import {
   createAccessTokenAction,
@@ -8,6 +7,7 @@ import {
   setTokenSpendAction,
 } from "@/app/actions/access-tokens";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/icons";
 import { Switch } from "@/components/ui/switch";
 import type { AccessTokenView } from "@/server/access-tokens";
 
@@ -89,7 +89,7 @@ export function AccessTokens({ tokens }: { tokens: AccessTokenView[] }) {
           data-testid="token-create"
           disabled={pending || !name.trim()}
         >
-          {pending ? <Loader2 className="animate-spin" /> : <Plus />}
+          {pending ? <Spinner /> : null}
           Make a token
         </Button>
       </form>
@@ -130,7 +130,6 @@ export function AccessTokens({ tokens }: { tokens: AccessTokenView[] }) {
                 setCopied(true);
               }}
             >
-              {copied ? <Check /> : <Copy />}
               {copied ? "Copied" : "Copy"}
             </Button>
             <Button
@@ -156,7 +155,6 @@ export function AccessTokens({ tokens }: { tokens: AccessTokenView[] }) {
               key={t.id}
               className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border-soft py-3 last:border-b-0"
             >
-              <KeyRound className="size-3.5 text-on-surface-dim" />
               <div className="min-w-0 flex-1">
                 <div className="font-sans text-sm font-semibold text-foreground">
                   {t.name}

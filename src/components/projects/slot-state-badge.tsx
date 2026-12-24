@@ -1,4 +1,3 @@
-import { Check } from "lucide-react";
 import type { SlotView } from "@/domain/plan";
 import { cn } from "@/lib/utils";
 
@@ -49,9 +48,6 @@ export function SlotStateBadge({ view }: { view: SlotView }) {
         style.className,
       )}
     >
-      {view.state === "approved" && !view.failed ? (
-        <Check className="size-2.5" />
-      ) : null}
       {style.label}
     </span>
   );

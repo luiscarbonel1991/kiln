@@ -1,13 +1,7 @@
 "use client";
 
-import {
-  AlertTriangle,
-  Calculator,
-  ChevronDown,
-  RotateCcw,
-  Save,
-} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { CaretDownIcon, WarningIcon } from "@/components/ui/icons";
 import { OptionSelect } from "@/components/ui/option-select";
 import { cn } from "@/lib/utils";
 import {
@@ -160,10 +154,10 @@ export function CostPanel({ vectorUrl }: { vectorUrl: string }) {
         onClick={toggle}
         className="flex w-full items-center gap-1.5 px-4 py-3 font-sans text-xs font-medium text-prov-recipe"
       >
-        <ChevronDown
+        <CaretDownIcon
           className={cn("size-3.5 transition-transform", open && "rotate-180")}
         />
-        <Calculator className="size-3.5" /> Cost &amp; price
+        Cost &amp; price
         {price ? (
           <span className="ml-auto font-mono text-[0.6875rem] text-foreground">
             {money(price.unitPrice)}
@@ -187,9 +181,9 @@ export function CostPanel({ vectorUrl }: { vectorUrl: string }) {
               <button
                 type="button"
                 onClick={() => void fetchGeometry()}
-                className="flex items-center gap-1 font-sans text-[0.6875rem] font-semibold text-primary"
+                className="flex items-center font-sans text-[0.6875rem] font-semibold text-primary"
               >
-                <RotateCcw className="size-2.5" /> Retry
+                Retry
               </button>
             </div>
           ) : null}
@@ -270,7 +264,7 @@ export function CostPanel({ vectorUrl }: { vectorUrl: string }) {
 
               {!price.fitsOnSheet ? (
                 <p className="flex items-start gap-1.5 rounded-field bg-fail/10 px-3 py-2 font-sans text-[0.6875rem] text-fail">
-                  <AlertTriangle className="mt-0.5 size-3 flex-shrink-0" />
+                  <WarningIcon className="mt-0.5 size-3 flex-shrink-0" />
                   <span>
                     Larger than the {material.name} sheet — billed across{" "}
                     {Math.ceil(price.sheetsPerUnit)} sheets. Reduce the size or
@@ -359,7 +353,7 @@ export function CostPanel({ vectorUrl }: { vectorUrl: string }) {
                   onClick={() => setShopOpen((v) => !v)}
                   className="flex w-full items-center gap-1.5 px-2.5 py-1.5 font-mono text-[0.5625rem] uppercase tracking-[0.1em] text-on-surface-dim"
                 >
-                  <ChevronDown
+                  <CaretDownIcon
                     className={cn(
                       "size-3 transition-transform",
                       shopOpen && "rotate-180",
@@ -424,9 +418,8 @@ export function CostPanel({ vectorUrl }: { vectorUrl: string }) {
                       type="button"
                       onClick={() => void saveDefaults()}
                       disabled={saveState !== "idle"}
-                      className="flex items-center justify-center gap-1.5 rounded-field bg-primary px-3 py-1.5 font-sans text-[0.6875rem] font-semibold text-primary-foreground transition-opacity disabled:opacity-60"
+                      className="flex items-center justify-center rounded-field bg-primary px-3 py-1.5 font-sans text-[0.6875rem] font-semibold text-primary-foreground transition-opacity disabled:opacity-60"
                     >
-                      <Save className="size-3" />
                       {saveState === "saved"
                         ? "Saved as your defaults"
                         : saveState === "saving"

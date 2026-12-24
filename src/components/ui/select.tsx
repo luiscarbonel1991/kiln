@@ -1,8 +1,8 @@
 "use client";
 
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { Select as SelectPrimitive } from "radix-ui";
 import type * as React from "react";
+import { CaretDownIcon, CaretUpIcon, CheckIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
 function Select({
@@ -50,7 +50,7 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDownIcon className="pointer-events-none size-3.5 shrink-0 text-on-surface-mid" />
+        <CaretDownIcon className="pointer-events-none size-3.5 shrink-0 text-on-surface-mid" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -142,7 +142,7 @@ function SelectScrollUpButton({
       )}
       {...props}
     >
-      <ChevronUpIcon className="size-3.5" />
+      <CaretUpIcon className="size-3.5" />
     </SelectPrimitive.ScrollUpButton>
   );
 }
@@ -160,7 +160,7 @@ function SelectScrollDownButton({
       )}
       {...props}
     >
-      <ChevronDownIcon className="size-3.5" />
+      <CaretDownIcon className="size-3.5" />
     </SelectPrimitive.ScrollDownButton>
   );
 }

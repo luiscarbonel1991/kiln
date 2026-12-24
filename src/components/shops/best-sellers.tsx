@@ -1,9 +1,9 @@
-import { ChevronDown, ExternalLink, ImagePlus, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { LeaveOut } from "@/components/shops/leave-out";
 import { ListingThumb } from "@/components/shops/listing-thumb";
 import { Segmented } from "@/components/shops/segmented";
 import { Button } from "@/components/ui/button";
+import { ArrowUpRightIcon, CaretDownIcon } from "@/components/ui/icons";
 import {
   moneyLabel,
   RANK_BY,
@@ -87,14 +87,16 @@ export function BestSellers({
             }))}
           />
         </div>
-        <Link
-          href={shopsHref(query, { fresh: true })}
-          scroll={false}
+        <Button
+          asChild
+          size="sm"
+          variant="secondary"
           data-testid="best-sellers-read-again"
-          className="inline-flex h-7 items-center gap-1.5 rounded-field px-2 font-sans text-[0.78rem] font-semibold text-on-surface-mid transition-colors hover:text-foreground"
         >
-          <RefreshCw className="size-3.5" /> Read again
-        </Link>
+          <Link href={shopsHref(query, { fresh: true })} scroll={false}>
+            Read again
+          </Link>
+        </Button>
       </div>
 
       <dl
@@ -158,7 +160,7 @@ export function BestSellers({
                 className="flex cursor-pointer list-none items-center justify-center gap-1.5 px-4 py-2.5 font-sans text-[0.78rem] font-semibold text-on-surface-mid transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden"
                 data-testid="best-sellers-more"
               >
-                <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
+                <CaretDownIcon className="size-3.5 transition-transform group-open:rotate-180" />
                 <span className="group-open:hidden">
                   Show the other {rest.length}
                 </span>
@@ -216,7 +218,7 @@ function Row({ row, rank, by }: { row: BestSeller; rank: number; by: RankBy }) {
           <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">
             {row.title}
           </span>
-          <ExternalLink className="mt-0.5 size-3 flex-shrink-0 text-on-surface-dim group-hover/title:text-primary" />
+          <ArrowUpRightIcon className="mt-0.5 size-3 flex-shrink-0 text-on-surface-dim group-hover/title:text-primary" />
         </a>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-[0.72rem] text-on-surface-mid">
           <span className="sm:hidden">
@@ -279,7 +281,7 @@ function Row({ row, rank, by }: { row: BestSeller; rank: number; by: RankBy }) {
             <Link
               href={`/projects/new?listing=${encodeURIComponent(row.url)}&title=${encodeURIComponent(row.title)}`}
             >
-              <ImagePlus /> Refresh photos
+              Refresh photos
             </Link>
           </Button>
         )}
@@ -302,7 +304,7 @@ function SetAside({ rows }: { rows: BestSeller[] }) {
           <span className="font-semibold text-foreground">Set aside</span> ·{" "}
           {rows.length} {rows.length === 1 ? "listing" : "listings"} not ranked
         </span>
-        <ChevronDown className="size-4 text-on-surface-mid transition-transform group-open:rotate-180" />
+        <CaretDownIcon className="size-4 text-on-surface-mid transition-transform group-open:rotate-180" />
       </summary>
       <p className="px-4 pb-3 font-sans text-[0.75rem] leading-relaxed text-on-surface-mid">
         Made for one buyer (a custom order or an upgrade), no longer on Etsy, or

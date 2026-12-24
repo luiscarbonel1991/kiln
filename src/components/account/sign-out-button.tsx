@@ -1,7 +1,7 @@
 "use client";
 
-import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { SignOutIcon } from "@/components/ui/icons";
 import { authClient } from "@/lib/auth-client";
 
 export function SignOutButton() {
@@ -19,7 +19,7 @@ export function SignOutButton() {
       }}
       className="inline-flex size-7 items-center justify-center rounded-field text-on-surface-mid transition-colors hover:text-foreground"
     >
-      <LogOut className="size-3.5" />
+      <SignOutIcon className="size-3.5" />
     </button>
   );
 }

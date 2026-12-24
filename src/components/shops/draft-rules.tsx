@@ -1,4 +1,3 @@
-import { Plug, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export const CONNECT_HREF = "/api/shops/etsy/connect";
@@ -11,7 +10,6 @@ export function DraftRules() {
       className="flex items-start gap-2 rounded-render border border-prov-recipe/30 bg-card px-4 py-3 font-sans text-[0.8rem] leading-relaxed text-foreground"
       data-testid="draft-rules"
     >
-      <ShieldCheck className="mt-0.5 size-4 flex-shrink-0 text-prov-recipe" />
       <span>
         Kiln makes and changes drafts only, after your click. It never publishes
         and never deletes a listing: a draft goes live when you publish it in
@@ -41,9 +39,7 @@ export function AllowDrafts({ shopName }: { shopName: string }) {
         size="sm"
         className="self-start"
       >
-        <a href={CONNECT_HREF}>
-          <Plug /> Allow drafts
-        </a>
+        <a href={CONNECT_HREF}>Allow drafts</a>
       </Button>
     </div>
   );

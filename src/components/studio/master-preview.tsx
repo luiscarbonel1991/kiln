@@ -1,6 +1,5 @@
 "use client";
 
-import { ImageIcon } from "lucide-react";
 import { ZoomableImage } from "@/components/studio/zoomable-image";
 import type { MasterAsset } from "@/domain/master-asset";
 import { isRenderableUrl } from "@/lib/asset-url";
@@ -31,8 +30,7 @@ export function MasterPreview({
       {scanning ? (
         <div className="pointer-events-none absolute inset-x-0 h-0.5 animate-scan bg-card/85 shadow-[0_0_14px_rgba(255,253,249,0.9)]" />
       ) : null}
-      <span className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-1.5 rounded-pill bg-card/90 px-2.5 py-1 font-mono text-[0.6875rem] text-foreground">
-        <ImageIcon className="size-3" />
+      <span className="pointer-events-none absolute bottom-3 left-3 flex items-center rounded-pill bg-card/90 px-2.5 py-1 font-mono text-[0.6875rem] text-foreground">
         {master.origin === "upload"
           ? "uploaded"
           : master.origin === "product"

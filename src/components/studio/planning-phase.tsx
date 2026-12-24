@@ -1,6 +1,5 @@
 "use client";
 
-import { ImageIcon, Loader2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { proposeVariants } from "@/app/actions/art-direct";
 import { DegradedNotice } from "@/components/studio/degraded-notice";
@@ -9,6 +8,7 @@ import {
   parseHexList,
 } from "@/components/studio/palette-swatches";
 import { ProvenanceBadge } from "@/components/studio/provenance-badge";
+import { Spinner } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import type { FieldKey } from "@/domain/cascade";
 import type { MasterAsset } from "@/domain/master-asset";
@@ -210,8 +210,7 @@ export function PlanningPhase({ master }: { master: MasterAsset }) {
             <div className="font-sans text-sm font-semibold text-foreground">
               Recipe context
             </div>
-            <div className="flex items-center gap-1.5 font-mono text-[0.6875rem] text-on-surface-dim">
-              <ImageIcon className="size-3" />
+            <div className="flex items-center font-mono text-[0.6875rem] text-on-surface-dim">
               base: {master.origin}
             </div>
           </div>
@@ -293,13 +292,10 @@ export function PlanningPhase({ master }: { master: MasterAsset }) {
         >
           {busy ? (
             <>
-              <Loader2 className="size-[15px] animate-spin" /> Directing
-              variants…
+              <Spinner className="size-[15px]" /> Directing variants…
             </>
           ) : (
-            <>
-              <Sparkles className="size-[15px]" /> Generate variants
-            </>
+            "Generate variants"
           )}
         </button>
       </div>

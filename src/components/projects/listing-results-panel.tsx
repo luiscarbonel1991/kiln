@@ -1,6 +1,5 @@
 "use client";
 
-import { Loader2, PenLine, Plus, Save, Store, X } from "lucide-react";
 import { useState, useTransition } from "react";
 import {
   readFromShopAction,
@@ -10,6 +9,7 @@ import {
   setLiveOnAction,
 } from "@/app/actions/listing-results";
 import { Button } from "@/components/ui/button";
+import { ArrowUpRightIcon, Spinner } from "@/components/ui/icons";
 import {
   changeLabel,
   daysIn,
@@ -169,18 +169,21 @@ export function ListingResultsPanel({
                 href={listingUrl ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-w-0 truncate font-sans text-sm font-semibold text-primary hover:underline"
+                className="inline-flex min-w-0 items-center gap-1 font-sans text-sm font-semibold text-primary hover:underline"
               >
-                Live listing{listingId ? ` ${listingId}` : ""} ↗
+                <span className="truncate">
+                  Live listing{listingId ? ` ${listingId}` : ""}
+                </span>
+                <ArrowUpRightIcon className="size-3 flex-shrink-0" />
               </a>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="xs"
                 aria-label="Change the listing address"
                 data-testid={`${testId}-url-edit`}
                 onClick={() => setEditingUrl(true)}
               >
-                <PenLine /> Change
+                Change
               </Button>
             </div>
           )}
@@ -481,7 +484,7 @@ function ReadCard({
               onClick={save}
               className="font-semibold shadow-button"
             >
-              {pending ? <Loader2 className="animate-spin" /> : <Save />}
+              {pending ? <Spinner /> : null}
               Keep
             </Button>
             <Button
@@ -515,56 +518,56 @@ function ReadCard({
           <span className="font-mono text-[0.62rem] text-on-surface-dim">
             {taken.source}, read {dayLabel(taken.readOn)}
           </span>
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5">
             <Button
-              variant="ghost"
+              variant="outline"
               size="xs"
               data-testid={`${testId}-edit`}
               onClick={() => setOpen(true)}
             >
-              <PenLine /> Edit
+              Edit
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               size="xs"
               data-testid={`${testId}-remove`}
               disabled={pending}
               onClick={() => onSave(read.key, null)}
             >
-              <X /> Remove
+              Remove
             </Button>
             {shop ? (
               <Button
-                variant="ghost"
+                variant="outline"
                 size="xs"
                 data-testid={`${testId}-shop`}
                 disabled={pending}
                 onClick={() => onShop(read.key)}
               >
-                <Store /> Read again
+                Read again
               </Button>
             ) : null}
           </div>
         </>
       ) : (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           <Button
-            variant="ghost"
+            variant="outline"
             size="xs"
             data-testid={`${testId}-type`}
             onClick={() => setOpen(true)}
           >
-            <Plus /> Type the numbers
+            Type the numbers
           </Button>
           {shop ? (
             <Button
-              variant="ghost"
+              variant="outline"
               size="xs"
               data-testid={`${testId}-shop`}
               disabled={pending}
               onClick={() => onShop(read.key)}
             >
-              <Store /> Read from {shop}
+              Read from {shop}
             </Button>
           ) : null}
         </div>

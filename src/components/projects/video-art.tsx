@@ -1,6 +1,5 @@
 "use client";
 
-import { Film } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { isRenderableUrl, isVideoUrl } from "@/lib/asset-url";
 import { gradientForPrompt } from "@/lib/gradient";
@@ -49,8 +48,7 @@ export function VideoArt({
         />
       ) : null}
       {still ? null : (
-        <span className="relative flex flex-col items-center gap-1 rounded-field bg-card/85 px-3 py-2 text-center font-mono text-[0.6rem] leading-snug text-on-surface-mid">
-          <Film className="size-4 text-foreground" />
+        <span className="relative flex flex-col items-center rounded-field bg-card/85 px-3 py-2 text-center font-mono text-[0.6rem] leading-snug text-on-surface-mid">
           {caption}
         </span>
       )}

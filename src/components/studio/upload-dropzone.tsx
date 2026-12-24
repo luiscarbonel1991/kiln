@@ -1,12 +1,12 @@
 "use client";
 
-import { Loader2, Upload } from "lucide-react";
 import { useId, useState } from "react";
 import { uploadMasterImage } from "@/app/actions/upload";
 import {
   ACCEPTED_IMAGE_MIME,
   MAX_UPLOAD_BYTES,
 } from "@/components/studio/constants";
+import { Spinner, UploadSimpleIcon } from "@/components/ui/icons";
 import { masterAssetFromUpload } from "@/lib/master-asset";
 import { cn } from "@/lib/utils";
 import { useProject } from "@/store/project";
@@ -77,9 +77,9 @@ export function UploadDropzone() {
       >
         <span className="flex size-[72px] items-center justify-center rounded-render bg-foreground shadow-render">
           {uploading ? (
-            <Loader2 className="size-7 animate-spin text-background" />
+            <Spinner className="size-7 text-background" />
           ) : (
-            <Upload className="size-7 text-background" />
+            <UploadSimpleIcon className="size-7 text-background" />
           )}
         </span>
         <span className="text-center">

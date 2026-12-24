@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Controller,
@@ -30,6 +29,7 @@ import {
   FieldSet,
   FieldTitle,
 } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { ProviderId } from "@/domain/model-defaults";
@@ -351,7 +351,7 @@ function KeyFormFrame({
           disabled={pending}
           data-testid={`${provider}-key-submit`}
         >
-          {pending ? <Loader2 className="animate-spin" /> : null}
+          {pending ? <Spinner /> : null}
           {submit}
         </Button>
         <Button

@@ -1,7 +1,7 @@
-import { CircleAlert, ExternalLink, Plug, Store } from "lucide-react";
 import Link from "next/link";
 import { DisconnectShop } from "@/components/shops/disconnect-shop";
 import { Button } from "@/components/ui/button";
+import { ArrowUpRightIcon, WarningCircleIcon } from "@/components/ui/icons";
 import type { EtsySetup, ShopConnectionView } from "@/server/shop-connection";
 
 const NOTE = "font-sans text-[0.8rem] leading-relaxed text-on-surface-mid";
@@ -82,7 +82,6 @@ export function EtsyConnection({
     return (
       <div className="flex flex-col gap-3" data-testid="etsy-connected">
         <div className="flex flex-wrap items-center gap-2 font-sans text-sm text-foreground">
-          <Store className="size-4 text-prov-recipe" />
           <span>
             Connected:{" "}
             <a
@@ -92,7 +91,7 @@ export function EtsyConnection({
               className="inline-flex items-center gap-1 font-semibold hover:text-primary"
             >
               {connection.shopName}
-              <ExternalLink className="size-3 text-on-surface-dim" />
+              <ArrowUpRightIcon className="size-3 text-on-surface-dim" />
             </a>
           </span>
           <span className="font-mono text-[0.65rem] text-on-surface-dim">
@@ -131,7 +130,7 @@ export function EtsyConnection({
     <div className="flex flex-col gap-3" data-testid="etsy-connect">
       {connection?.needsReconnect ? (
         <p className="flex items-start gap-2 font-sans text-[0.8rem] text-foreground">
-          <CircleAlert className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
+          <WarningCircleIcon className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
           Etsy no longer accepts Kiln&apos;s access to {connection.shopName}{" "}
           (revoked, or unused for 90 days): connect it again.
         </p>
@@ -149,7 +148,7 @@ export function EtsyConnection({
         data-testid="etsy-connect-button"
       >
         <a href={CONNECT_HREF}>
-          <Plug /> {connection ? "Connect again" : "Connect your Etsy shop"}
+          {connection ? "Connect again" : "Connect your Etsy shop"}
         </a>
       </Button>
       {setup.mode === "live" && setup.redirectUri ? (

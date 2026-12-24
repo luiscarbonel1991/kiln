@@ -38,9 +38,9 @@ export function RecentProjects({ onViewAll }: { onViewAll?: () => void }) {
             type="button"
             onClick={onViewAll}
             data-testid="recent-projects-view-all"
-            className="rounded-pill font-mono text-[0.6875rem] text-on-surface-mid transition-colors hover:text-foreground"
+            className="font-sans text-[0.8rem] font-semibold text-primary hover:underline"
           >
-            View all {projects.length} →
+            View all {projects.length}
           </button>
         ) : (
           <span className="font-mono text-[0.6875rem] text-on-surface-dim">

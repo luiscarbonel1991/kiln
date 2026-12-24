@@ -1,6 +1,5 @@
 "use client";
 
-import { CircleAlert, Ellipsis, KeyRound, Loader2, Plus } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState, useTransition } from "react";
 import {
@@ -16,6 +15,11 @@ import {
 } from "@/components/settings/provider-key-form";
 import { LastCall } from "@/components/settings/provider-lines";
 import { Button } from "@/components/ui/button";
+import {
+  DotsThreeIcon,
+  Spinner,
+  WarningCircleIcon,
+} from "@/components/ui/icons";
 import { MenuRoot, MenuTrigger } from "@/components/ui/menu";
 import { firstName } from "@/lib/first-name";
 import type { KeyAnswer } from "@/lib/provider-key-forms";
@@ -89,7 +93,7 @@ export function KeySaid({
     >
       {checking ? (
         <>
-          <Loader2 className="size-3 flex-shrink-0 animate-spin" />
+          <Spinner className="size-3 flex-shrink-0" />
           Checking…
         </>
       ) : (
@@ -229,7 +233,6 @@ export function ProviderKeys({
         className="flex items-start gap-2 font-sans text-[0.8rem] leading-snug text-on-surface-mid"
         data-testid={`provider-${provider}-key`}
       >
-        <KeyRound className="mt-0.5 size-3.5 flex-shrink-0" />
         {mock ? MOCK_CALLS_LINE : card.ownCalls}
       </div>
       {!mock && card.envNote ? (
@@ -271,7 +274,7 @@ export function ProviderKeys({
                         disabled={pending}
                         className="relative shrink-0 text-on-surface-mid after:absolute after:-inset-2"
                       >
-                        <Ellipsis />
+                        <DotsThreeIcon />
                       </Button>
                     </MenuTrigger>
                     <DropdownMenu.Portal>
@@ -335,7 +338,7 @@ export function ProviderKeys({
               {/* A mock run calls nothing: no call to speak of, no alarm. */}
               {mock ? null : row.line ? (
                 <div className="flex items-start gap-2 font-sans text-[0.8rem] leading-snug text-foreground">
-                  <CircleAlert className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
+                  <WarningCircleIcon className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {row.line}
                   </span>
@@ -344,7 +347,7 @@ export function ProviderKeys({
               {/* A rejected key is said by the row's line, once. */}
               {!mock && row.lastError && !row.keyRejected ? (
                 <div className="flex items-start gap-2 font-sans text-[0.8rem] leading-snug text-foreground">
-                  <CircleAlert className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
+                  <WarningCircleIcon className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {row.lastError.message}{" "}
                     <span className="font-mono text-[0.65rem] text-on-surface-dim">
@@ -432,7 +435,6 @@ export function ProviderKeys({
           data-testid={`provider-${provider}-add`}
           onClick={() => show({ form: "add" })}
         >
-          <Plus />
           Add {article(label)} {label} key
         </Button>
       )}

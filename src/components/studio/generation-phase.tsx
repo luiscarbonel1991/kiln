@@ -1,6 +1,5 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import { useEffect } from "react";
 import { RanOnNotice } from "@/components/studio/degraded-notice";
 import { GenerationCard } from "@/components/studio/generation-card";
@@ -66,8 +65,7 @@ export function GenerationPhase({
             data-testid="regenerate-unlocked"
             className="inline-flex flex-shrink-0 items-center gap-2 rounded-field bg-primary px-4 py-2.5 font-sans text-[0.84375rem] font-semibold text-primary-foreground shadow-button transition-colors hover:bg-primary/90 disabled:opacity-50"
           >
-            <RefreshCw className="size-3.5" /> Regenerate{" "}
-            {plural(unlocked.length, "unlocked card")}
+            Regenerate {plural(unlocked.length, "unlocked card")}
             <span className="font-mono text-[0.7rem] font-normal opacity-80">
               {total ? estimateHint(total) : "no pinned price"}
             </span>

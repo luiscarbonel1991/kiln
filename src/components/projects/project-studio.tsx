@@ -1,6 +1,5 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { Tabs } from "radix-ui";
 import {
@@ -11,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { CaretLeftIcon, CaretRightIcon } from "@/components/ui/icons";
 import type { StudioPlace, StudioTabKey } from "@/lib/studio-place";
 import { cn } from "@/lib/utils";
 
@@ -380,7 +380,7 @@ export function ProjectStudio({
                   testId={`studio-previous-${d.id}`}
                   onClick={() => step(-1)}
                 >
-                  <ChevronLeft />
+                  <CaretLeftIcon />
                 </StepButton>
                 <div className="min-h-0 min-w-0 flex-1 studio:h-full">
                   {d.frames.map((f) => (
@@ -399,7 +399,7 @@ export function ProjectStudio({
                   testId={`studio-next-${d.id}`}
                   onClick={() => step(1)}
                 >
-                  <ChevronRight />
+                  <CaretRightIcon />
                 </StepButton>
               </div>
               <div className="min-h-0 min-w-0 studio:col-start-2 studio:row-span-2 studio:row-start-1">

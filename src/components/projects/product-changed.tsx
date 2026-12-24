@@ -1,9 +1,9 @@
 "use client";
 
-import { Loader2, RefreshCw } from "lucide-react";
 import { useState, useTransition } from "react";
 import { updateProjectProductAction } from "@/app/actions/board";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/icons";
 
 // Brings the project up to its product's current version (free: no model
 // call). The same button sits on the board's banner and in the generate
@@ -35,7 +35,7 @@ export function UpdateProjectButton({
           })
         }
       >
-        {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+        {pending ? <Spinner /> : null}
         Update the project · free
       </Button>
       {error ? (

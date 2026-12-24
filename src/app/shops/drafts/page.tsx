@@ -1,10 +1,14 @@
-import { ArrowRight, CircleAlert, ExternalLink, FilePlus2 } from "lucide-react";
 import Link from "next/link";
 import { connection as dynamic } from "next/server";
 import { ProjectsHeader } from "@/components/projects/projects-header";
 import { AllowDrafts, DraftRules } from "@/components/shops/draft-rules";
 import { EtsyConnection } from "@/components/shops/etsy-connection";
 import { ListingThumb } from "@/components/shops/listing-thumb";
+import {
+  ArrowUpRightIcon,
+  CaretRightIcon,
+  WarningCircleIcon,
+} from "@/components/ui/icons";
 import { hasDatabase } from "@/lib/db";
 import { priceLabel, whenLabel } from "@/lib/drafts-view";
 import { CATALOG } from "@/lib/recipes";
@@ -97,7 +101,7 @@ export default makerPage(async function DraftsPage(maker: CurrentMaker) {
                   className="flex items-start gap-2 font-sans text-[0.8rem] text-foreground"
                   role="alert"
                 >
-                  <CircleAlert className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
+                  <WarningCircleIcon className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {error}
                   </span>
@@ -150,7 +154,8 @@ export default makerPage(async function DraftsPage(maker: CurrentMaker) {
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 font-sans text-[0.75rem] font-semibold text-on-surface-mid hover:text-foreground"
                       >
-                        Etsy&apos;s editor <ExternalLink className="size-3" />
+                        Etsy&apos;s editor{" "}
+                        <ArrowUpRightIcon className="size-3" />
                       </a>
                     </li>
                   ))}
@@ -197,7 +202,6 @@ export default makerPage(async function DraftsPage(maker: CurrentMaker) {
                         href={`/shops/drafts/new?project=${p.projectId}&destination=${p.destinationId}`}
                         className="flex items-center gap-3 rounded-render bg-surface-soft px-4 py-3 font-sans text-[0.85rem] text-foreground transition-colors hover:bg-secondary"
                       >
-                        <FilePlus2 className="size-4 flex-shrink-0 text-primary" />
                         <span className="min-w-0 flex-1 truncate">
                           {p.name}
                           <span className="text-on-surface-mid">
@@ -206,7 +210,7 @@ export default makerPage(async function DraftsPage(maker: CurrentMaker) {
                             {whenLabel(p.updatedAt)}
                           </span>
                         </span>
-                        <ArrowRight className="size-4 flex-shrink-0 text-on-surface-dim" />
+                        <CaretRightIcon className="size-4 flex-shrink-0 text-on-surface-dim" />
                       </Link>
                     </li>
                   ))}

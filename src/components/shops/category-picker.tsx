@@ -1,6 +1,5 @@
 "use client";
 
-import { Search } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 
@@ -55,17 +54,13 @@ export function CategoryPicker({
           <label htmlFor={id} className="sr-only">
             Search Etsy&apos;s categories
           </label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-on-surface-dim" />
-            <Input
-              id={id}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search Etsy's categories: coasters, wall décor…"
-              className="pl-8"
-              data-testid="draft-category-search"
-            />
-          </div>
+          <Input
+            id={id}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search Etsy's categories: coasters, wall décor…"
+            data-testid="draft-category-search"
+          />
           {matches.length > 0 ? (
             <ul className="flex flex-col overflow-hidden rounded-render border border-border-soft bg-card">
               {matches.map((c) => (

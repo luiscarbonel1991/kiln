@@ -1,10 +1,10 @@
 "use client";
 
-import { Loader2, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { renameProjectAction } from "@/app/actions/project";
 import { Button } from "@/components/ui/button";
+import { PencilSimpleIcon, Spinner } from "@/components/ui/icons";
 
 const TITLE =
   "font-serif text-[1.5rem] font-semibold leading-tight studio:text-[1.625rem] text-foreground";
@@ -67,7 +67,7 @@ export function ProjectTitle({
           data-testid="project-rename"
           className="flex size-7 items-center justify-center rounded-pill text-on-surface-dim transition hover:bg-secondary hover:text-foreground"
         >
-          <Pencil className="size-3.5" />
+          <PencilSimpleIcon className="size-3.5" />
         </button>
       </div>
     );
@@ -95,7 +95,7 @@ export function ProjectTitle({
           onClick={save}
           disabled={pending || draft.trim().length === 0}
         >
-          {pending ? <Loader2 className="animate-spin" /> : null}
+          {pending ? <Spinner /> : null}
           Save
         </Button>
         <Button

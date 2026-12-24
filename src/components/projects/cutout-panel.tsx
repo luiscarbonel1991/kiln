@@ -1,10 +1,10 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type CSSProperties, useEffect, useState, useTransition } from "react";
 import { cutOutPhotoAction } from "@/app/actions/products";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/icons";
 import {
   type CutoutView,
   cutoutPanel,
@@ -194,7 +194,7 @@ export function CutoutPanel({
           className={`${readable === false ? `${LINE} text-fail` : NOTE} flex items-start gap-2`}
         >
           {waiting ? (
-            <Loader2
+            <Spinner
               aria-hidden
               className="mt-0.5 size-3.5 shrink-0 animate-spin"
             />
@@ -222,7 +222,7 @@ export function CutoutPanel({
           disabled={waiting || asking}
           onClick={ask}
         >
-          {asking ? <Loader2 className="animate-spin" /> : null}
+          {asking ? <Spinner /> : null}
           {button.label}
         </Button>
       ) : null}

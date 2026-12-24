@@ -5,7 +5,6 @@ import {
   DefaultChatTransport,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
-import { ArrowUp, Loader2, Plus, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -21,6 +20,7 @@ import { ChatMessage } from "@/components/chat/chat-parts";
 import { sentMessage } from "@/components/chat/chat-request";
 import { money, spentLine, textMicros } from "@/components/chat/chat-spend";
 import { Button } from "@/components/ui/button";
+import { ArrowUpIcon, Spinner, StopIcon, XIcon } from "@/components/ui/icons";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -166,7 +166,7 @@ export function ChatPanel({
         <div className="flex shrink-0 items-center gap-1">
           {!fresh ? (
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               data-testid="chat-new"
               onClick={() => {
@@ -174,8 +174,7 @@ export function ChatPanel({
                 setSessionId(null);
               }}
             >
-              <Plus />
-              New
+              New chat
             </Button>
           ) : null}
           {closeHref ? (
@@ -186,7 +185,7 @@ export function ChatPanel({
               data-testid="chat-close"
               className="inline-flex size-7 items-center justify-center rounded-field text-on-surface-mid transition-colors hover:text-foreground"
             >
-              <X className="size-4" />
+              <XIcon className="size-4" />
             </Link>
           ) : null}
         </div>
@@ -432,7 +431,7 @@ function Conversation({
               ))}
               {busy ? (
                 <div className="flex items-center gap-2 font-mono text-[0.68rem] text-on-surface-dim">
-                  <Loader2 className="size-3 animate-spin" />
+                  <Spinner className="size-3" />
                   {catchingUp ? "a turn is still running" : "working"}
                 </div>
               ) : null}
@@ -621,7 +620,7 @@ function Composer({
             data-testid="chat-stop"
             onClick={onStop}
           >
-            <Square className="size-3" />
+            <StopIcon weight="fill" className="size-3" />
           </Button>
         ) : (
           <Button
@@ -631,7 +630,7 @@ function Composer({
             data-testid="chat-send"
             disabled={busy || !text.trim()}
           >
-            <ArrowUp />
+            <ArrowUpIcon />
           </Button>
         )}
       </div>

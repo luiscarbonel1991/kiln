@@ -5,6 +5,12 @@ import { ToggleGroup } from "radix-ui";
 import { useRef, useState, useTransition } from "react";
 import { mountProductAction } from "@/app/actions/frame-mount";
 import { Button } from "@/components/ui/button";
+import {
+  ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+} from "@/components/ui/icons";
 import type { MountFront, MountLight } from "@/domain/mount";
 import { MOUNT_TITLE, MOUNTING, type MountView } from "@/lib/mount-words";
 import { cn } from "@/lib/utils";
@@ -23,13 +29,31 @@ const STEPS: {
   key: string;
   axis: Axis;
   by: number;
-  label: string;
+  Arrow: typeof ArrowUpIcon;
   name: string;
 }[] = [
-  { key: "left", axis: "dx", by: -STEP, label: "←", name: "Move left" },
-  { key: "up", axis: "dy", by: -STEP, label: "↑", name: "Move up" },
-  { key: "down", axis: "dy", by: STEP, label: "↓", name: "Move down" },
-  { key: "right", axis: "dx", by: STEP, label: "→", name: "Move right" },
+  {
+    key: "left",
+    axis: "dx",
+    by: -STEP,
+    Arrow: ArrowLeftIcon,
+    name: "Move left",
+  },
+  { key: "up", axis: "dy", by: -STEP, Arrow: ArrowUpIcon, name: "Move up" },
+  {
+    key: "down",
+    axis: "dy",
+    by: STEP,
+    Arrow: ArrowDownIcon,
+    name: "Move down",
+  },
+  {
+    key: "right",
+    axis: "dx",
+    by: STEP,
+    Arrow: ArrowRightIcon,
+    name: "Move right",
+  },
 ];
 const SIZES = [
   { key: "smaller", by: -STEP, label: "Smaller" },
@@ -232,7 +256,7 @@ export function SlotMount({
                 onClick={() => step(s.axis, s.by)}
                 className="min-w-8"
               >
-                {s.label}
+                <s.Arrow />
               </Button>
             ))}
             {SIZES.map((s) => (

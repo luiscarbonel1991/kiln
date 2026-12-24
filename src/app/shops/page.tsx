@@ -1,4 +1,3 @@
-import { ArrowRight, CircleAlert, CircleCheck, FilePen } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { connection as dynamic } from "next/server";
@@ -7,6 +6,11 @@ import { BestSellers } from "@/components/shops/best-sellers";
 import { EtsyConnection } from "@/components/shops/etsy-connection";
 import { OtherShops } from "@/components/shops/other-shops";
 import { Segmented } from "@/components/shops/segmented";
+import {
+  CaretRightIcon,
+  CheckCircleIcon,
+  WarningCircleIcon,
+} from "@/components/ui/icons";
 import {
   RankBy,
   RankWindow,
@@ -145,7 +149,7 @@ export default makerPage(async function ShopsPage(
             data-testid="shops-connected"
             aria-live="polite"
           >
-            <CircleCheck className="size-4 text-prov-recipe" />
+            <CheckCircleIcon className="size-4 text-prov-recipe" />
             Connected {live.shopName}. Kiln reads its orders
             {live.draftsAllowed ? " and may write drafts" : ""} from here on.
           </p>
@@ -156,7 +160,7 @@ export default makerPage(async function ShopsPage(
             data-testid="shops-connect-problem"
             role="alert"
           >
-            <CircleAlert className="mt-0.5 size-4 flex-shrink-0 text-fail" />
+            <WarningCircleIcon className="mt-0.5 size-4 flex-shrink-0 text-fail" />
             <span className="min-w-0 [overflow-wrap:anywhere]">
               {problem}
               {params.connect === "etsy" && note ? ` ${note}` : ""}
@@ -184,7 +188,7 @@ export default makerPage(async function ShopsPage(
                   className="flex items-start gap-2 font-sans text-[0.8rem] text-foreground"
                   role="alert"
                 >
-                  <CircleAlert className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
+                  <WarningCircleIcon className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {bestError}
                   </span>
@@ -203,7 +207,6 @@ export default makerPage(async function ShopsPage(
             className="flex items-center gap-3 rounded-card bg-card p-5 shadow-card transition-colors hover:bg-secondary sm:p-6"
             data-testid="shops-drafts"
           >
-            <FilePen className="size-5 flex-shrink-0 text-primary" />
             <span className="min-w-0 flex-1">
               <span
                 className={`block ${HEADING}`}
@@ -216,7 +219,7 @@ export default makerPage(async function ShopsPage(
                 {live.shopName}. Kiln never publishes: you do, in Etsy.
               </span>
             </span>
-            <ArrowRight className="size-4 flex-shrink-0 text-on-surface-dim" />
+            <CaretRightIcon className="size-4 flex-shrink-0 text-on-surface-dim" />
           </Link>
         ) : null}
 

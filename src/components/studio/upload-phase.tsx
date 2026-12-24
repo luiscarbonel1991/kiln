@@ -1,6 +1,5 @@
 "use client";
 
-import { Flame } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ChatGenerate } from "@/components/studio/chat-generate";
 import { HowItWorks } from "@/components/studio/how-it-works";
@@ -151,7 +150,7 @@ export function UploadPhase({ onViewAll }: { onViewAll?: () => void }) {
               "inline-flex items-center gap-2 rounded-pill border border-primary/20 bg-primary/[0.06] px-3 py-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.16em] text-primary",
             )}
           >
-            <Flame className="size-3" /> Image-first · fired to a set
+            Image-first · fired to a set
           </span>
 
           <h1

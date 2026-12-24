@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ImagePlus, Loader2 } from "lucide-react";
 import { type ReactNode, useState, useTransition } from "react";
 import {
   addReferenceAction,
@@ -12,6 +11,7 @@ import { deliverAction } from "@/app/actions/deliver";
 import { ACTION } from "@/components/projects/studio-action";
 import { Button } from "@/components/ui/button";
 import { FilePick } from "@/components/ui/file-pick";
+import { ArrowLeftIcon, ArrowRightIcon, Spinner } from "@/components/ui/icons";
 import { PanelButton } from "@/components/ui/panel-button";
 import { downloadAsset } from "@/lib/download";
 import { plural } from "@/lib/plural";
@@ -47,7 +47,7 @@ export function ApproveButton({
         )
       }
     >
-      {pending ? <Loader2 className="animate-spin" /> : null}
+      {pending ? <Spinner /> : null}
       {approved ? "Undo approval" : "Approve"}
     </Button>
   );
@@ -88,7 +88,7 @@ export function SlotSwitch({
           })
         }
       >
-        {pending ? <Loader2 className="animate-spin" /> : null}
+        {pending ? <Spinner /> : null}
         {off ? "Switch it on" : "Switch off"}
       </Button>
       <span role="alert" className="font-sans text-[0.75rem] text-fail">
@@ -131,7 +131,7 @@ export function ReferenceUpload({
           });
         }}
       >
-        {pending ? <Loader2 className="animate-spin" /> : <ImagePlus />}
+        {pending ? <Spinner /> : null}
         Add reference image
       </FilePick>
       <p role="alert" className="font-sans text-[0.75rem] text-fail">
@@ -209,7 +209,7 @@ export function ExportPanel({
             disabled={pending || blocker !== null}
             onClick={deliver}
           >
-            {pending ? <Loader2 className="animate-spin" /> : null}
+            {pending ? <Spinner /> : null}
             {pending
               ? "Exporting…"
               : delivered
@@ -267,7 +267,7 @@ export function SlotOrder({
           disabled={pending}
           onClick={() => move("first")}
         >
-          {pending ? <Loader2 className="animate-spin" /> : null}
+          {pending ? <Spinner /> : null}
           {firstLabel}
         </Button>
       ) : null}
@@ -280,7 +280,7 @@ export function SlotOrder({
         disabled={pending || place === 0}
         onClick={() => move("earlier")}
       >
-        <ArrowLeft />
+        <ArrowLeftIcon />
       </Button>
       <Button
         variant="ghost"
@@ -291,7 +291,7 @@ export function SlotOrder({
         disabled={pending || place >= last}
         onClick={() => move("later")}
       >
-        <ArrowRight />
+        <ArrowRightIcon />
       </Button>
     </span>
   );

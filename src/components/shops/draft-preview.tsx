@@ -1,13 +1,5 @@
 "use client";
 
-import {
-  CircleAlert,
-  CircleCheck,
-  ExternalLink,
-  Loader2,
-  Send,
-  Shapes,
-} from "lucide-react";
 import Link from "next/link";
 import { useId, useState, useTransition } from "react";
 import {
@@ -19,6 +11,12 @@ import {
   CategoryPicker,
 } from "@/components/shops/category-picker";
 import { Button } from "@/components/ui/button";
+import {
+  ArrowUpRightIcon,
+  CheckCircleIcon,
+  Spinner,
+  WarningCircleIcon,
+} from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { OptionSelect } from "@/components/ui/option-select";
 import {
@@ -82,7 +80,7 @@ export function DraftPreviewForm({
     <div className="flex flex-col gap-6">
       {preview.made.length > 0 ? (
         <p className="flex items-start gap-2 rounded-render border border-prov-brand/40 bg-card px-4 py-3 font-sans text-[0.8rem] text-foreground">
-          <CircleAlert className="mt-0.5 size-4 flex-shrink-0 text-prov-brand" />
+          <WarningCircleIcon className="mt-0.5 size-4 flex-shrink-0 text-prov-brand" />
           <span>
             Kiln already made{" "}
             {preview.made.map((m, i) => (
@@ -125,8 +123,7 @@ export function DraftPreviewForm({
                       className="size-full object-cover"
                     />
                   ) : (
-                    <span className="flex size-full flex-col items-center justify-center gap-1 p-1 text-center font-sans text-[0.6rem] text-on-surface-mid">
-                      <Shapes className="size-4 text-prov-recipe" />
+                    <span className="flex size-full flex-col items-center justify-center p-1 text-center font-sans text-[0.6rem] text-on-surface-mid">
                       Drawn from the product
                     </span>
                   )}
@@ -299,7 +296,7 @@ export function DraftPreviewForm({
                 key={b}
                 className="flex items-start gap-2 font-sans text-[0.8rem] text-foreground"
               >
-                <CircleAlert className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
+                <WarningCircleIcon className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
                 <span className="[overflow-wrap:anywhere]">{b}</span>
               </li>
             ))}
@@ -323,7 +320,7 @@ export function DraftPreviewForm({
               setAsking(true);
             }}
           >
-            <Send /> Create the draft in {preview.shopName}
+            Create the draft in {preview.shopName}
           </Button>
         ) : (
           <div className="flex flex-col gap-2 rounded-render border border-border-soft bg-surface-soft p-3">
@@ -352,7 +349,7 @@ export function DraftPreviewForm({
                   })
                 }
               >
-                {pending ? <Loader2 className="animate-spin" /> : null}
+                {pending ? <Spinner /> : null}
                 {pending ? "Sending…" : "Send as a draft"}
               </Button>
               <Button
@@ -588,7 +585,7 @@ function DraftMadeView({
       aria-live="polite"
     >
       <p className="flex items-start gap-2 rounded-render border border-prov-recipe/40 bg-card px-4 py-3 font-sans text-sm text-foreground">
-        <CircleCheck className="mt-0.5 size-4 flex-shrink-0 text-prov-recipe" />
+        <CheckCircleIcon className="mt-0.5 size-4 flex-shrink-0 text-prov-recipe" />
         <span>
           Draft {made.listingId} is in {shopName}, with {made.photos} photo
           {made.photos === 1 ? "" : "s"}. Nothing is published: it goes live
@@ -637,7 +634,7 @@ function DraftMadeView({
               })
             }
           >
-            {pending ? <Loader2 className="animate-spin" /> : null}
+            {pending ? <Spinner /> : null}
             Send them again
           </Button>
           {error ? (
@@ -648,7 +645,7 @@ function DraftMadeView({
       <div className="flex flex-wrap gap-3">
         <Button data-testid="draft-open-etsy" asChild size="sm">
           <a href={made.editorUrl} target="_blank" rel="noopener noreferrer">
-            Open in Etsy&apos;s editor <ExternalLink />
+            Open in Etsy&apos;s editor <ArrowUpRightIcon />
           </a>
         </Button>
         <Button

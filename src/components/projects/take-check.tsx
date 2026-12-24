@@ -1,8 +1,8 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { checkTakeAction } from "@/app/actions/board";
+import { Spinner } from "@/components/ui/icons";
 import { type TakeCheck, takeCheckLabel } from "@/domain/qc";
 import { cn } from "@/lib/utils";
 
@@ -77,7 +77,7 @@ export function TakeCheckChips({
           onClick={again}
           className="inline-flex items-center gap-1 font-mono text-[0.68rem] text-primary underline-offset-2 hover:underline disabled:opacity-60"
         >
-          {pending ? <Loader2 className="size-3 animate-spin" /> : null}
+          {pending ? <Spinner className="size-3" /> : null}
           {check?.status === "failed" ? "Check again · free" : "Check · free"}
         </button>
       ) : null}

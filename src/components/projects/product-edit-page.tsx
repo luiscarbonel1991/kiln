@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowLeft, Download, Loader2, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertDialog } from "radix-ui";
@@ -12,6 +11,7 @@ import {
   type SavedProduct,
 } from "@/components/projects/product-editor";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/icons";
 import type { CutoutView } from "@/lib/cutout-words";
 import type { FormAvoid, FormLimits, ProductForm } from "@/lib/product-form";
 
@@ -93,12 +93,15 @@ export function ProductEditPage({
   const behind = saved ? saved.behind : uses.filter((u) => u.behind);
   return (
     <main className="mx-auto flex w-full max-w-[920px] flex-col gap-6 px-6 py-8 sm:px-8">
-      <Link
-        href={back}
-        className="inline-flex items-center gap-1.5 self-start font-sans text-[0.8rem] font-semibold text-on-surface-mid hover:text-foreground"
+      <Button
+        asChild
+        variant="outline"
+        size="sm"
+        className="self-start bg-card"
+        data-testid="product-back"
       >
-        <ArrowLeft className="size-3.5" /> Back
-      </Link>
+        <Link href={back}>Back</Link>
+      </Button>
       <div>
         <p className="font-mono text-[0.625rem] text-on-surface-dim">{sku}</p>
         <h1
@@ -169,7 +172,7 @@ export function ProductEditPage({
             href={`/products/${productId}/package`}
             className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
           >
-            <Download className="size-3" /> download its package
+            download its package
           </a>
           , edit it and import it again.
         </p>
@@ -183,11 +186,11 @@ export function ProductEditPage({
         <AlertDialog.Root>
           <AlertDialog.Trigger asChild>
             <Button
-              variant="ghost"
+              variant="destructive"
               data-testid="product-delete"
               disabled={uses.length > 0 || deleting}
             >
-              <Trash2 /> Delete product
+              Delete product
             </Button>
           </AlertDialog.Trigger>
           <AlertDialog.Portal>
@@ -207,7 +210,7 @@ export function ProductEditPage({
                 </AlertDialog.Cancel>
                 <AlertDialog.Action asChild>
                   <Button data-testid="product-delete-confirm" onClick={remove}>
-                    {deleting ? <Loader2 className="animate-spin" /> : null}
+                    {deleting ? <Spinner /> : null}
                     Delete
                   </Button>
                 </AlertDialog.Action>

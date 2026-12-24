@@ -1,7 +1,7 @@
 "use client";
 
-import { ImagePlus, X } from "lucide-react";
 import { FilePick } from "@/components/ui/file-pick";
+import { XIcon } from "@/components/ui/icons";
 import { isRenderableUrl } from "@/lib/asset-url";
 import { cn } from "@/lib/utils";
 
@@ -103,7 +103,7 @@ export function ProductStyles({
               onClick={() => onStyles(styles.filter((_, j) => j !== i))}
               className="p-1 text-on-surface-mid hover:text-foreground"
             >
-              <X className="size-3" />
+              <XIcon className="size-3" />
             </button>
           </div>
           {lines.map((line, j) => (
@@ -149,7 +149,7 @@ export function ProductStyles({
       ))}
       {styles.length < 8 ? (
         <FilePick
-          variant="ghost"
+          variant="secondary"
           size="xs"
           className="self-start"
           disabled={busy}
@@ -157,7 +157,7 @@ export function ProductStyles({
           testId="product-style-add"
           onFiles={([chosen]) => onAdd(chosen)}
         >
-          <ImagePlus /> Add a style
+          Add a style
         </FilePick>
       ) : null}
       {problems.styles ? (

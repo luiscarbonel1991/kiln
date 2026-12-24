@@ -1,11 +1,11 @@
 "use client";
 
-import { Plus, RefreshCw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { ProjectCard } from "@/components/studio/project-card";
 import { Button } from "@/components/ui/button";
+import { Spinner, XIcon } from "@/components/ui/icons";
 import { useProjectBrowser } from "@/store/use-project-browser";
 
 // Full-screen gallery of saved projects (portaled to body, like the image
@@ -76,7 +76,7 @@ export function ProjectGallery({ onClose }: { onClose: () => void }) {
               onClick={newProject}
               data-testid="project-gallery-new"
             >
-              <Plus /> New project
+              New project
             </Button>
             <button
               type="button"
@@ -85,14 +85,14 @@ export function ProjectGallery({ onClose }: { onClose: () => void }) {
               data-testid="project-gallery-close"
               className="flex size-9 items-center justify-center rounded-pill bg-card/90 text-foreground shadow-render transition-colors hover:bg-card"
             >
-              <X className="size-5" />
+              <XIcon className="size-5" />
             </button>
           </div>
         </div>
 
         {loading && projects.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-24 font-mono text-sm text-card/80">
-            <RefreshCw className="size-4 animate-spin" /> Loading…
+            <Spinner className="size-4" /> Loading…
           </div>
         ) : error ? (
           <div className="flex flex-col items-center gap-3 py-24 text-center">
@@ -122,7 +122,7 @@ export function ProjectGallery({ onClose }: { onClose: () => void }) {
               onClick={newProject}
               data-testid="project-gallery-empty-new"
             >
-              <Plus /> New project
+              New project
             </Button>
           </div>
         ) : (

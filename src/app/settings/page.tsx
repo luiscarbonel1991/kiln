@@ -1,4 +1,3 @@
-import { CircleAlert } from "lucide-react";
 import { connection } from "next/server";
 import { ProjectsHeader } from "@/components/projects/projects-header";
 import { AccessTokens } from "@/components/settings/access-tokens";
@@ -12,6 +11,7 @@ import { SceneLookSwitch } from "@/components/settings/scene-look-switch";
 import { Team } from "@/components/settings/team";
 import { ToolCalls } from "@/components/settings/tool-calls";
 import { EtsyConnection } from "@/components/shops/etsy-connection";
+import { WarningCircleIcon } from "@/components/ui/icons";
 import { fromMicros } from "@/domain/generation-cost";
 import { modelLabel } from "@/domain/model-defaults";
 import { proposeRoutes } from "@/domain/model-routing";
@@ -189,7 +189,7 @@ export default makerPage(async function SettingsPage(current: CurrentMaker) {
                       className="flex items-start gap-2 font-sans text-[0.8rem] leading-snug text-foreground"
                       data-testid={`provider-${h.provider}-unlisted`}
                     >
-                      <CircleAlert className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
+                      <WarningCircleIcon className="mt-0.5 size-3.5 flex-shrink-0 text-fail" />
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         No longer offered by {h.label}:{" "}
                         {h.unlisted.models

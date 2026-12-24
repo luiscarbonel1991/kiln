@@ -1,9 +1,9 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { decideLessonAction } from "@/app/actions/lessons";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/icons";
 import type { LessonView } from "@/server/lessons";
 
 const SOURCE: Record<LessonView["source"], string> = {
@@ -39,9 +39,7 @@ function LessonRow({ lesson }: { lesson: LessonView }) {
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {pending ? (
-          <Loader2 className="size-3.5 animate-spin text-on-surface-dim" />
-        ) : null}
+        {pending ? <Spinner className="size-3.5 text-on-surface-dim" /> : null}
         {lesson.status === "proposed" ? (
           <>
             <Button
