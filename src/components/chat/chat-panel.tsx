@@ -19,6 +19,7 @@ import { createChatAction } from "@/app/actions/chat";
 import { ChatMessage } from "@/components/chat/chat-parts";
 import { sentMessage } from "@/components/chat/chat-request";
 import { money, spentLine, textMicros } from "@/components/chat/chat-spend";
+import { GenerationPoller } from "@/components/projects/generation-poller";
 import { Button } from "@/components/ui/button";
 import { ArrowUpIcon, Spinner, StopIcon, XIcon } from "@/components/ui/icons";
 import {
@@ -32,6 +33,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { EFFORT_LABELS } from "@/domain/effort";
+import { withoutAsk } from "@/lib/ask-frame";
 import { cn } from "@/lib/utils";
 import type { ChatEstimate, ChatPanelData } from "@/server/chat/chat-view";
 import type { KilnMessage } from "@/server/chat/messages";
@@ -102,9 +104,27 @@ function lastSpecialist(
 }
 
 export interface ChatAsk {
-  frame: string;
-  text: string;
+  // What the message starts with: the frame's name.
+  about: string;
+  // A question to send as it is, or to write over; empty for none.
+  question: string;
+  // Who answers it best.
+  specialist?: SpecialistId;
 }
+
+// A reply with an idea for a scene: its card reads where the scene stands from
+// the page.
+const suggests = (message: KilnMessage): boolean =>
+  message.parts.some((part) => part.type === "tool-suggest_tuning");
+
+// The projects with a suggested scene's take on its way.
+const takesToFollow = (views: ChatPanelData["suggestions"]) => [
+  ...new Map(
+    Object.values(views).flatMap(({ making }) =>
+      making ? [[making.projectId, making] as const] : [],
+    ),
+  ).values(),
+];
 
 export function ChatPanel({
   data,
@@ -129,6 +149,18 @@ export function ChatPanel({
     lastSpecialist(data.messages, data.firstSpecialist),
   );
   const [starting, startTransition] = useTransition();
+  const router = useRouter();
+  // A question is asked once: sent, it leaves the box and the address, so the
+  // same scene can be asked about again.
+  const [answered, setAnswered] = useState<string | null>(null);
+  if (answered !== null && !ask) setAnswered(null);
+  const asking = ask?.about === answered ? undefined : ask;
+  const onAsked = () => {
+    if (!asking) return;
+    setAnswered(asking.about);
+    router.replace(withoutAsk(window.location.href), { scroll: false });
+  };
+  const making = projectId ? [] : takesToFollow(data.suggestions);
   const fresh = sessionId === null;
   const firstSent = useCallback(() => setPending(null), []);
 
@@ -151,6 +183,10 @@ export function ChatPanel({
       data-testid="chat-panel"
       aria-label="Chat"
     >
+      {/* A project's page follows its own takes; the Chat page, these. */}
+      {making.map((state) => (
+        <GenerationPoller key={state.projectId} {...state} active />
+      ))}
       <header className="flex items-start justify-between gap-3 border-b border-border-soft px-4 py-3">
         <div className="min-w-0">
           <div className="font-sans text-[0.6rem] font-bold tracking-[0.18em] text-prov-brand uppercase">
@@ -192,7 +228,8 @@ export function ChatPanel({
       </header>
       {sessionId ? (
         <Conversation
-          ask={ask}
+          ask={asking}
+          onAsked={onAsked}
           key={sessionId}
           sessionId={sessionId}
           initial={sessionId === data.sessionId ? data.messages : []}
@@ -206,6 +243,7 @@ export function ChatPanel({
           specialist={specialist}
           onSpecialist={setSpecialist}
           lessons={data.lessons}
+          suggestions={data.suggestions}
           runs={
             sessionId === data.sessionId
               ? data.runs
@@ -250,11 +288,14 @@ export function ChatPanel({
           <Composer
             estimates={data.estimates}
             busy={starting}
-            ask={ask}
+            ask={asking}
             specialists={data.specialists}
             specialist={specialist}
             onSpecialist={setSpecialist}
-            onSend={(text, plan) => start({ text, plan, specialist })}
+            onSend={(text, plan) => {
+              start({ text, plan, specialist });
+              onAsked();
+            }}
           />
         </>
       )}
@@ -272,10 +313,12 @@ function Conversation({
   onFirstSent,
   refreshBoard,
   ask,
+  onAsked,
   specialists,
   specialist,
   onSpecialist,
   lessons,
+  suggestions,
   runs: initialRuns,
 }: {
   sessionId: string;
@@ -290,8 +333,10 @@ function Conversation({
   specialist: SpecialistId;
   onSpecialist: (id: SpecialistId) => void;
   lessons: ChatPanelData["lessons"];
+  suggestions: ChatPanelData["suggestions"];
   runs: SessionSpend | null;
   ask?: ChatAsk;
+  onAsked: () => void;
 }) {
   const router = useRouter();
   const plan = useRef(false);
@@ -333,8 +378,8 @@ function Conversation({
     messages: initial,
     transport,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    onFinish: () => {
-      if (refreshBoard) router.refresh();
+    onFinish: ({ message }) => {
+      if (refreshBoard || suggests(message)) router.refresh();
     },
   });
 
@@ -356,7 +401,8 @@ function Conversation({
       setMessages(chat.messages);
       if (!chat.running) {
         setCatchingUp(false);
-        if (refreshBoard) router.refresh();
+        const last = chat.messages.at(-1);
+        if (refreshBoard || (last && suggests(last))) router.refresh();
       }
     };
     void read();
@@ -421,6 +467,7 @@ function Conversation({
                     specialists={specialists}
                     specialist={specialist}
                     lessons={lessons}
+                    suggestions={suggestions}
                     onSwitch={onSpecialist}
                     onAnswer={(id, approved) => {
                       plan.current = false;
@@ -465,6 +512,7 @@ function Conversation({
         onSend={(text, planned) => {
           plan.current = planned;
           void sendMessage({ text });
+          onAsked();
         }}
         onStop={working || catchingUp ? stopTurn : undefined}
         spent={spentLine(textMicros(messages), runs)}
@@ -504,21 +552,29 @@ function Composer({
   spent?: { line: string; detail: string };
   ask?: ChatAsk;
 }) {
-  const [text, setText] = useState(ask?.text ?? "");
+  const about = ask?.about ?? "";
+  const asked = `${about}${ask?.question ?? ""}`;
+  const askedOf = ask?.specialist;
+  const [text, setText] = useState(asked);
   const input = useRef<HTMLTextAreaElement>(null);
-  // Asked about a frame, the box names it and takes the cursor; another
-  // frame's name replaces it, never words the maker wrote.
-  const named = useRef(ask?.text ?? "");
+  // Asked about a frame, the box names it and holds a question, chosen so
+  // typing replaces it; another frame's replaces it, never words the maker
+  // wrote.
+  const named = useRef(asked);
   useEffect(() => {
-    if (!ask) return;
-    setText((now) =>
-      now.trim() === "" || now === named.current ? ask.text : now,
-    );
-    named.current = ask.text;
     const box = input.current;
-    box?.focus({ preventScroll: true });
-    box?.setSelectionRange(box.value.length, box.value.length);
-  }, [ask?.frame, ask?.text, ask]);
+    if (!asked || !box) return;
+    const own = box.value.trim() !== "" && box.value !== named.current;
+    named.current = asked;
+    if (!own) setText(asked);
+    if (askedOf) onSpecialist(askedOf);
+    const timer = setTimeout(() => {
+      box.focus({ preventScroll: true });
+      const end = box.value.length;
+      box.setSelectionRange(own ? end : about.length, end);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [asked, about, askedOf, onSpecialist]);
   const [plan, setPlan] = useState(false);
   const agent = estimates[specialist];
   const estimate = plan ? agent.plan : agent.turn;

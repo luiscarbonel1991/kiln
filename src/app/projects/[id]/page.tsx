@@ -154,8 +154,10 @@ function askedFrame(plan: ProjectPlan | null | undefined, asked: unknown) {
     ?.slots.find((s) => s.key === ref?.slotKey);
   if (!ref || !slot || typeof asked !== "string") return undefined;
   return {
-    frame: asked,
-    text: `About ${destinationName(ref.destinationId)}'s ${slot.label} (${asked}): `,
+    about: `About ${destinationName(ref.destinationId)}'s ${slot.label} (${asked}): `,
+    ...(slot.fill === "scene"
+      ? { question: "what would you change?", specialist: "scenes" as const }
+      : { question: "" }),
   };
 }
 

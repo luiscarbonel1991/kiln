@@ -555,6 +555,15 @@ the MCP server's tools, on the same server functions as the board.
   task), written from Kiln's own data. The general mode suggests one with a button;
   a reply names the mode it ran in. An agent edit never replaces text the maker
   wrote without their click.
+- **Suggestions for a scene**: "Ask Kiln", on each scene of the board and on its card in
+  the editor, opens the chat with that frame named and a question ready to send. The
+  agent answers each idea with `suggest_tuning`, a card with what would move ("Camera: A
+  little above → From above"), why, and Apply: free, the same writes as the scene's own
+  controls. The card reads the plan each time, so it says when the change is in place,
+  when the scene cannot take it now (approved, in the queue) and why, and is open again if
+  the maker moves it back. In place, it offers the scene's next take at the price on its
+  button, until a take was made with it; nothing is paid without that click. Only the chat has this tool: the MCP server
+  does not list it.
 - **Lessons** (stage 4): what Kiln learned of the maker's taste, per product family.
   Kiln proposes one, free, when two of the maker's choices on a frame's knob agree (a
   "What's off?" reason on the board or `reject_frame`, or a take approved with a knob

@@ -234,24 +234,18 @@ async function assertRunnable(
   }
 }
 
-// What each scene card's next take would send, free to read (DOGFOOD #42):
-// the whole prompt, what it must never show, and how many images go with the
-// reference, built exactly as the queue builds a request. A version is built
-// at queue time from its source's approval, so it has none here.
-export async function scenePrompts(
+// What each scene card's next take would send, built exactly as the queue
+// builds a request. A version is built at queue time from its source's
+// approval, so it has none here.
+async function sceneRequests(
   maker: MakerRef,
   projectId: string,
-): Promise<
-  Record<string, { prompt: string; negative: string; images: number }>
-> {
+): Promise<Record<string, ReturnType<typeof buildGenerationRequest>>> {
   const project = await loadProject(maker, projectId);
   if (!project?.master || !project.understanding) return {};
   const board = await loadProjectBoard(maker, projectId);
   const plan = board?.board.plan;
-  const prompts: Record<
-    string,
-    { prompt: string; negative: string; images: number }
-  > = {};
+  const requests: Awaited<ReturnType<typeof sceneRequests>> = {};
   for (const card of project.cards) {
     if (card.type !== "image") continue;
     const ref = parseSlotCardId(card.id);
@@ -259,7 +253,7 @@ export async function scenePrompts(
       .find((d) => d.destinationId === ref?.destinationId)
       ?.slots.find((s) => s.key === ref?.slotKey);
     if (slot?.fill !== "scene" || slot.versionOf) continue;
-    const request = buildGenerationRequest({
+    requests[card.id] = buildGenerationRequest({
       card,
       master:
         plan && board?.product
@@ -269,13 +263,58 @@ export async function scenePrompts(
       recipe: findRecipe(card.recipeId) ?? SEED_RECIPES[0],
       brand: SEED_BRAND,
     });
-    prompts[card.id] = {
-      prompt: request.prompt,
-      negative: request.negative,
-      images: request.imageInputs.length,
-    };
   }
-  return prompts;
+  return requests;
+}
+
+// The same, free to read (DOGFOOD #42): the whole prompt, what it must never
+// show, and how many images go with the reference.
+export async function scenePrompts(
+  maker: MakerRef,
+  projectId: string,
+): Promise<
+  Record<string, { prompt: string; negative: string; images: number }>
+> {
+  return Object.fromEntries(
+    Object.entries(await sceneRequests(maker, projectId)).map(([id, r]) => [
+      id,
+      { prompt: r.prompt, negative: r.negative, images: r.imageInputs.length },
+    ]),
+  );
+}
+
+// The scenes whose last take was asked for exactly as the next one would be:
+// it already shows every choice made since. A test take does not count: the
+// scene still waits for its real one.
+export async function scenesUpToDate(
+  maker: MakerRef,
+  projectId: string,
+  cardIds: string[],
+): Promise<Set<string>> {
+  if (cardIds.length === 0) return new Set();
+  const [requests, takes] = await Promise.all([
+    sceneRequests(maker, projectId),
+    db.$queryRaw<
+      { cardId: string; prompt: string | null; reference: string | null }[]
+    >`
+      SELECT DISTINCT ON ("cardId") "cardId",
+             "request" ->> 'prompt' AS "prompt",
+             "request" ->> 'masterAssetUrl' AS "reference"
+      FROM "GenerationJob"
+      WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
+        AND "cardId" = ANY(${cardIds}) AND "status" = 'done'
+        AND "outputUrl" IS NOT NULL
+        AND ("request" ->> 'test') IS DISTINCT FROM 'true'
+      ORDER BY "cardId", "finishedAt" DESC`,
+  ]);
+  return new Set(
+    takes
+      .filter(({ cardId, prompt, reference }) => {
+        const next = requests[cardId];
+        return next?.prompt === prompt && next.masterAssetUrl === reference;
+      })
+      .map((take) => take.cardId),
+  );
 }
 
 // Build the exact request each card would pay for, from the saved project

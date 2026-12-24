@@ -14,6 +14,7 @@ import {
   type ProjectPlan,
   replan,
   SlotMove,
+  type SlotRef,
   withSlotPlace,
   withSlotTuning,
   withThreeQuarter,
@@ -26,16 +27,22 @@ import {
   withLooksInUse,
   withoutUndrawnLooks,
 } from "@/domain/plan-look";
+import type { Product } from "@/domain/product";
 import { productUnderstanding } from "@/domain/product-understanding";
 import { KnobChoice, ReasonKey } from "@/domain/scene-knobs";
 import { VideoChoice } from "@/domain/video";
 import { refreshCards } from "@/lib/project-refresh";
 import { slotCards, videoSlotCard } from "@/lib/project-start";
 import { CATALOG } from "@/lib/recipes";
+import { planSlot, SceneChange } from "@/lib/scene-change";
 import { makerAction } from "@/server/guarded";
 import { noteApproval, noteReason } from "@/server/lessons";
 import { writeProjectListing } from "@/server/listing-write";
-import { getMakerModels, rememberHeroSetting } from "@/server/maker-repository";
+import {
+  getMakerModels,
+  type MakerRef,
+  rememberHeroSetting,
+} from "@/server/maker-repository";
 import { lookedReference, redrawnLooks } from "@/server/product-reference";
 import { addProjectReference } from "@/server/project-reference";
 import {
@@ -50,6 +57,7 @@ import {
   setVideoChoice,
 } from "@/server/project-repository";
 import { recheckTake } from "@/server/qc/project-take";
+import { changeScene } from "@/server/scene-change";
 import { relookSlot, retuneSlot } from "@/server/slot-tuning";
 import { makeStillsVideo } from "@/server/stills-video";
 import type { Degraded } from "@/server/text-calls";
@@ -202,6 +210,26 @@ export const setSlotLookAction = makerAction(
   },
 );
 
+// A hero's setting the maker chose is proposed next time for this family on
+// this destination; a scene that offers none has nothing to remember.
+async function rememberSetting(
+  maker: MakerRef,
+  ref: SlotRef,
+  made: { plan: ProjectPlan; product: Product | null },
+  setting: string | null,
+) {
+  if (setting !== "sweep" && setting !== "place") return;
+  if (!made.product || planSlot(made.plan, ref)?.knobs?.setting === undefined) {
+    return;
+  }
+  await rememberHeroSetting(
+    maker,
+    ref.destinationId,
+    made.product.family,
+    setting,
+  );
+}
+
 const PlaceWrite = z.object({
   projectId: z.string().min(1),
   destinationId: z.string().min(1),
@@ -219,24 +247,53 @@ export const setSlotPlaceAction = makerAction(
     const { projectId, destinationId, slotKey, place } = parsed.data;
     const ref = { destinationId, slotKey };
     try {
-      const { product, plan } = await retuneSlot(maker, projectId, ref, (p) =>
+      const made = await retuneSlot(maker, projectId, ref, (p) =>
         withSlotPlace(p, ref, place || null),
       );
-      const slot = plan.destinations
-        .find((d) => d.destinationId === destinationId)
-        ?.slots.find((s) => s.key === slotKey);
-      if (place && slot?.knobs?.setting !== undefined && product) {
-        await rememberHeroSetting(
-          maker,
-          destinationId,
-          product.family,
-          "place",
-        );
-      }
+      await rememberSetting(maker, ref, made, place ? "place" : null);
     } catch (error) {
       return {
         error:
           error instanceof Error ? error.message : "Could not set the place.",
+      };
+    }
+    refresh();
+  },
+);
+
+const ChangeWrite = SceneChange.extend({
+  // Postgres takes no control characters.
+  place: SceneChange.shape.place.refine((p) => !/\p{Cc}/u.test(p ?? "")),
+  projectId: z.string().min(1),
+  destinationId: z.string().min(1),
+  slotKey: z.string().min(1),
+});
+
+// Apply a change an agent suggested for a scene, on the maker's click: free,
+// through the same writes as the scene's own controls. A hero's setting
+// chosen this way is remembered for the family like one chosen there.
+export const applySceneChangeAction = makerAction(
+  async (maker, input: unknown): Promise<{ error: string } | undefined> => {
+    const parsed = ChangeWrite.safeParse(input);
+    if (!parsed.success) return { error: "Kiln cannot read that change." };
+    const { projectId, destinationId, slotKey, ...change } = parsed.data;
+    try {
+      const made = await changeScene(
+        maker,
+        projectId,
+        { destinationId, slotKey },
+        change,
+      );
+      if (!made) return { error: "That change names nothing to set." };
+      await rememberSetting(
+        maker,
+        { destinationId, slotKey },
+        made,
+        change.knobs?.setting ?? (change.place ? "place" : null),
+      );
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : "Could not apply it.",
       };
     }
     refresh();
