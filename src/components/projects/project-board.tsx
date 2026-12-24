@@ -1,3 +1,4 @@
+import { MakingPrint } from "@/components/making-print";
 import type {
   ModelValue,
   ProviderNote,
@@ -85,6 +86,7 @@ import { threeQuarterFor } from "@/domain/scene-reference";
 import { VIDEO_MOTIONS } from "@/domain/video";
 import { isRenderableUrl, isVideoUrl } from "@/lib/asset-url";
 import { frameCostLine, money } from "@/lib/frame-cost";
+import { type Making, makingOf } from "@/lib/making";
 import { planChangeLines } from "@/lib/plan-changes";
 import { plateHref } from "@/lib/plate-href";
 import { plural } from "@/lib/plural";
@@ -370,6 +372,16 @@ export function ProjectBoard({
         // The take the print shows, to open large: none for an exact frame
         // (drawn from the spec) or a placeholder.
         const take = shownTake(slot, card);
+        const making = makingOf(view, jobs[cardId]);
+        // A last try that failed leaves the take before it on show.
+        const note =
+          !making &&
+          !view.failed &&
+          slot.fill !== "exact" &&
+          isRenderableUrl(take) &&
+          jobs[cardId]?.status === "failed"
+            ? "Last take failed"
+            : undefined;
         const art = (at: "print" | "strip") => (
           <FrameArt
             slot={slot}
@@ -380,6 +392,9 @@ export function ProjectBoard({
             brand={brand}
             alt={`${slotPosition(destination, places[i])}, as on the listing`}
             at={at}
+            making={making}
+            word={state}
+            note={note}
           />
         );
         return {
@@ -398,6 +413,7 @@ export function ProjectBoard({
                   : position.replace(`${destination.name} photo`, "Photo"),
           label: slot.label,
           state,
+          said: note ? `${note}, showing the one before` : state,
           tone: view.failed
             ? ("fail" as const)
             : view.state === "to-review"
@@ -414,7 +430,10 @@ export function ProjectBoard({
               off={off}
               name={position}
               testId={`slot-${plan.destinationId}-${slot.key}`}
-              check={composed[cardId] ? null : takeMark(checks[cardId])}
+              // While the next take is made, the mark would be the old one's.
+              check={
+                composed[cardId] || making ? null : takeMark(checks[cardId])
+              }
               zoom={
                 isRenderableUrl(take)
                   ? { src: take, type: isVideoUrl(take) ? "video" : "image" }
@@ -837,6 +856,9 @@ function FrameArt({
   brand,
   alt,
   at,
+  making,
+  word,
+  note,
 }: {
   slot: PlanSlot;
   cardId: string;
@@ -846,20 +868,32 @@ function FrameArt({
   brand: BrandKit | null;
   alt: string;
   at: "print" | "strip";
+  making: Making | null;
+  // Its state in a word, and what to say of a take that is not being made.
+  word: string;
+  note?: string;
 }) {
+  const made = {
+    making,
+    word: at === "print" ? word : undefined,
+    note: at === "print" ? note : undefined,
+    still: at === "strip",
+  };
   if (video) {
     return (
-      <VideoArt
-        seed={cardId}
-        output={card?.outputs[0]}
-        startFrame={video.startFrame}
-        still={at === "strip"}
-        caption={
-          video.startFrame
-            ? `${VIDEO_MOTIONS[video.motion].label} · ${video.seconds} s`
-            : "Approve a scene to animate"
-        }
-      />
+      <MakingPrint {...made} take={card?.outputs[0]}>
+        <VideoArt
+          seed={cardId}
+          output={card?.outputs[0]}
+          startFrame={video.startFrame}
+          still={at === "strip" || making !== null}
+          caption={
+            video.startFrame
+              ? `${VIDEO_MOTIONS[video.motion].label} · ${video.seconds} s`
+              : "Approve a scene to animate"
+          }
+        />
+      </MakingPrint>
     );
   }
   if (slot.fill === "photo" && slot.photo) {
@@ -876,16 +910,18 @@ function FrameArt({
     );
   }
   return (
-    <SceneArt
-      seed={cardId}
-      output={shownTake(slot, card)}
-      text={
-        slot.textTemplate
-          ? renderTextTemplate(slot.textTemplate, product)
-          : undefined
-      }
-      band={textLayerColours(brand)}
-      aspect={slot.aspect}
-    />
+    <MakingPrint {...made} take={shownTake(slot, card)}>
+      <SceneArt
+        seed={cardId}
+        output={shownTake(slot, card)}
+        text={
+          slot.textTemplate
+            ? renderTextTemplate(slot.textTemplate, product)
+            : undefined
+        }
+        band={textLayerColours(brand)}
+        aspect={slot.aspect}
+      />
+    </MakingPrint>
   );
 }

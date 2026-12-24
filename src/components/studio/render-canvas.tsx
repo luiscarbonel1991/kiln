@@ -1,15 +1,18 @@
 "use client";
 
 import { AlertTriangle, Download, Film, Play } from "lucide-react";
+import { MakingPrint } from "@/components/making-print";
 import { ZoomableImage } from "@/components/studio/zoomable-image";
 import type { Card } from "@/domain/card";
 import { isRenderableUrl } from "@/lib/asset-url";
 import { assetFilename, downloadAsset } from "@/lib/download";
 import { gradientForSeed } from "@/lib/gradient";
+import type { Making } from "@/lib/making";
 
 // The card's 178px render surface. Shows the real output (image or video, click to
 // zoom) once it resolves to a storage URL; otherwise a deterministic gradient
-// placeholder, a "generating…" overlay while rendering, and the video affordance.
+// placeholder, either of them blurred while the next take is made, and the video
+// affordance.
 export function RenderCanvas({
   seed,
   status,
@@ -17,6 +20,8 @@ export function RenderCanvas({
   direction,
   outputUrl,
   seconds,
+  making = "running",
+  word = "Generating",
   testId,
 }: {
   seed: number;
@@ -26,27 +31,40 @@ export function RenderCanvas({
   outputUrl?: string;
   // A video card's length.
   seconds?: number;
+  // While it renders: whether it still waits its turn, and its state in a word.
+  making?: Making;
+  word?: string;
   testId: string;
 }) {
   const rendering = status === "rendering";
   const failed = status === "error";
-  const showOutput = status === "done" && isRenderableUrl(outputUrl);
+  const showOutput =
+    (status === "done" || rendering) && isRenderableUrl(outputUrl);
   return (
-    <div
-      className="relative h-[178px] overflow-hidden rounded-render shadow-render"
-      style={
-        showOutput ? undefined : { backgroundImage: gradientForSeed(seed) }
-      }
-    >
-      {showOutput && outputUrl ? (
-        <ZoomableImage
-          src={outputUrl}
-          alt={direction}
-          type={type}
-          testId={`${testId}-zoom`}
-        />
-      ) : null}
-      {showOutput && outputUrl ? (
+    // The zoom button fills the print, blurred and clipped with it: its focus
+    // is drawn on the frame.
+    <div className="relative h-[178px] overflow-hidden rounded-render shadow-render has-[.making-take_:focus-visible]:ring-2 has-[.making-take_:focus-visible]:ring-ring">
+      <MakingPrint
+        take={showOutput ? outputUrl : undefined}
+        making={rendering ? making : null}
+        word={word}
+        wordClassName="top-2.5 bottom-auto left-2.5"
+      >
+        {showOutput && outputUrl ? (
+          <ZoomableImage
+            src={outputUrl}
+            alt={direction}
+            type={type}
+            testId={`${testId}-zoom`}
+          />
+        ) : (
+          <div
+            className="size-full"
+            style={{ backgroundImage: gradientForSeed(seed) }}
+          />
+        )}
+      </MakingPrint>
+      {showOutput && outputUrl && !rendering ? (
         <button
           type="button"
           onClick={() => {
@@ -58,11 +76,6 @@ export function RenderCanvas({
         >
           <Download className="size-3.5" />
         </button>
-      ) : null}
-      {rendering ? (
-        <div className="absolute inset-0 flex animate-pulse items-center justify-center bg-background/60 font-mono text-xs text-foreground">
-          generating…
-        </div>
       ) : null}
       {type === "video" ? (
         <span className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 rounded-pill bg-prov-recipe px-2 py-0.5 font-mono text-[0.625rem] text-primary-foreground">
