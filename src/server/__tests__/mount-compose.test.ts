@@ -1,6 +1,15 @@
 import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { rasterType } from "@/domain/image-type";
 import { findMarker, isMarkerPixel } from "@/domain/marker-pixels";
 import { FIRST_CHOICES } from "@/domain/mount";
@@ -56,6 +65,52 @@ const pngSize = (png: Uint8Array) => {
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   return { width: view.getUint32(16), height: view.getUint32(20) };
 };
+
+// The CPU time a run takes, in ms: this process's and its ImageMagick
+// children's. Unlike the time on the clock, it does not grow while other
+// processes hold the cores. Node reports only its own, so each child runs under
+// a shell that writes down what the child used (`times`, its second line), on
+// one thread: ImageMagick's OpenMP builds (Debian's) spin while a thread waits
+// for a core, which would count the wait as work.
+async function cpuMs(
+  run: () => Promise<unknown>,
+): Promise<{ own: number; children: number }> {
+  const dir = mkdtempSync(join(tmpdir(), "kiln-mount-cpu-"));
+  try {
+    const magick = execFileSync("sh", ["-c", "command -v magick"])
+      .toString()
+      .trim();
+    writeFileSync(
+      join(dir, "magick"),
+      `#!/bin/sh
+export OMP_NUM_THREADS=1
+"${magick}" "$@"
+code=$?
+export LC_ALL=C
+times > "${dir}/$$.times"
+exit $code
+`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${dir}${delimiter}${process.env.PATH}`);
+    const before = process.cpuUsage();
+    await run();
+    const { user, system } = process.cpuUsage(before);
+    let children = 0;
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(".times")) continue;
+      const line = readFileSync(join(dir, file), "utf8").split("\n")[1];
+      const used = /^(\d+)m([\d.]+)s (\d+)m([\d.]+)s$/.exec(line.trim());
+      if (!used) throw new Error(`the shell's times do not read: ${line}`);
+      const [userMin, userSec, sysMin, sysSec] = used.slice(1).map(Number);
+      children += ((userMin + sysMin) * 60 + userSec + sysSec) * 1000;
+    }
+    return { own: (user + system) / 1000, children };
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 // The wall card asked 5 x 3 in; a 2200 x 1400 photo of a 5 x 3 plate.
 const PLATE = { x: 100, y: 100, w: 2000, h: 1200 };
@@ -326,9 +381,11 @@ describe.skipIf(!hasMagick)("a mount, end to end", { timeout: 60_000 }, () => {
       canvas: CANVAS,
       choices: FIRST_CHOICES,
     };
-    const started = performance.now();
-    await composeOnSetting(input);
-    expect(performance.now() - started).toBeLessThan(5_000);
+    // In CPU time, all of it, as if nothing ran at once: on a free machine the
+    // mount takes no longer than this. The compose's own deadline still holds.
+    const cpu = await cpuMs(() => composeOnSetting(input));
+    expect(cpu.children).toBeGreaterThan(0);
+    expect(cpu.own + cpu.children).toBeLessThan(MOUNT_DEADLINE_MS / 2);
 
     // The Spike's figures again, by hand: KILN_MEASURE=1 pnpm vitest run
     // src/server/__tests__/mount-compose.test.ts

@@ -117,5 +117,6 @@ describe.skipIf(!enabled)("stills in motion (database)", async () => {
     expect(card).toMatchObject({ status: "done", outputs: [made.url] });
     // Nothing was paid: no job was queued.
     expect(await db.generationJob.count({ where: { projectId: id } })).toBe(0);
-  });
+    // A real ffmpeg render: a second alone, several while the suite runs.
+  }, 30_000);
 });
