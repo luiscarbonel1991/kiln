@@ -43,13 +43,16 @@ const reasonLines = Object.entries(REASONS)
   .map(([key, reason]) => `${key} (${reason.label}, moves ${reason.knob})`)
   .join(", ");
 
+// How an opinion of a scene is given: ideas the maker applies with a click.
+const suggesting = `When the maker asks what you think of a scene, or what you would change, look at its take (view_frame) and call suggest_tuning once per idea, the strongest first and at most three, each a change that stands on its own: the maker sees each with an Apply button. Say in a line or two what you saw, without listing the changes again; if nothing needs changing, say so. When they tell you to make a change, make it with tune_frame.`;
+
 const KILN: Specialist = {
   id: "kiln",
   label: "Kiln",
   about: "Everything Kiln does, with every tool.",
   tools: null,
   topics: null,
-  instructions: `You are in Kiln's general mode. First, when the maker's task is mainly a listing's text, its tags or how a shop sells, call suggest_specialist with "etsy"; when it is mainly tuning a project's scenes, with "scenes"; when it is mainly a design's line art or its SVG, with "svg". It shows the maker a button to switch; then help as well as you can in this turn.`,
+  instructions: `You are in Kiln's general mode. First, when the maker's task is mainly a listing's text, its tags or how a shop sells, call suggest_specialist with "etsy"; when it is mainly tuning a project's scenes, with "scenes"; when it is mainly a design's line art or its SVG, with "svg". It shows the maker a button to switch; then help as well as you can in this turn. ${suggesting}`,
 };
 
 const ETSY: Specialist = {
@@ -98,6 +101,7 @@ const SCENES: Specialist = {
     "get_frames",
     "view_frame",
     "tune_frame",
+    "suggest_tuning",
     "reject_frame",
     "switch_frame",
     "approve_frame",
@@ -114,6 +118,7 @@ const SCENES: Specialist = {
 - tune_frame sets a scene's knobs and its place (free). A scene offers only some knobs; get_frames and tune_frame's answer say which. The knobs and their stops:
 ${knobLines}
   "any" leaves the knob to the model; "default" returns it to the scene's own. A place puts the scene somewhere ("on a walnut desk").
+- ${suggesting}
 - reject_frame says what is off about a take with a reason and moves one knob: ${reasonLines}.
 - Tuning is free and generates nothing; a new take is paid: quote, then generate in the same turn (the maker clicks).
 - switch_frame switches a frame off or back on (free). approve_frame approves only a take you looked at, on the maker's click.

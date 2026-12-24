@@ -195,6 +195,44 @@ export function testTakePrice(
   );
 }
 
+// Why a scene cannot be tuned now, or null: the server refuses the same.
+export function tuneLock(view: SlotView): string | null {
+  if (
+    view.inBatch ||
+    view.state === "generating" ||
+    view.state === "retrying"
+  ) {
+    return "In the queue: tune it when it is done.";
+  }
+  return view.state === "approved" || view.state === "delivered"
+    ? "Approved: undo the approval to tune it."
+    : null;
+}
+
+// What keeps a scene's choices from its prompt.
+export const inertOf = (card: Card | undefined): TuneView["inert"] => ({
+  prompt: (card?.promptOverride ?? "").trim() !== "",
+  fields: card
+    ? DIRECTION.filter((k) => card.fields[k].source === "local")
+    : [],
+});
+
+// The same, as the maker reads it.
+export function inertLines({ prompt, fields }: TuneView["inert"]): string[] {
+  return [
+    ...(prompt
+      ? [
+          "This scene runs its own prompt from the editor; these choices reach it once that prompt is cleared.",
+        ]
+      : []),
+    ...(fields.length > 0
+      ? [
+          `Written in the editor: ${fields.join(", ")}. These choices leave it as written.`,
+        ]
+      : []),
+  ];
+}
+
 export function tuneView(input: {
   slot: PlanSlot;
   card?: Card;
@@ -218,12 +256,7 @@ export function tuneView(input: {
     kilnPick(slot.knobs, above),
     slot.learned,
   );
-  const locked =
-    view.inBatch || view.state === "generating" || view.state === "retrying"
-      ? "In the queue: tune it when it is done."
-      : view.state === "approved" || view.state === "delivered"
-        ? "Approved: undo the approval to tune it."
-        : null;
+  const locked = tuneLock(view);
   const reviewing = view.state === "to-review" && locked === null && !!card;
   return {
     summary: knobSummary(knobs),
@@ -244,12 +277,7 @@ export function tuneView(input: {
       };
     }),
     locked,
-    inert: {
-      prompt: (card?.promptOverride ?? "").trim() !== "",
-      fields: card
-        ? DIRECTION.filter((k) => card.fields[k].source === "local")
-        : [],
-    },
+    inert: inertOf(card),
     reads: card
       ? {
           scene: card.fields.scene.value,

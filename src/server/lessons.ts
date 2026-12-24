@@ -26,7 +26,7 @@ import {
   type ReasonKey,
 } from "@/domain/scene-knobs";
 import { db } from "@/lib/db";
-import { CATALOG } from "@/lib/recipes";
+import { destinationName } from "@/lib/plan-changes";
 import { appendChatEvent } from "@/server/chat/chat-repository";
 import type { MakerRef } from "@/server/maker-repository";
 import { loadProjectBoard } from "@/server/project-repository";
@@ -68,9 +68,6 @@ function view(row: LessonRow): LessonView {
     decidedAt: row.decidedAt?.toISOString() ?? null,
   };
 }
-
-const destinationName = (id: string) =>
-  CATALOG.destinations.find((d) => d.id === id)?.name ?? id;
 
 // The lessons of the maker, newest first: by status, for a family (with
 // those for every family), on some topics.

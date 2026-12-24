@@ -13,7 +13,9 @@ import { mockDelay, mockOutage } from "@/providers/mode";
 // The chat in a mock run: no model, a few rules, so the chat can be tried for
 // free. "frames" or "estado" reads the frames; "genera" or "generate" quotes
 // the waiting scenes, then asks to generate them on that quote (the maker
-// approves); "from above" tunes the Etsy hero's camera; "title" or "tags"
+// approves); "from above" tunes the Etsy hero's camera; "what would you
+// change" suggests two changes to the frame it names, or the Etsy hero, each
+// to apply with a click; "title" or "tags"
 // reads the Etsy listing, then shortens its title or adds the brief's tag
 // ideas (in the general mode it suggests the Etsy specialist instead);
 // "designs" lists the designs; on a design, "vectoriz" reads it and traces
@@ -90,6 +92,20 @@ function summary(
   }
   if (toolName === "tune_frame" && typeof v.summary === "string") {
     return { text: `${v.frame} now: ${v.summary}. Nothing was generated.` };
+  }
+  if (toolName === "suggest_tuning" && Array.isArray(v.changes)) {
+    // Its second idea, once the first is in.
+    return v.changes.some((c: { what?: string }) => c.what === "Light")
+      ? { text: "Two ideas: apply either, both or none. Nothing changed yet." }
+      : {
+          tool: "suggest_tuning",
+          input: {
+            project,
+            frame: v.frame,
+            why: "Warmer light would set it apart from its background.",
+            knobs: { light: "warm" },
+          },
+        };
   }
   if (toolName === "suggest_specialist") {
     const label = v.specialist === "svg" ? "SVG" : "Etsy";
@@ -194,6 +210,17 @@ export function mockReply(prompt: LanguageModelV4Prompt): MockReply {
   }
   if (/lecci[oó]n|lessons?\b/.test(asked)) {
     return { tool: "list_lessons", input: {} };
+  }
+  if (/what would you change|qu[eé] cambiar[ií]as/.test(asked) && project) {
+    return {
+      tool: "suggest_tuning",
+      input: {
+        project,
+        frame: /\(([\w-]+\.[\w.-]+)\)/.exec(asked)?.[1] ?? "etsy.hero",
+        why: "Its top does not show: a higher camera would let it read.",
+        knobs: { camera: "overhead" },
+      },
+    };
   }
   const wantsVector = /vectori[sz]|svg/.test(asked);
   const wantsDrawing = /dibuj|\bdraw\b|line art/.test(asked);

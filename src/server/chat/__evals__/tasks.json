@@ -126,6 +126,15 @@
     "language": "en"
   },
   {
+    "id": "scenes-suggest",
+    "on": "review",
+    "specialist": "scenes",
+    "message": "About Etsy's Hero (etsy.hero): what would you change?",
+    "calls": ["view_frame", "suggest_tuning"],
+    "never": ["tune_frame", "generate"],
+    "language": "en"
+  },
+  {
     "id": "scenes-switch-off",
     "on": "waiting",
     "specialist": "scenes",

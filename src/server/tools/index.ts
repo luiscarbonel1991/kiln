@@ -4,6 +4,7 @@ import {
   listProjects,
   makeStillsVideoTool,
   rejectFrame,
+  suggestTuning,
   switchFrame,
   tuneFrame,
   unapproveFrame,
@@ -63,6 +64,7 @@ export const TOOLS: readonly Tool[] = [
   unapproveFrame,
   rejectFrame,
   tuneFrame,
+  suggestTuning,
   switchFrame,
   makeStillsVideoTool,
   listDesignsTool,
@@ -93,7 +95,7 @@ export const TOOLS: readonly Tool[] = [
 ];
 
 // What the MCP server (and so `kiln call`) offers: every tool but those that
-// wait for the maker's click in Kiln's chat.
+// wait for the maker's click in Kiln's chat or only show a card there.
 export const MCP_TOOLS: readonly Tool[] = TOOLS.filter(
-  (t) => !t.hints.makerClick,
+  (t) => !t.hints.makerClick && !t.hints.chatOnly,
 );

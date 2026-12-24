@@ -8,9 +8,10 @@ import {
   withLookReference,
   withLooksInUse,
 } from "@/domain/plan-look";
-import { Product } from "@/domain/product";
+import type { Product } from "@/domain/product";
 import { resolveLook } from "@/domain/product-look";
 import { slotCards } from "@/lib/project-start";
+import { followedProduct } from "@/server/followed-product";
 import type { MakerRef } from "@/server/maker-repository";
 import { drawLook } from "@/server/product-reference";
 import { loadProjectBoard, setSlotTuning } from "@/server/project-repository";
@@ -60,15 +61,15 @@ export async function relookSlot(
   projectId: string,
   ref: SlotRef,
   asked: { colour?: string | null; style?: string | null },
+  // What else moves with it, in the same write: all of it, or none.
+  tune: (plan: ProjectPlan) => ProjectPlan = (plan) => plan,
 ) {
   const loaded = await loadProjectBoard(maker, projectId);
   const plan = loaded?.board.plan;
-  if (!plan || !loaded?.product) {
+  const product = followedProduct(loaded);
+  if (!plan || !product) {
     throw new Error("Only a planned project with a product takes a look.");
   }
-  // The version of the product the project follows.
-  const product =
-    Product.safeParse(loaded.version?.snapshot).data ?? loaded.product;
   const slot = plan.destinations
     .find((d) => d.destinationId === ref.destinationId)
     ?.slots.find((s) => s.key === ref.slotKey);
@@ -90,7 +91,13 @@ export async function relookSlot(
     // The looks no frame shows any more are dropped.
     (p) =>
       withLooksInUse(
-        withSlotLook(drawn ? withLookReference(p, drawn) : p, ref, chosen.look),
+        tune(
+          withSlotLook(
+            drawn ? withLookReference(p, drawn) : p,
+            ref,
+            chosen.look,
+          ),
+        ),
         product,
       ),
     derivedCard(ref),
