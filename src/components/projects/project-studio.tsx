@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Tabs } from "radix-ui";
 import {
   createContext,
+  type MouseEventHandler,
   type ReactNode,
   useContext,
   useEffect,
@@ -104,12 +105,15 @@ export function GoToFrame({
   slotKey,
   testId,
   className,
+  onClick,
   children,
 }: {
   destinationId: string;
   slotKey: string;
   testId: string;
   className?: string;
+  // What holds it does more on the same press (PanelClose).
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   children: ReactNode;
 }) {
   const { open } = useContext(Studio);
@@ -117,7 +121,10 @@ export function GoToFrame({
     <button
       type="button"
       data-testid={testId}
-      onClick={() => open(destinationId, slotKey)}
+      onClick={(event) => {
+        open(destinationId, slotKey);
+        onClick?.(event);
+      }}
       className={className}
     >
       {children}
@@ -162,8 +169,8 @@ export function ProjectStudio({
     ),
   );
   const moved = useRef(false);
-  // Set when a control inside a panel opens another frame.
-  const follow = useRef(false);
+  // Counts the times a control inside a panel opened a frame.
+  const [followed, setFollowed] = useState(0);
 
   const destination =
     destinations.find((d) => d.id === destinationId) ?? destinations[0];
@@ -181,7 +188,8 @@ export function ProjectStudio({
     setChosen((c) => ({ ...c, [to]: key }));
   };
   const open = (to: string, key: string) => {
-    follow.current = true;
+    setTab("frames");
+    setFollowed((n) => n + 1);
     show(to, key);
   };
   const step = (by: 1 | -1) => {
@@ -205,10 +213,9 @@ export function ProjectStudio({
 
   // The control that was pressed is hidden with its panel: the focus goes to
   // the new one's name, and where the page scrolls its print comes into view.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the frame on show changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a panel's control opens a frame
   useEffect(() => {
-    if (!follow.current || !destination || !frame) return;
-    follow.current = false;
+    if (followed === 0 || !destination || !frame) return;
     const id = `${destination.id}-${frame.key}`;
     document
       .querySelector<HTMLElement>(`[data-panel="${id}"] h2`)
@@ -216,7 +223,7 @@ export function ProjectStudio({
     document
       .querySelector(`[data-testid="print-${id}"]`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [destination?.id, frame?.key]);
+  }, [followed]);
 
   useEffect(() => {
     if (shownTab !== "frames") return;

@@ -6,6 +6,7 @@ import {
   createDraftAction,
   sendMissingPhotosAction,
 } from "@/app/actions/etsy-drafts";
+import { MOCK_FRAME_LINK, MockFrames } from "@/components/projects/mock-frames";
 import {
   type CategoryChoice,
   CategoryPicker,
@@ -34,6 +35,7 @@ import {
   whenMadeLabel,
 } from "@/domain/etsy-draft";
 import { FIELD_LABEL, priceLabel, whenLabel } from "@/lib/drafts-view";
+import { plural } from "@/lib/plural";
 import type { DraftMade, DraftPreview } from "@/server/etsy-drafts";
 
 const LABEL =
@@ -130,6 +132,11 @@ export function DraftPreviewForm({
                   <span className="absolute top-1 left-1 rounded-full bg-card/90 px-1.5 font-mono text-[0.6rem] text-foreground">
                     {i + 1}
                   </span>
+                  {preview.mocks.some((m) => m.key === p.slot) ? (
+                    <span className="absolute bottom-1 left-1 rounded-badge bg-card/90 px-1 font-mono text-[0.594rem] leading-[1.6] text-foreground">
+                      Mock
+                    </span>
+                  ) : null}
                 </span>
                 <span className="truncate font-sans text-[0.7rem] text-on-surface-mid">
                   {p.label}
@@ -285,6 +292,19 @@ export function DraftPreviewForm({
       ) : null}
 
       <section className="flex flex-col gap-3 border-t border-border-soft pt-5">
+        <MockFrames
+          testId="draft-mocks"
+          mocks={preview.mocks}
+          item={(mock) => (
+            <Link
+              href={`/projects/${projectId}?destination=${mock.at.destinationId}&tab=frames&frame=${mock.at.slotKey}`}
+              data-testid={`draft-mock-${mock.key}`}
+              className={MOCK_FRAME_LINK}
+            >
+              {mock.label}
+            </Link>
+          )}
+        />
         {blockers.length > 0 ? (
           <ul
             className="flex flex-col gap-1"
@@ -326,9 +346,11 @@ export function DraftPreviewForm({
           <div className="flex flex-col gap-2 rounded-render border border-border-soft bg-surface-soft p-3">
             <span className="font-sans text-[0.8rem] text-foreground">
               Send this to {preview.shopName} as a draft, with{" "}
-              {preview.photos.length} photo
-              {preview.photos.length === 1 ? "" : "s"}? It stays a draft until
-              you publish it in Etsy.
+              {plural(preview.photos.length, "photo")}
+              {preview.mocks.length > 0
+                ? `, ${preview.mocks.length} of them mock and not generated`
+                : ""}
+              ? It stays a draft until you publish it in Etsy.
             </span>
             <div className="flex gap-2">
               <Button
@@ -342,6 +364,7 @@ export function DraftPreviewForm({
                       destinationId,
                       settings,
                       requestKey: preview.requestKey,
+                      mocks: preview.mocks.map((m) => m.key),
                     });
                     setAsking(false);
                     if ("error" in result) setError(result.error);

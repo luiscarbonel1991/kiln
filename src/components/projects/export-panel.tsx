@@ -3,6 +3,7 @@ import { ExportPanel } from "@/components/projects/board-actions";
 import type { BoardSlot } from "@/components/projects/project-board";
 import { ACTION } from "@/components/projects/studio-action";
 import type { DestinationProfile } from "@/domain/destination";
+import type { MockFrame } from "@/domain/mock-take";
 import { deliveryBlockers, type PlanDestination } from "@/domain/plan";
 import type { DestinationCost } from "@/domain/project-cost";
 import { money } from "@/lib/frame-cost";
@@ -70,6 +71,7 @@ export function DestinationActions({
   slots,
   cost,
   approvedEarlier,
+  mocks,
   listingId,
 }: {
   projectId: string;
@@ -80,6 +82,8 @@ export function DestinationActions({
   cost: DestinationCost | null;
   // Approved scenes that show an earlier version of the product.
   approvedEarlier: number;
+  // On a live run, its frames a mock run made.
+  mocks: MockFrame[];
   // The last Etsy draft Kiln made from it.
   listingId: number | undefined;
 }) {
@@ -104,6 +108,7 @@ export function DestinationActions({
         destinationId={plan.destinationId}
         destinationName={destination.name}
         blocker={deliveryBlocker(plan, slots)}
+        mocks={mocks}
         delivered={s.on > 0 && s.delivered === s.on}
         summary={
           <div className="flex flex-col gap-2">

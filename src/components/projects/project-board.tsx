@@ -56,7 +56,7 @@ import { destinationImageSize } from "@/domain/image-size";
 import { checkListing, listingDraft } from "@/domain/listing";
 import { etsyListingId } from "@/domain/live-listing";
 import type { SearchColumns } from "@/domain/market-brief";
-import { isMockCopy, mockWords } from "@/domain/mock-take";
+import { isMockCopy, mockFrames, mockWords } from "@/domain/mock-take";
 import { NO_TAKE_ROUTES, type TakeRoutes } from "@/domain/model-routing";
 import {
   addVideoSlot,
@@ -693,6 +693,11 @@ export function ProjectBoard({
                     x.slot.approvedOutput &&
                     earlier.includes(x.cardId),
                 ).length
+              }
+              mocks={
+                mode === "live"
+                  ? mockFrames(board.plan, plan.destinationId, mocks)
+                  : []
               }
               listingId={
                 drafts.find((d) => d.destinationId === plan.destinationId)
