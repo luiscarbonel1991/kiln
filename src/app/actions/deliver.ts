@@ -16,13 +16,20 @@ import { makerAction } from "@/server/guarded";
 const Input = z.object({
   projectId: z.string().min(1),
   destinationId: z.string().min(1),
+  mocks: z.array(z.string().min(1)).max(100).optional(),
 });
 
 export const deliverAction = makerAction(
   async (maker, input: unknown): Promise<DeliverResult> => {
-    const { projectId, destinationId } = Input.parse(input);
-    const result = await deliverDestination(maker, projectId, destinationId);
-    if ("url" in result) refresh();
+    const { projectId, destinationId, mocks } = Input.parse(input);
+    const result = await deliverDestination(
+      maker,
+      projectId,
+      destinationId,
+      mocks,
+    );
+    // A refusal over a mock shows the frames it names, too.
+    if ("url" in result || result.mocks) refresh();
     return result;
   },
 );

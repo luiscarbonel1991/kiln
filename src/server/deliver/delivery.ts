@@ -14,6 +14,7 @@ import {
   isEmptyBrief,
   type MarketBrief,
 } from "@/domain/market-brief";
+import { isMockCopy } from "@/domain/mock-take";
 import {
   type CardLike,
   deliveryBlockers,
@@ -66,7 +67,24 @@ export interface SceneSource {
   // Kiln composed it, free: the product's photo on the setting this source
   // names, cut out by `segmenter`.
   composed?: { segmenter: string; composer: string };
+  // A mock run made it, or the setting or the scenes it was put together
+  // from: no model is credited with it.
+  mock?: true;
 }
+
+// What stands for a mock run's take: the request it answered, and nothing a
+// model or a check would vouch for.
+export const mockSource = (source: SceneSource | undefined): SceneSource => ({
+  prompt: source?.prompt ?? "",
+  model: "mock",
+  mock: true,
+  costMicros: 0,
+  generatedAt: source?.generatedAt ?? null,
+  ...(source?.composed ? { composed: source.composed } : {}),
+  ...(source?.seconds !== undefined ? { seconds: source.seconds } : {}),
+  ...(source?.aspect ? { aspect: source.aspect } : {}),
+  ...(source?.resolution ? { resolution: source.resolution } : {}),
+});
 
 // "Kiln's check passed", "Kiln's check failed: missing "0"".
 const checkWords = (check: NonNullable<SceneSource["check"]>) =>
@@ -80,7 +98,9 @@ const checkWords = (check: NonNullable<SceneSource["check"]>) =>
 const sourceModel = (source: SceneSource) =>
   source.composed
     ? composedWords(source, source.composed)
-    : `${source.label ?? source.model}${source.fallback ? ` (moved from ${source.fallback.from}: ${source.fallback.reason})` : ""}`;
+    : source.mock && !source.label
+      ? "mock take, not generated"
+      : `${source.label ?? source.model}${source.fallback ? ` (moved from ${source.fallback.from}: ${source.fallback.reason})` : ""}`;
 
 // "composed by Kiln (free): your photo on a GPT Image 2 setting, cut out by
 // BiRefNet lite".
@@ -220,7 +240,9 @@ function frameLine(folder: string, f: DeliveredFile): string {
       ? `drawn from the product spec${look}`
       : f.kind === "photo"
         ? "your photo, as on the listing"
-        : `approved scene${look}${f.source ? `, ${sourceModel(f.source)}` : ""}${f.source?.check ? `; ${checkWords(f.source.check)}` : ""}${f.from ? `; ${f.from}` : ""}${f.place ? `, at ${f.place}` : ""}${f.text ? `, with "${f.text}" drawn by Kiln` : ""}${takesLine(f)}`;
+        : f.source?.mock
+          ? `mock take, not generated${look}${f.text ? `, with "${f.text}" drawn by Kiln` : ""}`
+          : `approved scene${look}${f.source ? `, ${sourceModel(f.source)}` : ""}${f.source?.check ? `; ${checkWords(f.source.check)}` : ""}${f.from ? `; ${f.from}` : ""}${f.place ? `, at ${f.place}` : ""}${f.text ? `, with "${f.text}" drawn by Kiln` : ""}${takesLine(f)}`;
   return `${folder}/${f.file} — ${f.label} (${what}), ${f.width} x ${f.height} px`;
 }
 
@@ -234,12 +256,19 @@ function takesLine(f: DeliveredFile): string {
 }
 
 // The photo work in a line a business can price a product with.
-function costLines(cost: DestinationCost | undefined): string[] {
+function costLines(
+  cost: DestinationCost | undefined,
+  files: DeliveredFile[],
+): string[] {
   if (!cost) return [];
   return [
     "",
     cost.takes === 0
-      ? "Photo work: nothing paid. Every frame was drawn from the spec or is your own photo."
+      ? `Photo work: nothing paid. ${
+          files.some((f) => f.source?.mock)
+            ? "A mock take was made without calling a model."
+            : "Every frame was drawn from the spec or is your own photo."
+        }`
       : `Photo work: ${usd(cost.spentMicros)} over ${cost.takes === 1 ? "1 take" : `${cost.takes} takes`} (rejected takes included)${cost.perApprovedMicros !== null ? `, ${usd(cost.perApprovedMicros)} per approved frame` : ""}. Exact frames, your own photos and shared frames cost nothing here.`,
   ];
 }
@@ -274,7 +303,7 @@ function readme(
         (f) =>
           `Listing video: ${folder}/${f.file} — ${f.label} (approved, ${f.seconds} s${f.source ? `, ${sourceModel(f.source)}` : ""}${takesLine(f)}), ${f.width} x ${f.height} px`,
       ),
-    ...costLines(input.cost),
+    ...costLines(input.cost, files),
     ...briefLines(input.plan.brief),
     "",
     "manifest.json lists each file with its source (the prompt and model of each",
@@ -335,7 +364,8 @@ export async function deliveredFiles(input: DeliveryInput): Promise<{
               prompt:
                 "Stills in motion: each approved scene with a slow zoom, sliding to the next",
               model: "kiln-stills",
-              label: "stills in motion, made by Kiln (free)",
+              label: `stills in motion, made by Kiln (free)${isMockCopy(output) ? " with mock scenes" : ""}`,
+              ...(isMockCopy(output) ? { mock: true as const } : {}),
               costMicros: 0,
               generatedAt: null,
               seconds: settings.seconds,

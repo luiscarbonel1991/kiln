@@ -11,6 +11,7 @@ import { findProduct } from "@/server/product-repository";
 import { projectFrames, waitingProjectFrames } from "@/server/project-frames";
 import { addProjectReference } from "@/server/project-reference";
 import { startingPlan, startProject } from "@/server/start-project";
+import { mocksRefusal, ShownMocks } from "@/server/tools/mocks";
 import { defineTool, ToolRefusal } from "@/server/tools/registry";
 
 // Projects as tools: the plan a project would start with, starting one, and
@@ -174,15 +175,20 @@ export const deliverTool = defineTool({
   name: "deliver",
   title: "Deliver a destination",
   description:
-    "Export one destination of a project as the board's Deliver does: a zip of its approved frames, exact frames drawn from the product, the listing text and a README, stored and answered as a link. The frames it exported are stamped delivered. Publishing stays the maker's.",
+    "Export one destination of a project as the board's Deliver does: a zip of its approved frames, exact frames drawn from the product, the listing text and a README, stored and answered as a link. The frames it exported are stamped delivered. Publishing stays the maker's. Refused when a frame is a mock run's take, which no model made, until the maker was told which.",
   input: z.object({
     project: z.string().min(1).describe("The project's Kiln id."),
     destination: z.string().min(1).describe('The destination ("etsy").'),
+    mocks: ShownMocks,
   }),
   hints: { idempotent: true },
-  run: async ({ project, destination }, { maker }) => {
-    const result = await deliverDestination(maker, project, destination);
-    if ("error" in result) throw new ToolRefusal(result.error);
+  run: async ({ project, destination, mocks }, { maker }) => {
+    const result = await deliverDestination(maker, project, destination, mocks);
+    if ("error" in result) {
+      throw new ToolRefusal(
+        result.mocks ? mocksRefusal(result.mocks, mocks) : result.error,
+      );
+    }
     return { data: { project, destination, ...result } };
   },
 });

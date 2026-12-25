@@ -31,4 +31,16 @@ describe("the drafts pages' words", () => {
     ]);
     expect(draftApprovalLines("generate", {})).toEqual([]);
   });
+
+  it("says on the click's card that mock takes go along", () => {
+    const line = "With mock takes, not generated: hero, in-use";
+    const mocks = ["hero", "in-use"];
+    expect(draftApprovalLines("deliver", { project: "p1", mocks })).toEqual([
+      line,
+    ]);
+    expect(
+      draftApprovalLines("make_draft", { project: "p1", mocks }),
+    ).toContain(line);
+    expect(draftApprovalLines("deliver", { project: "p1" })).toEqual([]);
+  });
 });

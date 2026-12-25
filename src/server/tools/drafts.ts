@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DraftSettings, WhenMade, WhoMade } from "@/domain/etsy-draft";
+import { unseenMocks } from "@/domain/mock-take";
 import {
   createDraftFromProject,
   DraftRefusal,
@@ -8,6 +9,7 @@ import {
   previewDraft,
   updateDraft,
 } from "@/server/etsy-drafts";
+import { mocksRefusal, ShownMocks } from "@/server/tools/mocks";
 import { defineTool, ToolRefusal } from "@/server/tools/registry";
 
 // The maker's Etsy drafts as tools. Reading is free and open to every agent;
@@ -106,7 +108,7 @@ export const makeDraftTool = defineTool({
   name: "make_draft",
   title: "Make an Etsy draft from a project",
   description:
-    "Send a project's listing to the maker's Etsy shop as a draft: its listing text, its approved photos in order and the product's price. The maker clicks to allow it. The category, quantity and who/when made default to what the product's last draft used, else what the shop's live listings use most; name them when the maker said. It never publishes: the maker publishes in Etsy. Refused while the listing has errors, the product has no price or a photo is not approved. Free.",
+    "Send a project's listing to the maker's Etsy shop as a draft: its listing text, its approved photos in order and the product's price. The maker clicks to allow it. The category, quantity and who/when made default to what the product's last draft used, else what the shop's live listings use most; name them when the maker said. It never publishes: the maker publishes in Etsy. Refused while the listing has errors, the product has no price or a photo is not approved, and when a photo is a mock run's take, which no model made, until the maker was told which. Free.",
   input: z.object({
     project: z.string().min(1).describe("The project's Kiln id."),
     destination: z.string().min(1).describe('The sale destination ("etsy").'),
@@ -119,10 +121,11 @@ export const makeDraftTool = defineTool({
     quantity: z.number().int().min(1).max(999).optional(),
     whoMade: WhoMade.optional(),
     whenMade: WhenMade.optional(),
+    mocks: ShownMocks,
   }),
   hints: { openWorld: true, makerClick: true },
   run: (
-    { project, destination, category, quantity, whoMade, whenMade },
+    { project, destination, category, quantity, whoMade, whenMade, mocks },
     { maker },
   ) =>
     asTool(async () => {
@@ -136,12 +139,17 @@ export const makeDraftTool = defineTool({
       if (!preview.fields) {
         throw new ToolRefusal(preview.blockers.join(" "));
       }
+      const unseen = unseenMocks(preview.mocks, mocks);
+      if (unseen.length > 0) {
+        throw new ToolRefusal(mocksRefusal(unseen, mocks));
+      }
       const made = await createDraftFromProject(maker, {
         projectId: project,
         destinationId: destination,
         settings: DraftSettings.parse(preview.settings),
         requestKey: preview.requestKey,
         by: "Chat",
+        mocks: mocks ?? [],
       });
       return {
         data: {

@@ -174,6 +174,7 @@ describe.skipIf(!enabled)("Etsy drafts (database)", async () => {
     await db.shopWrite.deleteMany({ where: { makerId: maker.id } });
     stand.delivery = {
       product,
+      mocks: [],
       input: {
         projectName: "Coaster — Listing kit",
         product,
@@ -289,6 +290,71 @@ describe.skipIf(!enabled)("Etsy drafts (database)", async () => {
     const next = await drafts.previewDraft(maker, PROJECT, "etsy");
     expect(next.settings.taxonomyId).toBe(1063);
     expect(next.made.map((m) => m.listingId)).toEqual([made.listingId]);
+  });
+
+  const READY = {
+    taxonomyId: 1063,
+    quantity: 10,
+    shippingProfileId: 7001,
+    readinessStateId: 8001,
+  };
+  const holdMocks = (keys: string[]) => {
+    stand.delivery = {
+      ...(stand.delivery as object),
+      mocks: keys.map((key) => ({ key, label: `The ${key}` })),
+    };
+  };
+
+  it("names the photos that are mocks, and sends one only once it was shown", async () => {
+    const maker = await getCurrentMaker();
+    // The video never goes in a draft, so a mock one is not named.
+    holdMocks(["scale", "video"]);
+    const preview = await drafts.previewDraft(maker, PROJECT, "etsy", READY);
+    expect(preview.mocks).toEqual([{ key: "scale", label: "The scale" }]);
+    expect(preview.blockers).toEqual([]);
+    const send = (mocks?: string[]) =>
+      drafts.createDraftFromProject(maker, {
+        projectId: PROJECT,
+        destinationId: "etsy",
+        settings: DraftSettings.parse(READY),
+        requestKey: "key-mocks",
+        by: "Drafts page",
+        mocks,
+      });
+    await expect(send()).rejects.toThrow("The scale");
+    await expect(send(["colours"])).rejects.toThrow("The scale");
+    expect(writes()).toEqual([]);
+    // Refused before the key was claimed: the same preview still sends.
+    expect((await send(["scale"])).photos).toBe(2);
+  });
+
+  it("sends no photo again that has become a mock since the draft was made", async () => {
+    const maker = await getCurrentMaker();
+    failing = (method, path) =>
+      method === "POST" && path.endsWith("/images")
+        ? new Response(JSON.stringify({ error: "no" }), { status: 400 })
+        : undefined;
+    const make = (requestKey: string, mocks?: string[]) =>
+      drafts.createDraftFromProject(maker, {
+        projectId: PROJECT,
+        destinationId: "etsy",
+        settings: DraftSettings.parse(READY),
+        requestKey,
+        by: "Drafts page",
+        mocks,
+      });
+    const real = await make("key-real");
+    expect(real.missingPhotos).toHaveLength(2);
+    holdMocks(["scale"]);
+    const shown = await make("key-shown", ["scale"]);
+    failing = () => undefined;
+    await expect(
+      drafts.sendMissingPhotos(maker, real.listingId, "Drafts page"),
+    ).rejects.toThrow("The scale");
+    // Shown when its draft was made: it may go.
+    expect(
+      await drafts.sendMissingPhotos(maker, shown.listingId, "Drafts page"),
+    ).toMatchObject({ sent: 2, missing: [] });
   });
 
   it("sends again a draft Etsy refused: nothing was made, its key is free", async () => {

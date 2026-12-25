@@ -10,6 +10,7 @@ import {
   type FieldChange,
   moneyValue,
 } from "@/domain/etsy-draft";
+import { type MockFrame, mockList, unseenMocks } from "@/domain/mock-take";
 import { deliveryBlockers, type PlanDestination } from "@/domain/plan";
 import { etsyText } from "@/domain/shop-ranking";
 import { db, hasDatabase } from "@/lib/db";
@@ -48,6 +49,9 @@ import {
 export class DraftRefusal extends Error {
   readonly name = "DraftRefusal";
 }
+// Refused over mock photos the maker was not shown: the preview, read again,
+// shows them.
+export class MockRefusal extends DraftRefusal {}
 
 export type DraftWriter = "Drafts page" | "Board" | "Chat";
 
@@ -457,6 +461,25 @@ function plannedPhotos(
     });
 }
 
+// The mocks among the photos a draft takes.
+function photoMocks(delivery: {
+  input: DeliveryInput;
+  mocks: MockFrame[];
+}): MockFrame[] {
+  const photos = new Set(plannedPhotos(delivery.input.plan).map((p) => p.slot));
+  return delivery.mocks.filter((m) => photos.has(m.key));
+}
+
+function refuseUnseen(
+  mocks: MockFrame[],
+  seen: string[] | undefined,
+  wayOut: string,
+): void {
+  const unseen = unseenMocks(mocks, seen);
+  if (unseen.length === 0) return;
+  throw new MockRefusal(`${mockList(unseen)} Nothing was sent: ${wayOut}`);
+}
+
 // The project's photos only: the video is not sent, so it does not hold the
 // draft back.
 const photosOnly = (input: DeliveryInput): DeliveryInput => ({
@@ -558,6 +581,8 @@ export interface DraftPreview {
   };
   fields: DraftFields | null;
   photos: (DraftPhoto & { thumb?: string })[];
+  // The photos a mock run made: the maker is shown them before they go.
+  mocks: MockFrame[];
   blockers: string[];
   notSent: string[];
   requestKey: string;
@@ -631,6 +656,7 @@ export async function previewDraft(
     },
     fields: blockers.length === 0 ? proposal.fields : null,
     photos: proposal.photos as (DraftPhoto & { thumb?: string })[],
+    mocks: photoMocks(delivery),
     blockers,
     notSent: proposal.notSent,
     requestKey: randomUUID(),
@@ -693,6 +719,8 @@ export async function createDraftFromProject(
     settings: DraftSettings;
     requestKey: string;
     by: DraftWriter;
+    // The mock photos the maker was shown, by key.
+    mocks?: string[];
   },
 ): Promise<DraftMade> {
   const etsy = await writableShop(maker);
@@ -713,6 +741,12 @@ export async function createDraftFromProject(
       `Approve every photo first: ${notReady.join(", ")}.`,
     );
   }
+  const mocks = photoMocks(delivery);
+  refuseUnseen(
+    mocks,
+    input.mocks,
+    "generate them again, or send them knowing it.",
+  );
   const shipping = await etsy.drafts.shippingProfiles(etsy.shopId);
   const proposal = draftProposal({
     product: delivery.product,
@@ -778,6 +812,7 @@ export async function createDraftFromProject(
     sent: {
       files: photos.map((f) => f.meta.file),
       ...(missing.length > 0 ? { missing } : {}),
+      ...(mocks.length > 0 ? { mocks: mocks.map((m) => m.key) } : {}),
     },
     status: missing.length === 0 ? "done" : "failed",
     ...(missing.length > 0
@@ -883,8 +918,8 @@ export async function sendMissingPhotos(
     },
     orderBy: { at: "desc" },
   });
-  const wanted = ((last?.sent as { missing?: string[] } | null)?.missing ??
-    []) as string[];
+  const sent = last?.sent as { missing?: string[]; mocks?: string[] } | null;
+  const wanted = sent?.missing ?? [];
   if (!last?.projectId || !last.destinationId || wanted.length === 0) {
     throw new DraftRefusal("This draft is missing no photo Kiln sent.");
   }
@@ -897,6 +932,14 @@ export async function sendMissingPhotos(
   if (!delivery) throw new DraftRefusal("Its project is gone.");
   const files = await deliveredFiles(photosOnly(delivery.input));
   const photos = files.files.filter((f) => wanted.includes(f.meta.file));
+  // A frame may have been taken again since: only the mocks shown when the
+  // draft was made may follow it.
+  const slots = new Set(photos.map((f) => f.meta.slot));
+  refuseUnseen(
+    photoMocks(delivery).filter((m) => slots.has(m.key)),
+    sent?.mocks,
+    "generate them again first, or add the photos yourself in Etsy's editor.",
+  );
   const missing = await uploadPhotos(
     etsy,
     listingId,
@@ -911,6 +954,7 @@ export async function sendMissingPhotos(
     sent: {
       files: photos.map((f) => f.meta.file),
       ...(missing.length > 0 ? { missing } : {}),
+      ...(sent?.mocks ? { mocks: sent.mocks } : {}),
     },
     status: missing.length === 0 ? "done" : "failed",
     projectId: last.projectId,

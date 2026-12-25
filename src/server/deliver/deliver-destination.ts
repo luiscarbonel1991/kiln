@@ -1,9 +1,17 @@
 import { listingDraft } from "@/domain/listing";
+import {
+  isMockCopy,
+  type MockFrame,
+  mockFrames,
+  mockList,
+  unseenMocks,
+} from "@/domain/mock-take";
 import { type PlanSlot, slotCardId } from "@/domain/plan";
 import { projectLook, projectProduct, slotLook } from "@/domain/plan-look";
 import { colourOf, type Product } from "@/domain/product";
 import { lookLabel, productStyles, styleName } from "@/domain/product-look";
 import { projectCost } from "@/domain/project-cost";
+import { isStillsVideo } from "@/domain/video";
 import { plateHref } from "@/lib/plate-href";
 import { CATALOG } from "@/lib/recipes";
 import { versionMark } from "@/lib/version-mark";
@@ -13,8 +21,13 @@ import {
   buildDelivery,
   type DeliveryInput,
   DeliveryRefusal,
+  mockSource,
 } from "@/server/deliver/delivery";
-import { outputSources, projectSpend } from "@/server/generation-repository";
+import {
+  mockTakes,
+  outputSources,
+  projectSpend,
+} from "@/server/generation-repository";
 import { readBeforeAtDelivery } from "@/server/listing-results";
 import type { MakerRef } from "@/server/maker-repository";
 import { getMakerBrand } from "@/server/maker-repository";
@@ -28,7 +41,8 @@ import { loadProjectBoard, setDelivered } from "@/server/project-repository";
 
 export type DeliverResult =
   | { url: string; filename: string; count: number }
-  | { error: string };
+  // `mocks`: the frames it was refused over, for the maker to be shown.
+  | { error: string; mocks?: MockFrame[] };
 
 async function dataUrl(url: string): Promise<string> {
   if (url.startsWith("data:")) return url;
@@ -38,13 +52,19 @@ async function dataUrl(url: string): Promise<string> {
 
 // What a destination of a planned project delivers, ready for buildDelivery
 // (or deliveredFiles): the product as the project shows it, its frames and
-// their sources. Null when the destination is not part of a planned project.
+// their sources, and on a live run the ones a mock run made, which go nowhere
+// until the maker was shown them. Null when the destination is not part of a
+// planned project.
 export async function destinationDelivery(
   maker: MakerRef,
   projectId: string,
   destinationId: string,
   now = new Date(),
-): Promise<{ input: DeliveryInput; product: Product } | null> {
+): Promise<{
+  input: DeliveryInput;
+  product: Product;
+  mocks: MockFrame[];
+} | null> {
   const loaded = await loadProjectBoard(maker, projectId);
   const plan = loaded?.board.plan?.destinations.find(
     (d) => d.destinationId === destinationId,
@@ -59,7 +79,12 @@ export async function destinationDelivery(
   // Exact frames draw the product as the project shows it (its look).
   const shown = projectProduct(loaded.product, fullPlan);
   const plate = plateHref(shown);
-  const sources = await outputSources(maker, projectId, outputs);
+  const [sources, mocks] = await Promise.all([
+    outputSources(maker, projectId, outputs),
+    mockTakes(maker, projectId, outputs),
+  ]);
+  const mocked = (output: string) =>
+    mocks.includes(output) || (isMockCopy(output) && !isStillsVideo(output));
   // resvg fetches nothing: the colour sheet's material samples go inline.
   const product = {
     ...shown,
@@ -72,6 +97,10 @@ export async function destinationDelivery(
   const stored = loaded.product;
   return {
     product: stored,
+    mocks:
+      providerMode() === "live"
+        ? mockFrames(fullPlan, destinationId, mocks)
+        : [],
     input: {
       projectName: loaded.board.name,
       product,
@@ -81,7 +110,8 @@ export async function destinationDelivery(
       cardOf: (key) => cards.get(slotCardId(destinationId, key)),
       plate: plate ? { ...plate, href: await dataUrl(plate.href) } : null,
       fetchOutput: async (url) => (await fetchAsset(url)).bytes,
-      sourceOf: (output) => sources.get(output),
+      sourceOf: (output) =>
+        mocked(output) ? mockSource(sources.get(output)) : sources.get(output),
       markOf: (slot) => versionMark(fullPlan, slot, { waits: false }),
       // Each frame's colour and style, for a product in more than one look:
       // exact frames are drawn in the project's, scenes in their own.
@@ -131,6 +161,8 @@ export async function deliverDestination(
   maker: MakerRef,
   projectId: string,
   destinationId: string,
+  // The mock frames the maker was shown, by key.
+  seen?: string[],
 ): Promise<DeliverResult> {
   try {
     const now = new Date();
@@ -142,6 +174,13 @@ export async function deliverDestination(
     );
     if (!delivery) {
       return { error: "This destination is not part of a planned project." };
+    }
+    const unseen = unseenMocks(delivery.mocks, seen);
+    if (unseen.length > 0) {
+      return {
+        error: `${mockList(unseen)} Nothing was exported: generate them again, or export knowing it.`,
+        mocks: unseen,
+      };
     }
     const result = await buildDelivery(delivery.input);
     const url = await storeAsset(result.zip, "application/zip", "deliveries");

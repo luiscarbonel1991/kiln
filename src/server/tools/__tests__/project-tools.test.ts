@@ -44,10 +44,20 @@ vi.mock("@/server/project-frames", () => ({
   waitingProjectFrames: async () => ({ waiting: [], reference: false }),
 }));
 vi.mock("@/server/deliver/deliver-destination", () => ({
-  deliverDestination: async (_maker: unknown, project: string) =>
-    project === "p1"
-      ? { url: "https://stub.local/kit.zip", filename: "kit.zip", count: 7 }
-      : { error: "Approve the hero first." },
+  deliverDestination: async (
+    _maker: unknown,
+    project: string,
+    _destination: string,
+    mocks?: string[],
+  ) =>
+    project === "p3" && !mocks?.includes("hero")
+      ? {
+          error: "Mock takes, not generated: Hero.",
+          mocks: [{ key: "hero", label: "Hero" }],
+        }
+      : project === "p1" || project === "p3"
+        ? { url: "https://stub.local/kit.zip", filename: "kit.zip", count: 7 }
+        : { error: "Approve the hero first." },
 }));
 
 const { TOOLS } = await import("@/server/tools");
@@ -193,6 +203,26 @@ describe("deliver", () => {
       ok: false,
       error: "Approve the hero first.",
     });
+  });
+});
+
+describe("deliver, with a mock run's takes", () => {
+  it("says how to go on with them, for the maker to decide", async () => {
+    const refused = await call("deliver", {
+      project: "p3",
+      destination: "etsy",
+    });
+    expect(refused).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('mocks: ["hero"]'),
+    });
+    expect(
+      await call("deliver", {
+        project: "p3",
+        destination: "etsy",
+        mocks: ["hero"],
+      }),
+    ).toMatchObject({ ok: true });
   });
 });
 
