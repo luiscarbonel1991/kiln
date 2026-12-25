@@ -14,6 +14,7 @@ import { Spinner } from "@/components/ui/icons";
 import { assemblePrompt, type FieldKey } from "@/domain/cascade";
 import { toMicros } from "@/domain/generation-cost";
 import type { MasterAsset } from "@/domain/master-asset";
+import { isMockCopy, mockWords } from "@/domain/mock-take";
 import { isActiveJob } from "@/domain/queue";
 import { SEED_BRAND } from "@/domain/seed";
 import type { BaseUnderstanding } from "@/domain/understanding";
@@ -65,6 +66,8 @@ export function GenerationCard({
   const applyVector = useProject((s) => s.applyVector);
   const job = useProject((s) => s.jobs[card.id]);
   const projectId = useProject((s) => s.projectId);
+  const take = card.outputs[0];
+  const mock = useProject((s) => s.mocks.includes(take)) || isMockCopy(take);
   const [open, setOpen] = useState(false);
   const [vectorizing, setVectorizing] = useState(false);
   const [vectorError, setVectorError] = useState<string | null>(null);
@@ -154,7 +157,9 @@ export function GenerationCard({
       : job?.status === "failed" || job?.status === "canceled"
         ? null
         : card.status === "done"
-          ? "take ready"
+          ? mock
+            ? `take ready, ${mockWords(take).said}`
+            : "take ready"
           : null;
 
   // Vectorize: trace the rendered line-art into a REAL SVG. Only exposed for
@@ -190,7 +195,8 @@ export function GenerationCard({
           status={inQueue ? "rendering" : card.status}
           type={card.type}
           direction={card.direction}
-          outputUrl={card.outputs[0]}
+          outputUrl={take}
+          mock={mock}
           seconds={card.video?.durationSec}
           making={job?.status === "queued" ? "waiting" : "running"}
           word={inQueue ? busyLabel.replace("…", "") : undefined}

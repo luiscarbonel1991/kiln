@@ -8,6 +8,7 @@ import {
   WarningIcon,
 } from "@/components/ui/icons";
 import type { Card } from "@/domain/card";
+import { mockWords } from "@/domain/mock-take";
 import { isRenderableUrl } from "@/lib/asset-url";
 import { assetFilename, downloadAsset } from "@/lib/download";
 import { gradientForSeed } from "@/lib/gradient";
@@ -24,6 +25,7 @@ export function RenderCanvas({
   direction,
   outputUrl,
   seconds,
+  mock = false,
   making = "running",
   word = "Generating",
   testId,
@@ -35,6 +37,8 @@ export function RenderCanvas({
   outputUrl?: string;
   // A video card's length.
   seconds?: number;
+  // A mock run made the shown take.
+  mock?: boolean;
   // While it renders: whether it still waits its turn, and its state in a word.
   making?: Making;
   word?: string;
@@ -59,6 +63,7 @@ export function RenderCanvas({
             src={outputUrl}
             alt={direction}
             type={type}
+            mock={mock}
             testId={`${testId}-zoom`}
           />
         ) : (
@@ -80,6 +85,14 @@ export function RenderCanvas({
         >
           <DownloadSimpleIcon className="size-3.5" />
         </button>
+      ) : null}
+      {mock && showOutput && !rendering ? (
+        <span
+          data-testid={`${testId}-mock`}
+          className="pointer-events-none absolute top-2.5 left-[46px] flex h-7 items-center rounded-pill bg-card/95 px-3 font-sans text-[0.75rem] font-semibold text-foreground shadow-render"
+        >
+          {mockWords(outputUrl ?? "").mark}
+        </span>
       ) : null}
       {type === "video" ? (
         <span className="pointer-events-none absolute top-2.5 right-2.5 flex items-center rounded-pill bg-prov-recipe px-2 py-0.5 font-mono text-[0.625rem] text-primary-foreground">

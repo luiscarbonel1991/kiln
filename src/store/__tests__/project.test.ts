@@ -398,7 +398,9 @@ describe("useProject server generation state (planned projects)", () => {
           vectorUrl: null,
         },
       },
+      mocks: ["https://x/out.png"],
     });
+    expect(useProject.getState().mocks).toEqual(["https://x/out.png"]);
     const after = useProject.getState().cards?.[0];
     expect(after?.outputs).toEqual(["https://x/out.png"]);
     expect(after?.status).toBe("done");
@@ -408,11 +410,26 @@ describe("useProject server generation state (planned projects)", () => {
     expect(useProject.getState().jobs[before.id].status).toBe("done");
   });
 
+  it("a project opens with the takes a mock run made, and Start over forgets them", () => {
+    generate();
+    const record = {
+      id: "p-1",
+      ...toPersisted(useProject.getState()),
+      mocks: ["https://x/mock.png"],
+    };
+    useProject.getState().hydrate(record);
+    expect(useProject.getState().mocks).toEqual(["https://x/mock.png"]);
+    useProject.getState().reset();
+    expect(useProject.getState().mocks).toEqual([]);
+  });
+
   it("a merge never triggers an autosave; an edit does", () => {
     generate();
     const id = useProject.getState().cards?.[0].id ?? "";
     const prev = useProject.getState();
-    useProject.getState().mergeGenerationState({ jobs: {}, cards: {} });
+    useProject
+      .getState()
+      .mergeGenerationState({ jobs: {}, cards: {}, mocks: [] });
     expect(shouldAutosave(useProject.getState(), prev)).toBe(false);
     const beforeEdit = useProject.getState();
     useProject.getState().editCardField(id, "scene", "a garden");

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MOCK_FOLDER } from "@/domain/mock-take";
 
 const fetchAsset = vi.fn(async () => ({
   bytes: Buffer.from("png-bytes"),
@@ -26,7 +27,13 @@ describe("a mock edit", () => {
       url: "http://storage.test/cards/copy.png",
       mime: "image/png",
     });
-    expect(storeAsset).toHaveBeenCalledOnce();
+    // In a folder of its own: no job records a studio card's take, so its
+    // address is what says a mock made it.
+    expect(storeAsset).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Uint8Array),
+      "image/png",
+      MOCK_FOLDER,
+    );
   });
 
   it("gives a stub back for a reference Kiln cannot read", async () => {

@@ -59,6 +59,7 @@ export function SlotPanel({
   notes,
   setting = null,
   composed = null,
+  mock,
   mark,
   cost,
   ranOn,
@@ -116,6 +117,8 @@ export function SlotPanel({
   // The setting's model label when Kiln composed the shown take from the
   // product's photo; it has no check of its own.
   composed?: string | null;
+  // What to say of the shown take when a mock run made it.
+  mock?: string;
   // A note on what the print shows ("earlier version of the product").
   mark?: string;
   // What the frame has cost so far, its takes included ("$0.12 · 2 takes").
@@ -138,6 +141,17 @@ export function SlotPanel({
   const toggle = <SlotSwitch {...ids} off={off} />;
 
   const facts: ReactNode[] = [];
+  if (mock) {
+    facts.push(
+      <span
+        key="mock"
+        data-testid={`slot-mock-${cardId}`}
+        className="text-prov-brand"
+      >
+        {mock}
+      </span>,
+    );
+  }
   if (mark) {
     facts.push(
       <span key="mark" className="text-prov-brand">
@@ -195,10 +209,10 @@ export function SlotPanel({
         data-testid={`slot-composed-${cardId}`}
         className="text-prov-image [overflow-wrap:anywhere]"
       >
-        composed · your photo on a {composed} setting
+        composed · your photo on a {mock ? "mock" : composed} setting
       </span>,
     );
-  } else if (scene && taken && check !== undefined) {
+  } else if (scene && taken && !mock && check !== undefined) {
     facts.push(
       <TakeCheckChips key="check" {...ids} cardId={cardId} check={check} />,
     );
@@ -210,7 +224,7 @@ export function SlotPanel({
       </span>,
     );
   }
-  if (ranOn) {
+  if (ranOn && !mock) {
     facts.push(
       <span key="ran-on" data-testid="frame-ran-on" className="text-prov-image">
         {ranOn.label} · from {ranOn.from}: {ranOn.reason}

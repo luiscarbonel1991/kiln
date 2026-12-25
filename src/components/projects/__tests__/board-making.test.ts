@@ -83,6 +83,7 @@ function draw(job?: Pick<JobView, "status" | "attempt">): string {
     notes: [],
     drift: null,
     earlier: [],
+    mocks: [],
     ownPrompts: [],
     listingPrice: null,
     searchSources: {},

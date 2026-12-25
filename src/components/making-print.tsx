@@ -92,6 +92,7 @@ export function MakingPrint({
   word,
   note,
   wordClassName,
+  noteClassName,
   still = false,
   children,
 }: {
@@ -103,6 +104,8 @@ export function MakingPrint({
   // What to say on the print when nothing is being made.
   note?: string;
   wordClassName?: string;
+  // Where the note stands, when not where the word does.
+  noteClassName?: string;
   // A thumbnail: blurred, never moving.
   still?: boolean;
   // The take, drawn: kept as it was while the next one arrives.
@@ -143,8 +146,9 @@ export function MakingPrint({
         <span
           aria-hidden
           className={cn(
-            "pointer-events-none absolute bottom-3 left-3 rounded-pill bg-card/90 px-3 py-1 font-sans text-[0.8rem] font-semibold text-foreground shadow-render",
+            "pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-3.75rem)] rounded-field bg-card/90 text-balance px-3 py-1 font-sans text-[0.8rem] font-semibold text-foreground shadow-render",
             wordClassName,
+            shown.making ? undefined : noteClassName,
           )}
         >
           {label}

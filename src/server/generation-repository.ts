@@ -942,6 +942,8 @@ export interface GenerationState {
   >;
   // The scenes' running batch; a frame's setting is never it.
   batch: BatchProgress | null;
+  // The takes its cards show that a mock run made, by address (mockTakes).
+  mocks: string[];
   // Any job of the project queued or running, settings included: the board
   // keeps polling while one is.
   active: boolean;
@@ -1050,6 +1052,15 @@ export async function projectGenerationState(
       ]),
     ),
     batch,
+    mocks: await mockTakes(
+      maker,
+      projectId,
+      cards.flatMap((c) =>
+        Array.isArray(c.outputs) && typeof c.outputs[0] === "string"
+          ? [c.outputs[0]]
+          : [],
+      ),
+    ),
     active: waiting.length > 0,
   };
   const version = createHash("sha1")
@@ -1161,6 +1172,31 @@ export async function outputFacts(
     });
   }
   return facts;
+}
+
+// Which of these outputs a mock run made, by the job that finished with each,
+// whatever run is asking; a take Kiln composed counts by the setting it stands
+// on, since that is the part a model draws.
+export async function mockTakes(
+  maker: MakerRef,
+  projectId: string,
+  outputs: string[],
+): Promise<string[]> {
+  assertDatabaseUrl();
+  if (outputs.length === 0) return [];
+  const rows = await db.$queryRaw<{ url: string }[]>`
+    SELECT "outputUrl" AS "url" FROM "GenerationJob"
+    WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
+      AND "mode" = 'mock' AND "status" = 'done'
+      AND "outputUrl" = ANY (${outputs})
+    UNION
+    SELECT m."outputUrl" FROM "ProductMount" m
+    JOIN "GenerationJob" j
+      ON j."id" = m."settingJobId" AND j."makerId" = m."makerId"
+    WHERE m."projectId" = ${projectId} AND m."makerId" = ${maker.id}
+      AND j."mode" = 'mock'
+      AND m."outputUrl" = ANY (${outputs})`;
+  return rows.map((row) => row.url);
 }
 
 // What a project spent, card by card, under the budget's rule (live jobs, a

@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { PersistedProject } from "@/domain/persisted-project";
+import { mockTakes } from "@/server/generation-repository";
 import { makerAction } from "@/server/guarded";
 import {
   deleteProject,
@@ -23,8 +24,13 @@ export const saveProjectAction = makerAction(
   },
 );
 
+// A project to open in the editor, with which of its shown takes a mock run
+// made: a studio project is never polled, so it is told as it opens.
 export const loadProjectAction = makerAction(async (maker, id: string) => {
-  return loadProject(maker, id);
+  const record = await loadProject(maker, id);
+  if (!record) return null;
+  const shown = record.cards.flatMap((c) => c.outputs.slice(0, 1));
+  return { ...record, mocks: await mockTakes(maker, id, shown) };
 });
 
 export const listProjectsAction = makerAction(async (maker) => {

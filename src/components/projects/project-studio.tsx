@@ -539,7 +539,7 @@ function Strip({
           <button
             type="button"
             aria-current={f.key === current}
-            aria-label={`${f.position}, ${f.label}: ${f.state}`}
+            aria-label={`${f.position}, ${f.label}: ${f.said}`}
             data-testid={`strip-${id}-${f.key}`}
             onClick={() => onShow(f.key)}
             className="group/frame flex min-w-[4.75rem] flex-col items-start gap-1.5 text-left outline-none studio:min-w-[5.5rem]"

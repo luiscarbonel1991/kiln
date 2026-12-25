@@ -76,6 +76,7 @@ function draw(): string {
     notes: [],
     drift: null,
     earlier: [],
+    mocks: [],
     ownPrompts: [],
     listingPrice: null,
     searchSources: {},
