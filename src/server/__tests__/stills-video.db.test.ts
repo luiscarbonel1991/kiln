@@ -1,5 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { isMockCopy } from "@/domain/mock-take";
+import { isStillsVideo } from "@/domain/video";
+import { settingJob } from "@/server/__tests__/fixtures/setting-project";
+import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
 
 // Storage stubbed: an approved scene is a PNG; what Kiln stores is kept in
 // memory.
@@ -48,6 +52,12 @@ describe.skipIf(!enabled)("stills in motion (database)", async () => {
   const sku = `SV-${Date.now()}`;
   const created: string[] = [];
   afterAll(async () => {
+    await db.generationJob.deleteMany({
+      where: { projectId: { in: created } },
+    });
+    await db.generationBatch.deleteMany({
+      where: { projectId: { in: created } },
+    });
     await db.project.deleteMany({ where: { id: { in: created } } });
     await db.product.deleteMany({ where: { sku } });
   });
@@ -117,6 +127,21 @@ describe.skipIf(!enabled)("stills in motion (database)", async () => {
     expect(card).toMatchObject({ status: "done", outputs: [made.url] });
     // Nothing was paid: no job was queued.
     expect(await db.generationJob.count({ where: { projectId: id } })).toBe(0);
+    expect(isMockCopy(made.url)).toBe(false);
+
+    // One of its scenes a mock run's: the video says so by where it is kept,
+    // and is still read as stills in motion.
+    await settingJob({ makerId: maker.id } as Studio, {
+      mode: "mock",
+      projectId: id,
+      cardId: "etsy.in-use",
+      status: "done",
+      outputUrl: "https://stub.local/in-use.png",
+    });
+    const mixed = await makeStillsVideo(maker, id, ref);
+    if ("error" in mixed) throw new Error(mixed.error);
+    expect(isMockCopy(mixed.url)).toBe(true);
+    expect(isStillsVideo(mixed.url)).toBe(true);
     // A real ffmpeg render: a second alone, several while the suite runs.
   }, 30_000);
 });

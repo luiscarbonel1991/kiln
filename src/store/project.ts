@@ -57,6 +57,8 @@ export interface ServerGenerationState {
     string,
     { status: string; outputs: string[]; vectorUrl: string | null }
   >;
+  // The shown takes a mock run made, by address.
+  mocks: string[];
 }
 
 interface ProjectState {
@@ -71,6 +73,7 @@ interface ProjectState {
   // editor last queued something, and a stamp that marks server merges (so
   // they never trigger an autosave).
   jobs: Record<string, JobView>;
+  mocks: string[];
   lastEnqueueAt: number;
   serverMergeStamp: number;
   // The maker's default models (Settings → Models): what new cards start on.
@@ -106,7 +109,7 @@ interface ProjectState {
   setProjectId: (id: string | null) => void;
   markQueued: (cardIds: string[]) => void;
   mergeGenerationState: (state: ServerGenerationState) => void;
-  hydrate: (record: PersistedProjectRecord) => void;
+  hydrate: (record: PersistedProjectRecord & { mocks?: string[] }) => void;
   reset: () => void;
 }
 
@@ -122,6 +125,7 @@ export const useProject = create<ProjectState>((set, get) => ({
   directedBy: null,
   projectId: null,
   jobs: {},
+  mocks: [],
   lastEnqueueAt: 0,
   serverMergeStamp: 0,
   makerModels: DEFAULT_MAKER_MODELS,
@@ -389,6 +393,7 @@ export const useProject = create<ProjectState>((set, get) => ({
   mergeGenerationState: (state) =>
     set((s) => ({
       jobs: state.jobs,
+      mocks: state.mocks,
       serverMergeStamp: s.serverMergeStamp + 1,
       cards:
         s.cards?.map((c): StudioCard => {
@@ -414,6 +419,7 @@ export const useProject = create<ProjectState>((set, get) => ({
     set({
       projectId: record.id,
       jobs: {},
+      mocks: record.mocks ?? [],
       lastEnqueueAt: 0,
       directedBy: null,
       phase: record.phase,
@@ -448,6 +454,7 @@ export const useProject = create<ProjectState>((set, get) => ({
       directedBy: null,
       projectId: null,
       jobs: {},
+      mocks: [],
       lastEnqueueAt: 0,
     });
   },

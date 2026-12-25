@@ -3,10 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { MOCK_STILLS_FOLDER } from "@/domain/mock-take";
 import { type SlotRef, slotCardId, videoSettings } from "@/domain/plan";
 import type { VideoOrientation } from "@/domain/video";
 import { CATALOG } from "@/lib/recipes";
 import { fetchAsset, storeAsset } from "@/providers/asset-bytes";
+import { mockTakes } from "@/server/generation-repository";
 import type { MakerRef } from "@/server/maker-repository";
 import { loadProjectBoard, setStillsVideo } from "@/server/project-repository";
 
@@ -139,16 +141,22 @@ export async function makeStillsVideo(
     };
   }
   try {
+    const takes = ordered.map((s) => s.approvedOutput ?? "");
     const scenes = await Promise.all(
-      ordered.map(
-        async (s) => (await fetchAsset(s.approvedOutput ?? "")).bytes,
-      ),
+      takes.map(async (url) => (await fetchAsset(url)).bytes),
     );
     const mp4 = await renderStills(
       scenes.map((b) => new Uint8Array(b)),
       { seconds: settings.seconds, orientation: settings.orientation },
     );
-    const url = await storeAsset(mp4, "video/mp4", "stills");
+    // No job records a stills video: one with a mock run's scene in it is
+    // known by its folder.
+    const mocked = (await mockTakes(maker, projectId, takes)).length > 0;
+    const url = await storeAsset(
+      mp4,
+      "video/mp4",
+      mocked ? MOCK_STILLS_FOLDER : "stills",
+    );
     await setStillsVideo(
       maker,
       projectId,
