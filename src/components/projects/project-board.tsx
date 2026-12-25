@@ -56,6 +56,7 @@ import { destinationImageSize } from "@/domain/image-size";
 import { checkListing, listingDraft } from "@/domain/listing";
 import { etsyListingId } from "@/domain/live-listing";
 import type { SearchColumns } from "@/domain/market-brief";
+import { isMockCopy, mockWords } from "@/domain/mock-take";
 import { NO_TAKE_ROUTES, type TakeRoutes } from "@/domain/model-routing";
 import {
   addVideoSlot,
@@ -183,6 +184,7 @@ export function ProjectBoard({
   prompts = {},
   checks = {},
   composed = {},
+  mocks,
   drafts = [],
   settings = {},
   quotes = {},
@@ -245,6 +247,8 @@ export function ProjectBoard({
   // The scenes whose shown take Kiln composed from the product's photo, by
   // card: the setting's model label.
   composed?: Record<string, string>;
+  // The takes on show that a mock run made, by address (mockTakes).
+  mocks: string[];
   // The Etsy drafts Kiln made from this project's destinations, newest first.
   drafts?: { destinationId: string; listingId: number }[];
   // Each frame set in a place's setting alone, by card (frameSettings).
@@ -373,15 +377,26 @@ export function ProjectBoard({
         // (drawn from the spec) or a placeholder.
         const take = shownTake(slot, card);
         const making = makingOf(view, jobs[cardId]);
+        // A mock run's stand-in says so wherever the frame shows it.
+        const mock =
+          !making &&
+          take !== undefined &&
+          (mocks.includes(take) || isMockCopy(take))
+            ? mockWords(take)
+            : null;
         // A last try that failed leaves the take before it on show.
-        const note =
+        const failed =
           !making &&
           !view.failed &&
           slot.fill !== "exact" &&
           isRenderableUrl(take) &&
-          jobs[cardId]?.status === "failed"
-            ? "Last take failed"
-            : undefined;
+          jobs[cardId]?.status === "failed";
+        const note = failed
+          ? mock
+            ? // It breaks before "mock" alone: the try failed, not the mock.
+              "Last\u00a0take\u00a0failed\u00a0· mock"
+            : "Last take failed"
+          : mock?.mark;
         const art = (at: "print" | "strip") => (
           <FrameArt
             slot={slot}
@@ -413,14 +428,14 @@ export function ProjectBoard({
                   : position.replace(`${destination.name} photo`, "Photo"),
           label: slot.label,
           state,
-          said: note ? `${note}, showing the one before` : state,
+          said: `${failed ? "Last take failed, showing the one before" : state}${mock ? `, ${mock.said}` : ""}`,
           tone: view.failed
             ? ("fail" as const)
             : view.state === "to-review"
               ? ("act" as const)
               : ("plain" as const),
           thumb: (
-            <StripPrint aspect={aspect} off={off}>
+            <StripPrint aspect={aspect} off={off} mock={mock !== null}>
               {art("strip")}
             </StripPrint>
           ),
@@ -430,13 +445,20 @@ export function ProjectBoard({
               off={off}
               name={position}
               testId={`slot-${plan.destinationId}-${slot.key}`}
-              // While the next take is made, the mark would be the old one's.
+              // While the next take is made, the mark would be the old one's;
+              // a tick on a mock would vouch for a scene nobody made.
               check={
-                composed[cardId] || making ? null : takeMark(checks[cardId])
+                composed[cardId] || making || mock
+                  ? null
+                  : takeMark(checks[cardId])
               }
               zoom={
                 isRenderableUrl(take)
-                  ? { src: take, type: isVideoUrl(take) ? "video" : "image" }
+                  ? {
+                      src: take,
+                      type: isVideoUrl(take) ? "video" : "image",
+                      mock: mock !== null,
+                    }
                   : undefined
               }
             >
@@ -490,6 +512,7 @@ export function ProjectBoard({
               look={frameLookOf(slot)}
               check={checks[cardId]}
               composed={composed[cardId] ?? null}
+              mock={mock?.line}
               blocked={blocked}
               model={card ? (card.model as ModelValue) : null}
               frame={card ? { aspect: card.model.aspect, size } : undefined}
@@ -877,6 +900,10 @@ function FrameArt({
     making,
     word: at === "print" ? word : undefined,
     note: at === "print" ? note : undefined,
+    // Clear of a clip's own controls, beside the button that opens it large.
+    noteClassName: isVideoUrl(shownTake(slot, card) ?? "")
+      ? "top-2.5 bottom-auto left-[3.125rem] max-w-[calc(100%-3.625rem)]"
+      : undefined,
     still: at === "strip",
   };
   if (video) {

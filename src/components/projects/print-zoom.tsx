@@ -11,11 +11,14 @@ import { cn } from "@/lib/utils";
 export function PrintZoom({
   src,
   type,
+  mock,
   name,
   testId,
 }: {
   src: string;
   type: "image" | "video";
+  // A mock run made it.
+  mock?: boolean;
   // The frame's name ("Etsy photo 2"), for the button and the view.
   name: string;
   testId: string;
@@ -41,6 +44,7 @@ export function PrintZoom({
           src={src}
           alt={name}
           type={type}
+          mock={mock}
           onClose={() => setOpen(false)}
         />
       ) : null}

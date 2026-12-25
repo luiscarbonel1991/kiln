@@ -110,6 +110,7 @@ function draw(over: Record<string, unknown> = {}): string {
     notes: [],
     drift: null,
     earlier: [],
+    mocks: [],
     ownPrompts: [],
     listingPrice: null,
     searchSources: {},

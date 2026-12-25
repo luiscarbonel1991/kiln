@@ -38,7 +38,7 @@ export function FramePrint({
   off?: boolean;
   check?: "passed" | "failed" | null;
   // The take the print shows, when it has one, to open large.
-  zoom?: { src: string; type: "image" | "video" };
+  zoom?: { src: string; type: "image" | "video"; mock?: boolean };
   // The frame's name ("Etsy photo 2"), for the large view.
   name: string;
   testId?: string;
@@ -65,6 +65,7 @@ export function FramePrint({
         <PrintZoom
           src={zoom.src}
           type={zoom.type}
+          mock={zoom.mock}
           name={name}
           testId={`${testId ?? "frame"}-zoom-open`}
         />
@@ -103,17 +104,20 @@ export function StagePrint({
 export function StripPrint({
   aspect,
   off = false,
+  mock = false,
   children,
 }: {
   aspect?: string;
   off?: boolean;
+  // A mock run made what it shows.
+  mock?: boolean;
   children: ReactNode;
 }) {
   return (
     <span
       aria-hidden
       className={cn(
-        "pointer-events-none block h-[4.75rem] rounded-print bg-card p-[3px] shadow-render studio:h-[5.5rem]",
+        "pointer-events-none relative block h-[4.75rem] rounded-print bg-card p-[3px] shadow-render studio:h-[5.5rem]",
         "group-aria-[current=true]/frame:outline-2 group-aria-[current=true]/frame:outline-primary group-aria-[current=true]/frame:outline-offset-2 group-focus-visible/frame:ring-2 group-focus-visible/frame:ring-ring",
       )}
     >
@@ -126,6 +130,14 @@ export function StripPrint({
       >
         {children}
       </span>
+      {mock ? (
+        <span
+          data-testid="strip-mock"
+          className="absolute bottom-[5px] left-[5px] rounded-badge bg-card/90 px-1 font-mono text-[0.594rem] leading-[1.6] text-foreground"
+        >
+          Mock
+        </span>
+      ) : null}
     </span>
   );
 }

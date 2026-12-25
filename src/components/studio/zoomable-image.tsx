@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DownloadSimpleIcon, XIcon } from "@/components/ui/icons";
+import { mockWords } from "@/domain/mock-take";
 import { assetFilename, downloadAsset } from "@/lib/download";
 
 // Click-to-zoom image/video. The thumbnail fills its container; clicking opens a
@@ -11,11 +12,14 @@ export function ZoomableImage({
   src,
   alt,
   type = "image",
+  mock,
   testId = "zoom",
 }: {
   src: string;
   alt: string;
   type?: "image" | "video";
+  // A mock run made it: the large view says so.
+  mock?: boolean;
   testId?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -47,6 +51,7 @@ export function ZoomableImage({
           src={src}
           alt={alt}
           type={type}
+          mock={mock}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -61,11 +66,13 @@ export function Lightbox({
   src,
   alt,
   type = "image",
+  mock = false,
   onClose,
 }: {
   src: string;
   alt: string;
   type?: "image" | "video";
+  mock?: boolean;
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
@@ -90,12 +97,13 @@ export function Lightbox({
   }, []);
 
   const filename = assetFilename(alt, type);
+  const words = mock ? mockWords(src) : null;
 
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={alt}
+      aria-label={words ? `${alt}: ${words.mark}` : alt}
       data-testid="zoom-view"
       className="fixed inset-0 z-50"
     >
@@ -125,6 +133,14 @@ export function Lightbox({
           />
         )}
       </div>
+      {words ? (
+        <span
+          data-testid="zoom-mock"
+          className="pointer-events-none absolute top-5 left-5 flex h-10 items-center rounded-pill bg-card/90 px-4 font-sans text-[0.8rem] font-semibold text-foreground shadow-render"
+        >
+          {words.mark}
+        </span>
+      ) : null}
       <button
         type="button"
         onClick={() => {

@@ -22,6 +22,7 @@ import { providerBlock } from "@/lib/provider-block";
 import { healthForReader, type ReadersHealth } from "@/lib/provider-key-words";
 import { CATALOG } from "@/lib/recipes";
 import { studioPlace } from "@/lib/studio-place";
+import { takesOnShow } from "@/lib/takes-on-show";
 import { providerMode } from "@/providers/mode";
 import { chatPanelData } from "@/server/chat/chat-view";
 import { projectDrafts } from "@/server/etsy-drafts";
@@ -31,6 +32,7 @@ import {
   sceneQuotes,
 } from "@/server/generation-queue";
 import {
+  mockTakes,
   outputFacts,
   projectGenerationState,
   projectSpend,
@@ -182,6 +184,7 @@ export default makerPage(async function ProjectBoardPage(
   const drift = product && version ? productDrift(product, version) : null;
   const shown = board.cards.flatMap((c) => c.outputs.slice(0, 1));
   const facts = await outputFacts(maker, board.id, shown);
+  const mocks = await mockTakes(maker, board.id, takesOnShow(board));
   const earlier = version?.hash
     ? board.cards
         .filter((c) => {
@@ -270,6 +273,7 @@ export default makerPage(async function ProjectBoardPage(
         prompts={board.master ? await scenePrompts(maker, board.id) : {}}
         checks={checks}
         composed={composed}
+        mocks={mocks}
         drafts={await projectDrafts(maker, board.id)}
         settings={settings}
         place={studioPlace(query, board.plan.destinations)}
