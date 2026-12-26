@@ -27,6 +27,18 @@ vi.mock("@/components/projects/slot-setting", async (original) => {
     await original<typeof import("@/components/projects/slot-setting")>();
   return { ...real, SlotSetting: real.SettingPanel };
 });
+// What the parts of a panel share is set by a click: here, by the test.
+const shared = vi.hoisted(() => ({ overtaken: false }));
+vi.mock("@/components/projects/slot-panel-state", async (original) => ({
+  ...(await original<object>()),
+  useSlotPanel: () => ({
+    settingOpen: false,
+    settingFrom: null,
+    openSetting: () => {},
+    overtaken: shared.overtaken,
+    setOvertaken: () => {},
+  }),
+}));
 // The model picker's list is a popover too: what it is priced at, by card.
 const picked = vi.hoisted(() => ({
   frames: {} as Record<string, { aspect?: string; size?: string } | undefined>,
@@ -256,6 +268,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       realism?: Realism | null;
       take?: string;
       approved?: boolean;
+      off?: boolean;
       job?: Record<string, unknown>;
       setting?: Parameters<typeof settingOf>[0];
       // Other frames of the same board, by slot key.
@@ -288,6 +301,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
                   ...s,
                   ...(realism ? { realism } : {}),
                   ...(input.approved ? { approvedOutput: input.take } : {}),
+                  ...(input.off ? { off: true } : {}),
                 }
               : input.beside?.[s.key]?.realism
                 ? { ...s, realism: input.beside[s.key].realism }
@@ -428,6 +442,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
   const NEXT_TAKE = "This is for the next take.";
   const COMPOSED_TAKE = { composed: { "etsy.hero": "GPT Image 2" } };
   const PAGE = `/products/pkg:PL-01?back=${encodeURIComponent("/projects/p-1?destination=etsy&frame=hero")}`;
+
   const DRAWN = [
     "slot-etsy-hero-generate",
     "tune-etsy-hero-take",
@@ -440,6 +455,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
 
   beforeEach(() => {
     picked.frames = {};
+    shared.overtaken = false;
   });
 
   it("a composed frame shows none of the drawn take's buttons", () => {
@@ -612,6 +628,34 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
         "Cut out your product's photo first",
       ),
     ).not.toContain("text-fail");
+  });
+
+  it("a drawn take refused by a plan that changed is said by what the frame is now", () => {
+    const region = "slot-etsy-hero-overtaken";
+    const said = (footer: string) => {
+      const at = footer.indexOf(tagOf(footer, region));
+      return footer
+        .slice(at, footer.indexOf("</p>", at))
+        .replace(/<[^>]+>/g, "");
+    };
+    const COMPOSED = "This frame is set to Composed now, so no take was made.";
+    const OFF = "This frame is switched off now, so no take was made.";
+    // The region is there before the board catches up, with nothing in it.
+    for (const input of [
+      { realism: "generated" as const },
+      {},
+      { off: true },
+    ]) {
+      expect(said(hero(input).footer)).toBe("");
+    }
+    shared.overtaken = true;
+    expect(said(hero({ realism: "generated" }).footer)).toBe("");
+    expect(said(hero().footer)).toBe(COMPOSED);
+    // Even with no step left to say: the other tab approved its take too.
+    expect(said(hero({ take: MOUNTED, approved: true }).footer)).toBe(COMPOSED);
+    for (const realism of ["composed", "generated"] as const) {
+      expect(said(hero({ realism, off: true }).footer)).toBe(OFF);
+    }
   });
 
   it("a setting ready to mount leads, before the approval of the take it replaces", () => {

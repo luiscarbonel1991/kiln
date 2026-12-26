@@ -15,6 +15,10 @@ interface Shared {
   settingOpen: boolean;
   settingFrom: HTMLElement | null;
   openSetting: (open: boolean, from?: HTMLElement) => void;
+  // A take was refused because the plan changed under the page. Its button
+  // goes when the board catches up, so the foot says it (SlotOvertaken).
+  overtaken: boolean;
+  setOvertaken: (overtaken: boolean) => void;
 }
 
 const Panel = createContext<Shared | null>(null);
@@ -28,13 +32,16 @@ export function SlotPanelSection(props: ComponentProps<"section">) {
     settingOpen: boolean;
     settingFrom: HTMLElement | null;
   }>({ settingOpen: false, settingFrom: null });
+  const [overtaken, setOvertaken] = useState(false);
   const shared = useMemo<Shared>(
     () => ({
       ...setting,
       openSetting: (settingOpen, from) =>
         setSetting({ settingOpen, settingFrom: from ?? null }),
+      overtaken,
+      setOvertaken,
     }),
-    [setting],
+    [setting, overtaken],
   );
   return (
     <Panel.Provider value={shared}>

@@ -9,6 +9,7 @@ import {
 import { enqueueGenerationAction } from "@/app/actions/generation";
 import { ControlRow } from "@/components/projects/control-row";
 import { PriceRange } from "@/components/projects/price-range";
+import { useSlotPanel } from "@/components/projects/slot-panel-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OptionSelect } from "@/components/ui/option-select";
@@ -450,6 +451,7 @@ export function TakeButton({
   // It is in the queue, and this button goes.
   onQueued?: () => void;
 }) {
+  const panel = useSlotPanel();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const take = () =>
@@ -461,6 +463,7 @@ export function TakeButton({
         shownMaxMicros: toMicros(price.max),
       });
       setError("error" in result ? result.error : null);
+      panel?.setOvertaken("planChanged" in result);
       if (!("error" in result)) onQueued?.();
     });
   return (

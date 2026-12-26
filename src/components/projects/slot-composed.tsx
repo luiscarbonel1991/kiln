@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { mountProductAction } from "@/app/actions/frame-mount";
 import {
   lookAgainSettingAction,
@@ -32,6 +32,58 @@ const RUNS = {
   look: { key: "look", label: "Look again", waits: "Looking…" },
   mount: { key: "mount", label: MOUNT_START, waits: MOUNTING },
 } as const;
+
+// A button waits disabled and may be gone after: the status takes its focus,
+// beside whatever comes next, unless it was moved meanwhile.
+function keepFocus(status: HTMLElement | null) {
+  const at = status?.ownerDocument.activeElement;
+  if (!at || at.tagName === "BODY" || status?.parentElement?.contains(at)) {
+    status?.focus();
+  }
+}
+
+const OVERTAKEN = {
+  composed: "This frame is set to Composed now, so no take was made.",
+  off: "This frame is switched off now, so no take was made.",
+} as const;
+
+// A drawn take was refused because its frame changed under the page: once the
+// board catches up its button is gone, so the foot says it, from what the
+// frame is now. In the page, empty, on every scene, so it is announced.
+export function SlotOvertaken({
+  id,
+  now,
+}: {
+  id: string;
+  // Null while the model still draws the frame's takes.
+  now: keyof typeof OVERTAKEN | null;
+}) {
+  const panel = useSlotPanel();
+  const ref = useRef<HTMLDivElement>(null);
+  const said = panel?.overtaken && now ? OVERTAKEN[now] : null;
+  const setOvertaken = panel?.setOvertaken;
+  useEffect(() => {
+    if (!said) return;
+    keepFocus(ref.current);
+    // Said once: the frame turned again starts with nothing to say.
+    return () => setOvertaken?.(false);
+  }, [said, setOvertaken]);
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className={cn("outline-none", said ? "" : "-mb-2")}
+    >
+      <p
+        role="alert"
+        data-testid={`${id}-overtaken`}
+        className={cn(NOTE, "text-fail")}
+      >
+        {said}
+      </p>
+    </div>
+  );
+}
 
 // A Composed frame's next step, at the foot of its panel: what it is and the
 // buttons for it. It is in the page, empty, on every frame that can be set to
@@ -82,17 +134,12 @@ export function SlotComposed({
   };
   const go = () => {
     setDoing(true);
+    panel?.setOvertaken(false);
     startTransition(async () => {
       const result = await ask();
       setDoing(false);
       setError(result && "error" in result ? result.error : null);
-      // The button waits disabled and may be gone after: the status takes
-      // its focus, beside whatever comes next, unless it was moved meanwhile.
-      const status = statusRef.current;
-      const at = status?.ownerDocument.activeElement;
-      if (!at || at.tagName === "BODY" || status?.parentElement?.contains(at)) {
-        status?.focus();
-      }
+      keepFocus(statusRef.current);
     });
   };
 

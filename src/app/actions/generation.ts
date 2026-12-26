@@ -32,15 +32,21 @@ export const enqueueGenerationAction = makerAction(
   async (
     maker,
     input: unknown,
-  ): Promise<{ queued: number } | { error: string }> => {
+  ): Promise<{ queued: number } | { error: string; planChanged?: true }> => {
     const parsed = Enqueue.parse(input);
     try {
       const result = await enqueueProjectCards(maker, parsed);
       refresh();
       return { queued: result.queued };
     } catch (error) {
-      if (error instanceof QueueRefusal) return { error: error.message };
-      throw error;
+      if (!(error instanceof QueueRefusal)) throw error;
+      // The plan changed under the page (a frame set to Composed in another
+      // tab): the board catches up, and what was refused may be gone with it.
+      if (error.reason === "not-in-plan") {
+        refresh();
+        return { error: error.message, planChanged: true };
+      }
+      return { error: error.message };
     }
   },
 );

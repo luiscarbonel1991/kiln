@@ -56,7 +56,13 @@ vi.mock("@/server/generation-worker", async (original) => ({
     idle: async () => {},
   }),
 }));
-vi.mock("next/cache", () => ({ refresh: () => {} }));
+const board = vi.hoisted(() => ({ maker: null as unknown, refreshed: 0 }));
+vi.mock("next/cache", () => ({
+  refresh: () => {
+    board.refreshed++;
+  },
+}));
+vi.mock("@/server/session", () => ({ requireMaker: async () => board.maker }));
 
 const MODE = "realism-queue-test";
 const enabled =
@@ -449,6 +455,32 @@ describe.skipIf(!enabled)(
             (s) => s.key === "hero",
           ),
         ).toMatchObject({ realism: "composed", approvedOutput: url });
+      });
+
+      it("an old tab's refused take refreshes its board", async () => {
+        const { enqueueGenerationAction } = await import(
+          "@/app/actions/generation"
+        );
+        const projectId = await fresh({ frames: { "etsy.hero": "composed" } });
+        board.maker = { ...ana(), slug: "s", name: "Studio" };
+        board.refreshed = 0;
+        expect(
+          await enqueueGenerationAction({
+            projectId,
+            cardIds: ["etsy.hero"],
+            shownMaxMicros: 1_000_000,
+          }),
+        ).toEqual({ error: HERO, planChanged: true });
+        expect(board.refreshed).toBe(1);
+        // A price that rose is not the plan's doing: no refresh, no mark.
+        const refused = await enqueueGenerationAction({
+          projectId,
+          cardIds: ["etsy.in-use"],
+          shownMaxMicros: 1,
+        });
+        expect(Object.keys(refused)).toEqual(["error"]);
+        expect(board.refreshed).toBe(1);
+        expect(await jobsOf(projectId)).toEqual([]);
       });
 
       it("a batch with one composed frame queues nothing", async () => {

@@ -1,8 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { SlotComposed } from "@/components/projects/slot-composed";
+import {
+  SlotComposed,
+  SlotOvertaken,
+} from "@/components/projects/slot-composed";
 import type { useSlotPanel } from "@/components/projects/slot-panel-state";
+import { TakeButton } from "@/components/projects/slot-tune";
 
 // A Composed frame's next step as drawn, with its state kept between renders
 // as in slot-mount.test.ts: what a click sets is seen by the next render. The
@@ -11,6 +15,7 @@ const page = vi.hoisted(() => ({
   slots: [] as unknown[],
   at: 0,
   asked: [] as Promise<unknown>[],
+  effects: [] as (() => unknown)[],
   clicks: {} as Record<string, ((event?: unknown) => void) | undefined>,
   // What the panel shares, and what it was told.
   panel: null as unknown,
@@ -44,11 +49,22 @@ vi.mock("react", async (original) => {
       page.asked.push(Promise.resolve(work()));
     },
   ];
-  return { ...react, useState, useTransition, useEffect: () => {} };
+  return {
+    ...react,
+    useState,
+    useTransition,
+    useEffect: (run: () => unknown) => void page.effects.push(run),
+  };
 });
 vi.mock("@/components/projects/slot-panel-state", async (original) => ({
   ...(await original<object>()),
   useSlotPanel: () => page.panel,
+}));
+vi.mock("@/app/actions/generation", () => ({
+  enqueueGenerationAction: async (input: unknown) => {
+    page.sent.push(["take", input]);
+    return page.answer;
+  },
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
@@ -172,6 +188,7 @@ beforeEach(() => {
   page.asked = [];
   page.sent = [];
   page.answer = {};
+  page.effects = [];
   page.panel = null;
   page.told = [];
 });
@@ -181,6 +198,8 @@ const shared = (over: Partial<Panel> = {}): Panel => ({
   settingOpen: false,
   settingFrom: null,
   openSetting: (...args) => void page.told.push(["open", ...args]),
+  overtaken: false,
+  setOvertaken: (is) => void page.told.push(["overtaken", is]),
   ...over,
 });
 
@@ -420,5 +439,80 @@ describe("a composed frame's step, clicked", () => {
     page.clicks[`${ID}-adjust`]?.({ currentTarget });
     expect(page.told).toEqual([["open", true, currentTarget]]);
     expect(page.sent).toEqual([]);
+  });
+});
+
+describe("a drawn take refused after the plan changed under the page", () => {
+  const PRICED = { typical: 0.06, max: 0.09 };
+  const take = () => {
+    page.at = 0;
+    page.clicks = {};
+    return renderToStaticMarkup(
+      createElement(TakeButton, {
+        projectId: "project-1",
+        cardId: "etsy.hero",
+        price: PRICED,
+        label: "Take it again",
+        testId: "take",
+      }),
+    ).replaceAll("&#x27;", "'");
+  };
+  const foot = (now: "composed" | "off" | null) => {
+    page.effects = [];
+    return renderToStaticMarkup(
+      createElement(SlotOvertaken, { id: "slot-etsy-hero", now }),
+    );
+  };
+
+  it("only a refusal that brought the board up to date is kept by the panel", async () => {
+    page.panel = shared();
+    for (const [answer, kept] of [
+      [{ error: "Composed.", planChanged: true }, true],
+      [{ error: "The estimate changed since it was shown." }, false],
+      [{ error: "Over this month's limit." }, false],
+      [{ queued: 1 }, false],
+    ] as const) {
+      page.slots = [];
+      page.told = [];
+      page.answer = answer;
+      take();
+      page.clicks.take?.();
+      await Promise.all(page.asked);
+      expect(page.told).toEqual([["overtaken", kept]]);
+      // Under the button that was refused, in the queue's own words.
+      if ("error" in answer) expect(take()).toContain(`>${answer.error}</p>`);
+    }
+  });
+
+  it("the foot says what the frame is now, and nothing while it has nothing to say", () => {
+    page.panel = shared({ overtaken: true });
+    expect(said(foot("composed"), "slot-etsy-hero-overtaken")).toBe(
+      "This frame is set to Composed now, so no take was made.",
+    );
+    expect(said(foot("off"), "slot-etsy-hero-overtaken")).toBe(
+      "This frame is switched off now, so no take was made.",
+    );
+    expect(said(foot(null), "slot-etsy-hero-overtaken")).toBe("");
+    page.panel = shared();
+    for (const now of ["composed", "off", null] as const) {
+      const markup = foot(now);
+      expect(said(markup, "slot-etsy-hero-overtaken")).toBe("");
+      const region = tagOf(markup, "slot-etsy-hero-overtaken");
+      expect(region).toContain('role="alert"');
+      expect(region).not.toMatch(/hidden/);
+    }
+  });
+
+  it("once it stops being true it is forgotten", () => {
+    page.panel = shared({ overtaken: true });
+    foot("composed");
+    const after = page.effects.map((run) => run());
+    expect(page.told).toEqual([]);
+    for (const undo of after) if (typeof undo === "function") undo();
+    expect(page.told).toEqual([["overtaken", false]]);
+    // Nothing is said yet: there is nothing to forget.
+    page.told = [];
+    foot(null);
+    for (const run of page.effects) expect(run()).toBeUndefined();
   });
 });

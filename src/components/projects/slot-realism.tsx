@@ -4,6 +4,7 @@ import { ToggleGroup } from "radix-ui";
 import { useRef, useState, useTransition } from "react";
 import { setFrameRealismAction } from "@/app/actions/frame-realism";
 import { ControlRow } from "@/components/projects/control-row";
+import { useSlotPanel } from "@/components/projects/slot-panel-state";
 import { Button } from "@/components/ui/button";
 import type { Realism } from "@/domain/plan";
 import { REALISM_LABEL, type RealismDial } from "@/lib/realism-words";
@@ -29,6 +30,7 @@ export function SlotRealism({
   // What "Use on every frame" set. Said once the board shows it, and only for
   // as long as this frame still follows the project there.
   const [done, setDone] = useState<Realism | null>(null);
+  const panel = useSlotPanel();
   const statusRef = useRef<HTMLDivElement>(null);
   const id = `realism-${destinationId}-${slotKey}`;
   // The server refuses a project set to what its product cannot do.
@@ -45,6 +47,7 @@ export function SlotRealism({
   const turn = (realism: Realism, all: boolean) => {
     if (pending) return;
     setDone(null);
+    panel?.setOvertaken(false);
     startTransition(async () => {
       const result = await setFrameRealismAction({
         projectId,

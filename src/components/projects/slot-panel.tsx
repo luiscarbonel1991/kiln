@@ -13,7 +13,10 @@ import {
 import { UNVERIFIED_TITLE } from "@/components/projects/board-colours";
 import { ControlRow } from "@/components/projects/control-row";
 import { GoToFrame } from "@/components/projects/project-studio";
-import { SlotComposed } from "@/components/projects/slot-composed";
+import {
+  SlotComposed,
+  SlotOvertaken,
+} from "@/components/projects/slot-composed";
 import { SlotModel } from "@/components/projects/slot-model";
 import { SlotPanelSection } from "@/components/projects/slot-panel-state";
 import { SlotRealism } from "@/components/projects/slot-realism";
@@ -442,6 +445,12 @@ export function SlotPanel({
       </div>
 
       <footer className="flex flex-col gap-2 border-border-soft border-t px-5 pt-3.5 pb-3">
+        {scene ? (
+          <SlotOvertaken
+            id={`slot-${destinationId}-${slot.key}`}
+            now={off ? "off" : step ? "composed" : null}
+          />
+        ) : null}
         {off ? (
           <div className="flex justify-center">{toggle}</div>
         ) : (
