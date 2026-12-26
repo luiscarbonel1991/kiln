@@ -363,10 +363,12 @@ export function ProjectBoard({
 
       const frames = slots.map(({ slot, cardId, card, view, realism }, i) => {
         // The size its destination asks the next take at (2K for Etsy), as
-        // the queue will.
-        const size = card
-          ? destinationImageSize(card.model.aspect, destination)
-          : undefined;
+        // the queue will; a composed frame's setting is always asked at 2K.
+        const size = !card
+          ? undefined
+          : realism === "composed"
+            ? "2k"
+            : destinationImageSize(card.model.aspect, destination);
         const video =
           slot.fill === "video"
             ? videoSettings(plan, slot, destination.video, card?.model)
@@ -520,7 +522,9 @@ export function ProjectBoard({
                   product,
                 ),
                 look: tuneLook(product, board.plan, slot),
-                prompt: prompts[cardId] ?? null,
+                // A composed frame's take is mounted: this is never sent.
+                prompt:
+                  realism === "composed" ? null : (prompts[cardId] ?? null),
                 check: checks[cardId] ?? null,
               })}
               offer={
