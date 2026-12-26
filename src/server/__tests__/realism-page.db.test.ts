@@ -1,5 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Prisma } from "@prisma/client";
-import type { ReactElement } from "react";
+import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -114,6 +116,80 @@ vi.mock("@/components/ui/confirm-dialog", async () => {
       h("dialog", { "data-testid": testId }, children),
   };
 });
+
+// The page as the server makes it: its own components are called, and each one
+// that runs in the browser stops there with the props it is handed, as the
+// server sends them.
+const CLIENT = "src/components";
+async function clientComponents(): Promise<Set<unknown>> {
+  const root = join(import.meta.dirname, "..", "..", "..");
+  const files = readdirSync(join(root, CLIENT), { recursive: true })
+    .map((file) => join(CLIENT, String(file)))
+    .filter(
+      (file) =>
+        /\.tsx$/.test(file) &&
+        /^"use client"/.test(readFileSync(join(root, file), "utf8")),
+    );
+  const found = new Set<unknown>();
+  for (const file of files) {
+    const path = file.replace(/^src\//, "@/").replace(/\.tsx$/, "");
+    for (const value of Object.values(await import(path))) found.add(value);
+  }
+  return found;
+}
+async function handedOver(
+  node: unknown,
+  client: Set<unknown>,
+  handed: Record<string, unknown>[] = [],
+): Promise<Record<string, unknown>[]> {
+  if (Array.isArray(node)) {
+    for (const child of node) await handedOver(child, client, handed);
+    return handed;
+  }
+  if (!isValidElement(node)) return handed;
+  const { type } = node;
+  const props = node.props as Record<string, unknown>;
+  const own = typeof type === "function" && !client.has(type);
+  let made: unknown;
+  let ran = false;
+  if (own) {
+    try {
+      made = await (type as (props: unknown) => unknown)(props);
+      ran = true;
+    } catch {
+      // It holds state: a library's component, which runs in the browser.
+    }
+  }
+  if (ran) return handedOver(made, client, handed);
+  if (typeof type !== "string") {
+    handed.push(
+      Object.fromEntries(
+        Object.entries(props).map(([key, value]) => [
+          key,
+          JSON.parse(
+            JSON.stringify(value ?? null, (_k, v) =>
+              isValidElement(v) || typeof v === "function" ? null : v,
+            ) ?? "null",
+          ),
+        ]),
+      ),
+    );
+  }
+  // Elements handed down are made on the server too.
+  for (const value of Object.values(props)) {
+    for (const child of elementsIn(value)) {
+      await handedOver(child, client, handed);
+    }
+  }
+  return handed;
+}
+function elementsIn(value: unknown): unknown[] {
+  if (isValidElement(value)) return [value];
+  if (Array.isArray(value)) return value.flatMap(elementsIn);
+  return value !== null && typeof value === "object"
+    ? Object.values(value).flatMap(elementsIn)
+    : [];
+}
 
 const MODE = "realism-page-test";
 const enabled =
@@ -565,7 +641,8 @@ describe.skipIf(!enabled)(
       expect(heroOf(markup).panel).not.toContain("slot-etsy-hero-generate");
     });
 
-    it("no mask, job or plan reaches the browser, nor an amount of the month a member's", async () => {
+    it("neither the page nor what its client components are handed holds a mask, a job, a cut-out or an amount of a member's month", async () => {
+      const client = await clientComponents();
       await withCap(12_345, async (studio) => {
         const { projectId, tag, cutoutId } = await fresh({}, studio);
         const { jobId } = await settingJob(studio, {
@@ -576,11 +653,31 @@ describe.skipIf(!enabled)(
           outputUrl: SETTING_URL(tag),
           marker: markerRecord("found", tag),
         });
-        const markup = await pageOf(projectId, {
-          maker: reader(studio.bob, studio),
-        });
+        const member = { maker: reader(studio.bob, studio) };
+        const markup = await pageOf(projectId, member);
         // The board was drawn, with the frame's row and step.
         expect(heroOf(markup).step).toEqual(["mount"]);
+
+        const handed = await world.read(member, async () =>
+          handedOver(await Board(props(projectId) as never), client),
+        );
+        // What is read is the board's own: the dial and the setting are in it.
+        const hero = { projectId, destinationId: "etsy", slotKey: "hero" };
+        expect(handed).toContainEqual(
+          expect.objectContaining({
+            ...hero,
+            dial: expect.objectContaining({ value: "composed" }),
+          }),
+        );
+        expect(handed).toContainEqual(
+          expect.objectContaining({
+            ...hero,
+            setting: expect.objectContaining({
+              image: expect.objectContaining({ url: SETTING_URL(tag) }),
+            }),
+          }),
+        );
+        const sent = JSON.stringify(handed);
         for (const hidden of [
           MASK_URL(tag),
           `cutouts/${tag}`,
@@ -589,7 +686,10 @@ describe.skipIf(!enabled)(
           "123.45",
         ]) {
           expect(markup, hidden).not.toContain(hidden);
+          expect(sent, hidden).not.toContain(hidden);
         }
+        // The month's limit, in cents and in millionths of a dollar.
+        expect(sent).not.toMatch(/\b(12345|123450000)\b/);
       });
     });
 
