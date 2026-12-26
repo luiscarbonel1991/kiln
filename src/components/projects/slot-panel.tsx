@@ -299,6 +299,7 @@ export function SlotPanel({
     (scene || slot.fill === "video") && taken && !view.test ? (
       <ApproveButton {...ids} approved={view.state !== "to-review"} />
     ) : null;
+  const productHref = `/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}`)}`;
   const testTake = view.state === "to-review" && view.test === true;
   const first = view.state === "queued";
   const take = offer?.next ? (
@@ -441,7 +442,7 @@ export function SlotPanel({
               <SlotComposed
                 {...ids}
                 footer={step ?? NO_STEP}
-                productHref={`/products/${productId}`}
+                productHref={`${productHref}${step?.cutout ? "#cutout" : ""}`}
                 mount={setting?.mount ?? null}
               />
             ) : null}
@@ -493,11 +494,7 @@ export function SlotPanel({
                 className="rounded-pill font-semibold"
                 data-testid={`slot-${destinationId}-${slot.key}-edit-product`}
               >
-                <Link
-                  href={`/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}`)}`}
-                >
-                  Edit product
-                </Link>
+                <Link href={productHref}>Edit product</Link>
               </Button>
             ) : null}
             {!step && (decide || take) ? (

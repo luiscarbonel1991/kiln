@@ -206,7 +206,7 @@ describe("a composed frame's step, as drawn", () => {
 
   it("the product's page is a link to it", () => {
     expect(tagOf(draw(PRODUCT), `${ID}-product`)).toContain(
-      'href="/products/product-1"',
+      'href="/products/product-1',
     );
   });
 

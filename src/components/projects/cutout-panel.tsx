@@ -172,9 +172,10 @@ export function CutoutPanel({
 
   return (
     <section
+      id="cutout"
       data-testid="cutout-panel"
       aria-label="Cut-out"
-      className="flex flex-col gap-3 rounded-render border border-border-soft bg-card p-3"
+      className="flex scroll-mt-20 flex-col gap-3 rounded-render border border-border-soft bg-card p-3"
     >
       <h2 className="font-sans text-sm font-semibold text-foreground">
         Cut-out

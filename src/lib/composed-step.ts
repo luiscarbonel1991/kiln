@@ -47,6 +47,9 @@ export interface ComposedStep {
   action: ComposedAction | null;
   // The take on show can be approved, beside the step.
   approve: boolean;
+  // The step waits on the photo's cut-out, a place of its own on the
+  // product's page.
+  cutout?: boolean;
 }
 
 export interface ComposedState {
@@ -71,7 +74,7 @@ export interface ComposedState {
   view: SlotView;
 }
 
-type Next = Pick<ComposedStep, "lines" | "action">;
+type Next = Omit<ComposedStep, "approve">;
 
 const say = (action: ComposedStep["action"], ...lines: string[]): Next => ({
   lines,
@@ -86,18 +89,24 @@ function cutoutStep(s: ComposedState): Next | null {
       return say(null, CUTOUTS_WAY_OUT);
     case "none":
       // A found marker has its scene already: only the mount is left.
-      return say(
-        "product",
-        s.setting === "found" ? CUT_OUT_FIRST : CUT_THEN_MAKE,
-      );
+      return {
+        ...say(
+          "product",
+          s.setting === "found" ? CUT_OUT_FIRST : CUT_THEN_MAKE,
+        ),
+        cutout: true,
+      };
     case "queued":
     case "running":
-      return say("product", CUTTING);
+      return { ...say("product", CUTTING), cutout: true };
     case "failed":
-      return say(
-        "product",
-        `Kiln could not cut out your product's photo: ${boardFailureWords(reason)}`,
-      );
+      return {
+        ...say(
+          "product",
+          `Kiln could not cut out your product's photo: ${boardFailureWords(reason)}`,
+        ),
+        cutout: true,
+      };
     case "done":
       return null;
   }

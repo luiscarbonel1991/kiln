@@ -371,6 +371,13 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       .map((m) => m[1])
       .filter((id) => id !== "status" && id !== "alert");
 
+  const tagOf = (markup: string, testId: string) => {
+    const tag = markup.match(
+      new RegExp(`<[a-z]+\\b[^>]*data-testid="${testId}"[^>]*>`),
+    )?.[0];
+    if (!tag) throw new Error(`no ${testId}`);
+    return tag;
+  };
   // Every live region, with what it says, in the page's order.
   const liveRegions = (markup: string) => {
     const open: { name: string; region: { tag: string; text: string } }[] = [];
@@ -394,6 +401,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     /class="[^"]*(?<![\w-])(hidden|empty:hidden|invisible)(?![\w-])/;
   const NEXT_TAKE = "This is for the next take.";
   const COMPOSED_TAKE = { composed: { "etsy.hero": "GPT Image 2" } };
+  const PAGE = `/products/pkg:PL-01?back=${encodeURIComponent("/projects/p-1?destination=etsy&frame=hero")}`;
   const DRAWN = [
     "slot-etsy-hero-generate",
     "tune-etsy-hero-take",
@@ -446,9 +454,25 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       "Kiln makes the empty scene first. Laying your photo on it after is free.",
     );
     expect(make).toContain("0.12");
-    expect(hero({ setting: { cutout: "none" } }).footer).toContain(
-      'href="/products/pkg:PL-01"',
-    );
+  });
+
+  it("the way to the product comes back to the frame, and lands on the cut-out when that is what it needs", () => {
+    for (const cutout of ["none", "queued", "running", "failed"] as const) {
+      expect(
+        tagOf(
+          hero({ setting: { cutout } }).footer,
+          "composed-etsy-hero-product",
+        ),
+        cutout,
+      ).toContain(`href="${PAGE}#cutout"`);
+    }
+    // A product with no photo needs the form, from its top.
+    expect(
+      tagOf(
+        hero({ setting: { photo: false } }, { product: DRAWN_PRODUCT }).footer,
+        "composed-etsy-hero-product",
+      ),
+    ).toContain(`href="${PAGE}"`);
   });
 
   it("a product with no photo is said once, under the dial; the footer keeps the way out", () => {

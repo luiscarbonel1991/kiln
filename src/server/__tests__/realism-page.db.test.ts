@@ -273,7 +273,9 @@ describe.skipIf(!enabled)(
       expect(failed.footer).toContain(
         "Kiln could not cut out your product's photo: it took longer than two minutes. Try again; if it happens again, this Kiln may be short of memory.",
       );
-      expect(failed.footer).toContain(`href="/products/${product.id}"`);
+      expect(failed.footer).toContain(
+        `href="/products/${product.id}?back=${encodeURIComponent(`/projects/${projectId}?destination=etsy&frame=hero`)}#cutout"`,
+      );
 
       const never = await hero((await fresh({ cutout: "none" })).projectId);
       expect(never.step).toEqual(["product"]);
