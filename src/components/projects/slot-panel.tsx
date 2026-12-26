@@ -15,6 +15,7 @@ import { ControlRow } from "@/components/projects/control-row";
 import { GoToFrame } from "@/components/projects/project-studio";
 import { SlotComposed } from "@/components/projects/slot-composed";
 import { SlotModel } from "@/components/projects/slot-model";
+import { SlotRealism } from "@/components/projects/slot-realism";
 import { SlotSetting } from "@/components/projects/slot-setting";
 import { SlotTune, TakeButton } from "@/components/projects/slot-tune";
 import { TakeCheckChips } from "@/components/projects/take-check";
@@ -26,6 +27,7 @@ import type { PlanSlot, SlotView, VideoSettings } from "@/domain/plan";
 import type { TakeCheck } from "@/domain/qc";
 import { askHref } from "@/lib/ask-frame";
 import type { ComposedFooter } from "@/lib/composed-step";
+import type { RealismDial } from "@/lib/realism-words";
 import type { SceneOffer } from "@/lib/scene-offer";
 import { type FrameSettingView, PROVIDERS_HREF } from "@/lib/setting-words";
 import type { TuneView } from "@/lib/slot-tune";
@@ -60,6 +62,7 @@ export function SlotPanel({
   frame,
   notes,
   setting = null,
+  realism = null,
   step = null,
   composed = null,
   mock,
@@ -117,6 +120,8 @@ export function SlotPanel({
   notes: ProviderNote[];
   // The frame's setting alone (a frame set in a place), else null.
   setting?: FrameSettingView | null;
+  // How its next take is made; null for a frame with nothing to choose.
+  realism?: RealismDial | null;
   // A frame set to Composed: its next step, which stands in for the takes the
   // model draws (offer is null then); else null.
   step?: ComposedFooter | null;
@@ -387,6 +392,7 @@ export function SlotPanel({
             {source ? (
               <p className={cn(NOTE, "text-on-surface-mid")}>{source}</p>
             ) : null}
+            {realism ? <SlotRealism {...ids} dial={realism} /> : null}
             {scene && tune ? (
               <SlotTune {...ids} tune={tune}>
                 {modelRow}

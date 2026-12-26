@@ -96,6 +96,7 @@ import { plateHref } from "@/lib/plate-href";
 import { plural } from "@/lib/plural";
 import { projectTypeLabel } from "@/lib/project-types";
 import { providerBlock } from "@/lib/provider-block";
+import { realismDial } from "@/lib/realism-words";
 import { CATALOG } from "@/lib/recipes";
 import { dayLabel, resultsView } from "@/lib/results-view";
 import { type SceneQuote, sceneOffer, takeable } from "@/lib/scene-offer";
@@ -541,6 +542,14 @@ export function ProjectBoard({
                       ask,
                     })
               }
+              realism={realismDial({
+                plan: board.plan,
+                slot,
+                photo: product.source.kind === "photo",
+                cutouts: setting?.cutout?.state !== "off",
+                view,
+                setting: setting?.state ?? null,
+              })}
               step={steps?.footer ?? null}
               waitsFor={waits}
               hasReference={board.master !== null}

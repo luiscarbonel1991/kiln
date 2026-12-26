@@ -1,12 +1,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectBoard } from "@/components/projects/project-board";
 import type { MasterAsset } from "@/domain/master-asset";
 import { planProject } from "@/domain/plan";
 import { Product } from "@/domain/product";
+import type { SceneMarker } from "@/domain/scene-marker";
+import { mountSection } from "@/lib/mount-words";
 import { slotCards } from "@/lib/project-start";
 import { CATALOG } from "@/lib/recipes";
+import { type SettingState, settingPanel } from "@/lib/setting-words";
 
 // A mounted take on the board: in place of the letter check, a note says how
 // it was made. The board drawn whole, as the page hands it its props.
@@ -14,6 +17,24 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
   usePathname: () => "/projects/p-1",
   useSearchParams: () => new URLSearchParams(),
+}));
+
+// A closed popover is not in the markup: the setting's panel is drawn in
+// place, as slot-setting.test.ts draws it alone.
+vi.mock("@/components/projects/slot-setting", async (original) => {
+  const real =
+    await original<typeof import("@/components/projects/slot-setting")>();
+  return { ...real, SlotSetting: real.SettingPanel };
+});
+// The model picker's list is a popover too: what it is priced at, by card.
+const picked = vi.hoisted(() => ({
+  frames: {} as Record<string, { aspect?: string; size?: string } | undefined>,
+}));
+vi.mock("@/components/projects/slot-model", () => ({
+  SlotModel: (props: { cardId: string; frame?: { size?: string } }) => {
+    picked.frames[props.cardId] = props.frame;
+    return null;
+  },
 }));
 
 const product = Product.parse({
@@ -105,5 +126,513 @@ describe("a mounted take on the board", () => {
     expect(markup).not.toContain('data-testid="slot-check-etsy.hero"');
     expect(markup).toContain('data-testid="slot-check-again-etsy.in-use"');
     expect(markup.match(/composed · your photo on a/g)).toHaveLength(1);
+  });
+});
+
+// The hero of a project, whole: its panel in each state the board can hand it.
+describe("a frame set to Composed on the board", () => {
+  type Realism = "composed" | "generated";
+  const GPT = {
+    provider: "openai" as const,
+    model: "gpt-image-2",
+    quality: "medium" as const,
+  };
+  const PRICE = { typical: 0.117, max: 0.127 };
+  const SETTING = "https://storage.test/settings/hero.png";
+  const marker = {
+    v: 1,
+    finder: "colour-1",
+    status: "found",
+    asked: {
+      colour: "#ff00ff",
+      colourName: "magenta",
+      size: { w: 5, h: 3, d: 0.25, unit: "in" },
+      shape: "rounded rectangle",
+      view: "front",
+      camera: "eye",
+      distance: "medium",
+      place: "beside a front door",
+    },
+    scene: { width: 2048, height: 2048 },
+    found: {
+      box: { x: 600, y: 700, w: 412, h: 248 },
+      corners: {
+        tl: [600, 700],
+        tr: [1011, 700],
+        br: [1011, 947],
+        bl: [600, 947],
+      },
+      areaPx: 102_176,
+      fill: 1,
+      maskUrl: "https://storage.test/masks/hero.png",
+      pxPerUnit: 82.4,
+      aspect: { asked: 5 / 3, seen: 412 / 248 },
+    },
+    others: 0,
+    checkedAt: "2026-12-12T10:00:00.000Z",
+  } as unknown as SceneMarker;
+
+  // The hero's setting as frameSettings hands it over.
+  const settingOf = (over: {
+    state?: SettingState;
+    cutout?: "off" | "none" | "queued" | "running" | "done" | "failed";
+    mounted?: boolean;
+    take?: "none" | "take" | "approved";
+    price?: { typical: number; max: number } | null;
+    blocked?: string | null;
+    owner?: boolean;
+  }) => {
+    const { state = "none", cutout = "done", mounted = false } = over;
+    const reason = cutout === "failed" ? "timeout" : null;
+    const view = settingPanel({
+      state,
+      marker: state === "found" ? marker : null,
+      url: state === "found" ? SETTING : null,
+      failure: null,
+      blocked: over.blocked ?? null,
+      size: "5 x 3 x 0.25 in",
+      place: null,
+      owner: over.owner ?? true,
+      price: over.price === undefined ? PRICE : over.price,
+      photo: true,
+    });
+    return {
+      ...view,
+      cutout: { state: cutout, reason },
+      mount: mountSection({
+        photo: true,
+        setting: state,
+        size: "5 x 3 x 0.25 in",
+        productHref: "/products/pkg:PL-01",
+        cutout: { state: cutout, reason },
+        refusal: null,
+        frameBusy: false,
+        take: over.take ?? "none",
+        mounted,
+        last: mounted
+          ? {
+              choices: {
+                nudge: { dx: 0, dy: 0, size: 0 },
+                front: "nothing",
+                light: "matched",
+              },
+              warnings: [],
+            }
+          : null,
+        fill: 1,
+      }),
+      mountedTake: null,
+    };
+  };
+
+  const OWNER = {
+    whose: "studio" as const,
+    spentMicros: 0,
+    reservedMicros: 0,
+    capMicros: 10_000_000,
+  };
+  const TAKE = "https://storage.test/cards/hero.png";
+  function hero(
+    input: {
+      realism?: Realism | null;
+      take?: string;
+      approved?: boolean;
+      job?: Record<string, unknown>;
+      setting?: Parameters<typeof settingOf>[0];
+    } = {},
+    over: Record<string, unknown> = {},
+  ): { panel: string; footer: string } {
+    const realism = input.realism === undefined ? "composed" : input.realism;
+    const drawn = {
+      ...board,
+      plan: {
+        ...plan,
+        destinations: plan.destinations.map((d) => ({
+          ...d,
+          slots: d.slots.map((s) =>
+            s.key === "hero"
+              ? {
+                  ...s,
+                  ...(realism ? { realism } : {}),
+                  ...(input.approved ? { approvedOutput: input.take } : {}),
+                }
+              : s,
+          ),
+        })),
+      },
+      cards: slotCards(plan, master, product).map((card) =>
+        card.id === "etsy.hero"
+          ? {
+              ...card,
+              model: { ...card.model, ...GPT },
+              ...(input.take
+                ? { outputs: [input.take], status: "done" as const }
+                : {}),
+            }
+          : card,
+      ),
+    };
+    const props = {
+      projectId: "p-1",
+      board: drawn,
+      product,
+      jobs: input.job ? { "etsy.hero": input.job } : {},
+      generation: { version: "v", batch: null, active: false },
+      limit: OWNER,
+      estimate: null,
+      quotes: Object.fromEntries(
+        drawn.cards.map((c) => [
+          c.id,
+          { typicalMicros: 60_000, maxMicros: 90_000 },
+        ]),
+      ),
+      mode: "live" as const,
+      brand: null,
+      notes: [
+        { provider: "openai", keyPresent: true, lastError: null },
+        { provider: "google", keyPresent: true, lastError: null },
+      ],
+      drift: null,
+      earlier: [],
+      mocks: [],
+      ownPrompts: [],
+      listingPrice: null,
+      searchSources: {},
+      today: "2026-12-13",
+      shop: null,
+      cost: null,
+      checks: {},
+      prompts: {
+        "etsy.hero": {
+          prompt: "PROMPT the drawn take sends",
+          negative: "NEGATIVE the drawn take sends",
+          images: 0,
+        },
+      },
+      settings: { "etsy.hero": settingOf(input.setting ?? {}) },
+      ...over,
+    };
+    const markup = renderToStaticMarkup(
+      createElement(
+        ProjectBoard,
+        props as unknown as Parameters<typeof ProjectBoard>[0],
+      ),
+    )
+      .replaceAll("&#x27;", "'")
+      .replaceAll("&quot;", '"')
+      .replaceAll("<!-- -->", "");
+    const at = markup.search(
+      /<section aria-label="[^"]*" data-testid="slot-etsy-hero"/,
+    );
+    if (at < 0) throw new Error("no hero panel");
+    const end = markup.indexOf("</footer>", at);
+    const panel = markup.slice(at, end);
+    return { panel, footer: panel.slice(panel.lastIndexOf("<footer")) };
+  }
+  const has = (markup: string, testId: string) =>
+    markup.includes(`data-testid="${testId}"`);
+  const times = (markup: string, words: string) =>
+    markup.split(words).length - 1;
+  const step = (footer: string) =>
+    [...footer.matchAll(/data-testid="composed-etsy-hero-([a-z]+)"/g)]
+      .map((m) => m[1])
+      .filter((id) => id !== "status" && id !== "alert");
+
+  const DRAWN = [
+    "slot-etsy-hero-generate",
+    "tune-etsy-hero-take",
+    "tune-etsy-hero-test-take",
+  ];
+  const TESTED = {
+    take: TAKE,
+    job: { status: "done", attempt: 1, test: true },
+  };
+
+  beforeEach(() => {
+    picked.frames = {};
+  });
+
+  it("a composed frame shows none of the drawn take's buttons", () => {
+    for (const [name, state] of [
+      ["waiting", {}],
+      ["to review", { take: TAKE }],
+      ["a test take", TESTED],
+      ["failed", { job: { status: "failed", attempt: 1, error: "It broke." } }],
+    ] as const) {
+      const { panel } = hero(state);
+      for (const id of DRAWN)
+        expect(has(panel, id), `${name}: ${id}`).toBe(false);
+      expect(panel, name).not.toMatch(
+        /Generate this scene|Take it again|Make the full take|Test take/,
+      );
+      // The same frame, drawn by the model, still has them.
+      const drawn = hero({ ...state, realism: null }).panel;
+      expect(
+        DRAWN.some((id) => has(drawn, id)),
+        name,
+      ).toBe(true);
+    }
+  });
+
+  it("its footer leads to one step at a time", () => {
+    const at = (setting: Parameters<typeof settingOf>[0], take?: string) =>
+      step(hero({ setting, ...(take ? { take } : {}) }).footer);
+    expect(at({ cutout: "none" })).toEqual(["product"]);
+    expect(at({ cutout: "running" })).toEqual(["product"]);
+    expect(at({ cutout: "off" })).toEqual([]);
+    expect(at({})).toEqual(["make"]);
+    expect(at({ state: "running" })).toEqual([]);
+    expect(at({ state: "found" })).toEqual(["mount"]);
+    expect(at({ state: "found", take: "take" }, TAKE)).toEqual(["mount"]);
+
+    const make = hero().footer;
+    expect(make).toContain(
+      "One generated scene, then your photo goes on it, free.",
+    );
+    expect(make).toContain("0.12");
+    expect(hero({ setting: { cutout: "none" } }).footer).toContain(
+      'href="/products/pkg:PL-01"',
+    );
+  });
+
+  it("a mounted take to review shows Approve first", () => {
+    const { footer } = hero({
+      take: MOUNTED,
+      setting: { state: "found", mounted: true, take: "take" },
+    });
+    expect(footer).toContain(
+      "Your product is mounted: it is this frame's take now.",
+    );
+    const approve = footer.indexOf('data-testid="slot-etsy-hero-approve"');
+    const again = footer.indexOf('data-testid="composed-etsy-hero-make"');
+    expect(approve).toBeGreaterThan(-1);
+    expect(again).toBeGreaterThan(approve);
+    expect(footer).toContain("Make another setting");
+  });
+
+  it("a drawn take still to review keeps its approval beside the step", () => {
+    const { footer } = hero({ take: TAKE });
+    expect(has(footer, "slot-etsy-hero-approve")).toBe(true);
+    expect(step(footer)).toEqual(["make"]);
+  });
+
+  it("an approved composed frame offers no step", () => {
+    const { panel, footer } = hero({
+      take: MOUNTED,
+      approved: true,
+      setting: { state: "found", mounted: true, take: "approved" },
+    });
+    expect(footer).toContain("Undo approval");
+    expect(step(footer)).toEqual([]);
+    for (const id of DRAWN) expect(has(panel, id), id).toBe(false);
+    // The dial can still be turned, for the next take.
+    expect(has(panel, "realism-etsy-hero")).toBe(true);
+    expect(panel).toContain("This is for the next take.");
+  });
+
+  it("a test take on a composed frame says it cannot be approved, and names no button it lacks", () => {
+    const composed = hero(TESTED);
+    expect(composed.panel).toContain(
+      "A test take, at low quality. It cannot be approved.",
+    );
+    expect(composed.panel).not.toContain("Make the full take");
+    expect(has(composed.footer, "slot-etsy-hero-approve")).toBe(false);
+    expect(hero({ ...TESTED, realism: null }).panel).toContain(
+      "A test take, at low quality. Make the full take to approve it.",
+    );
+  });
+
+  it("a take being made, or a missing reference photo, is said once, with no step", () => {
+    const busy = hero({ job: { status: "running", attempt: 1 } }).footer;
+    expect(times(busy, "In progress. You can leave this page.")).toBe(1);
+    expect(step(busy)).toEqual([]);
+    const bare = hero({}, { board: { ...board, master: null, cards: [] } });
+    expect(times(bare.footer, "It needs one photo of the product first.")).toBe(
+      1,
+    );
+    expect(has(bare.footer, "slot-etsy-hero-reference-upload")).toBe(true);
+    // Whatever the plan says, nothing of a composed frame is offered yet.
+    const raw = {
+      ...plan,
+      realism: "composed" as const,
+    };
+    const composedBare = hero(
+      {},
+      { board: { ...board, plan: raw, master: null, cards: [] } },
+    );
+    expect(step(composedBare.footer)).toEqual([]);
+    expect(has(composedBare.footer, "slot-etsy-hero-reference-upload")).toBe(
+      true,
+    );
+    expect(has(composedBare.panel, "realism-etsy-hero")).toBe(true);
+  });
+
+  it("on a composed frame the popover offers no paid setting before the cut-out", () => {
+    const MAKE = "setting-etsy-hero-make";
+    for (const cutout of ["off", "none", "running", "failed"] as const) {
+      const { panel } = hero({ setting: { cutout } });
+      expect(has(panel, MAKE), cutout).toBe(false);
+      expect(has(panel, "setting-etsy-hero-status"), cutout).toBe(true);
+      expect(
+        has(hero({ setting: { cutout, state: "found" } }).panel, MAKE),
+        cutout,
+      ).toBe(false);
+      // On a frame the model draws it is offered as before.
+      expect(
+        has(hero({ realism: null, setting: { cutout } }).panel, MAKE),
+        cutout,
+      ).toBe(true);
+    }
+    // Once cut out it is offered: for a first setting, and for another one
+    // before a found one is mounted.
+    expect(has(hero().panel, MAKE)).toBe(true);
+    const found = hero({ setting: { state: "found" } }).panel;
+    expect(has(found, MAKE)).toBe(true);
+    expect(has(found, "mount-etsy-hero-start")).toBe(true);
+    // Not over the month's limit, for a composed frame.
+    expect(has(hero({}, { fits: () => false }).panel, MAKE)).toBe(false);
+  });
+
+  it("a step that cannot be paid says why in the reader's words, and the popover sells it no more", () => {
+    const words = {
+      owner:
+        "It could cost up to $0.13, over what is left of this month's limit. A cheaper model may fit.",
+      member: "Over this month's limit: ask Ana.",
+    };
+    const over = { fits: () => false };
+    const owner = hero({}, over);
+    expect(owner.footer).toContain(words.owner);
+    expect(step(owner.footer)).toEqual([]);
+    const member = hero(
+      { setting: { owner: false } },
+      { ...over, limit: { whose: "member", ask: "Ana" } },
+    );
+    expect(member.footer).toContain(words.member);
+    expect(member.footer).not.toContain("$");
+    expect(step(member.footer)).toEqual([]);
+
+    // The queue prices no setting on this model.
+    for (const limit of [OWNER, { whose: "member", ask: "Ana" }]) {
+      const { panel, footer } = hero({ setting: { price: null } }, { limit });
+      expect(footer).toContain(
+        "This frame's model cannot make a setting now; pick another under Model.",
+      );
+      expect(step(footer)).toEqual([]);
+      expect(has(panel, "setting-etsy-hero-make")).toBe(false);
+    }
+  });
+
+  it("with no key the owner is sent to the providers, and a member told whom to ask", () => {
+    const notes = [
+      { provider: "openai", keyPresent: false, lastError: null },
+      { provider: "google", keyPresent: false, lastError: null },
+    ];
+    const owner = hero(
+      { setting: { blocked: "OpenAI has no key.", owner: true } },
+      { notes },
+    );
+    expect(step(owner.footer)).toEqual(["providers"]);
+    expect(owner.footer).toContain(
+      "One generated scene, then your photo goes on it, free.",
+    );
+    const member = hero(
+      { setting: { blocked: "Ask Ana.", owner: false } },
+      { notes, limit: { whose: "member", ask: "Ana" } },
+    );
+    expect(step(member.footer)).toEqual([]);
+    expect(member.footer).toMatch(/ask Ana/i);
+    expect(member.panel).not.toContain("/settings#providers");
+    // What costs nothing needs no key.
+    expect(
+      step(
+        hero(
+          { setting: { state: "found", blocked: "OpenAI has no key." } },
+          { notes },
+        ).footer,
+      ),
+    ).toEqual(["mount"]);
+  });
+
+  it("the other provider's missing key changes nothing", () => {
+    const notes = [
+      { provider: "openai", keyPresent: true, lastError: null },
+      { provider: "google", keyPresent: false, lastError: null },
+    ];
+    expect(step(hero({}, { notes }).footer)).toEqual(["make"]);
+  });
+
+  it("the footer and the popover show one price", () => {
+    const { panel, footer } = hero();
+    const at = panel.indexOf('data-testid="setting-etsy-hero-make"');
+    const popover = panel.slice(at, panel.indexOf("</button>", at));
+    const amount = /\$0\.12.{0,3}0\.13/;
+    expect(popover).toMatch(amount);
+    expect(footer).toMatch(amount);
+  });
+
+  it("its models are priced as a setting is asked for, at 2K", () => {
+    // Instagram asks for 1K, Etsy for 2K: only a composed frame moves.
+    const social = planProject({
+      product,
+      type: "launch",
+      destinationIds: ["etsy", "instagram"],
+      catalog: CATALOG,
+    });
+    const sizes = (realism: Realism | null) => {
+      picked.frames = {};
+      hero(
+        {},
+        {
+          board: {
+            ...board,
+            plan: { ...social, ...(realism ? { realism } : {}) },
+            cards: slotCards(social, master, product).map((c) => ({
+              ...c,
+              model: { ...c.model, ...GPT },
+            })),
+          },
+        },
+      );
+      return Object.fromEntries(
+        Object.entries(picked.frames).map(([id, f]) => [id, f?.size]),
+      );
+    };
+    const today = sizes(null);
+    expect(today["etsy.hero"]).toBe("2k");
+    expect(today["instagram.hook"]).not.toBe("2k");
+    const composed = sizes("composed");
+    expect(composed).toEqual({ ...today, "instagram.hook": "2k" });
+  });
+
+  it("what the model reads leaves out a prompt that is not sent", () => {
+    const composed = hero().panel;
+    expect(has(composed, "tune-etsy-hero-prompt")).toBe(false);
+    expect(composed).not.toContain("PROMPT the drawn take sends");
+    expect(composed).not.toContain("NEGATIVE the drawn take sends");
+    const drawn = hero({ realism: null }).panel;
+    expect(has(drawn, "tune-etsy-hero-prompt")).toBe(true);
+    expect(drawn).toContain("PROMPT the drawn take sends");
+    expect(drawn).toContain("NEGATIVE the drawn take sends");
+  });
+
+  it("how the take on show was made does not change with the dial", () => {
+    for (const realism of ["composed", "generated", null] as const) {
+      const mounted = hero(
+        { realism, take: MOUNTED, setting: { state: "found", take: "take" } },
+        {
+          composed: { "etsy.hero": "GPT Image 2" },
+          checks: { "etsy.hero": null },
+        },
+      ).panel;
+      expect(mounted, String(realism)).toContain(
+        "composed · your photo on a GPT Image 2 setting",
+      );
+      const drawn = hero(
+        { realism, take: TAKE },
+        { checks: { "etsy.hero": null } },
+      ).panel;
+      expect(drawn, String(realism)).not.toContain("composed · your photo");
+      expect(has(drawn, "slot-check-again-etsy.hero")).toBe(true);
+    }
   });
 });

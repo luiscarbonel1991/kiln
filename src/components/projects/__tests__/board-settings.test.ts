@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { boardRows, waitingCardIds } from "@/components/projects/project-board";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import {
+  boardRows,
+  ProjectBoard,
+  waitingCardIds,
+} from "@/components/projects/project-board";
 import type { MasterAsset } from "@/domain/master-asset";
 import {
   approveSlot,
@@ -12,6 +18,12 @@ import { Product } from "@/domain/product";
 import type { JobView } from "@/domain/queue";
 import { slotCards } from "@/lib/project-start";
 import { CATALOG } from "@/lib/recipes";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+  usePathname: () => "/projects/p-1",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const product = Product.parse({
   id: "pkg:HP-01",
@@ -88,5 +100,183 @@ describe("a setting on the board", () => {
     );
     const hero = approved.destinations[0].slots.find((s) => s.key === "hero");
     expect(hero?.approvedOutput).toBe(take);
+  });
+});
+
+describe("the Realism row on the board", () => {
+  type Realism = "composed" | "generated";
+  const OWNER = {
+    whose: "studio" as const,
+    spentMicros: 0,
+    reservedMicros: 0,
+    capMicros: 10_000_000,
+  };
+  const MEMBER = { whose: "member" as const, ask: "Ana" };
+  const scenes = ["etsy.hero", "etsy.in-use", "etsy.lifestyle"];
+  const DIALS = [...scenes, "etsy.detail", "etsy.gift", "instagram.hook"];
+  function draw(
+    over: Record<string, unknown> = {},
+    realism?: Realism,
+    of: Product = product,
+  ): string {
+    const drawn = {
+      ...board,
+      plan: { ...plan, ...(realism ? { realism } : {}) },
+    };
+    return renderToStaticMarkup(
+      createElement(ProjectBoard, {
+        projectId: "p-1",
+        board: drawn,
+        product: of,
+        jobs: {},
+        generation: { version: "v", batch: null, active: false },
+        limit: OWNER,
+        estimate: null,
+        quotes: Object.fromEntries(
+          board.cards.map((c) => [
+            c.id,
+            { typicalMicros: 60_000, maxMicros: 90_000 },
+          ]),
+        ),
+        mode: "mock",
+        brand: null,
+        notes: [],
+        drift: null,
+        earlier: [],
+        mocks: [],
+        ownPrompts: [],
+        listingPrice: null,
+        searchSources: {},
+        today: "2026-12-13",
+        shop: null,
+        cost: null,
+        ...over,
+      } as unknown as Parameters<typeof ProjectBoard>[0]),
+    )
+      .replaceAll("&#x27;", "'")
+      .replaceAll("<!-- -->", "");
+  }
+  const panels = (markup: string) =>
+    new Map<string, string>(
+      markup.split("<section ").flatMap((part) => {
+        const id = part.match(/^[^>]*data-testid="slot-([a-z]+)-([a-z-]+)"/);
+        return id && part.includes("</footer>")
+          ? [[`${id[1]}.${id[2]}`, part.split("</footer>")[0]] as const]
+          : [];
+      }),
+    );
+  const rowOf = (panel: string, frame: string) => {
+    const id = `realism-${frame.replace(".", "-")}`;
+    const tag = (key: string) =>
+      panel.match(
+        new RegExp(`<button\\b[^>]*data-testid="${id}-${key}"[^>]*>`),
+      )?.[0];
+    const [composed, generated] = [tag("composed"), tag("generated")];
+    if (!composed || !generated) return null;
+    return {
+      on: composed.includes('data-state="on"')
+        ? "composed"
+        : generated.includes('data-state="on"')
+          ? "generated"
+          : null,
+      composable: !/disabled=""/.test(composed),
+      everywhere: panel.includes(`data-testid="${id}-everywhere"`),
+    };
+  };
+
+  it("a project with no realism shows Generated marked and everything else as before", () => {
+    const markup = draw();
+    const all = panels(markup);
+    expect(all.size).toBe(plan.destinations.flatMap((d) => d.slots).length);
+    for (const [frame, panel] of all) {
+      const row = rowOf(panel, frame);
+      if (!DIALS.includes(frame)) {
+        expect(row, frame).toBeNull();
+        expect(panel, frame).not.toContain("Realism");
+        continue;
+      }
+      expect(row, frame).toEqual({
+        on: "generated",
+        composable: ![`etsy.detail`, "etsy.gift"].includes(frame),
+        everywhere: false,
+      });
+      // The first control of the panel, above the camera and the light.
+      const at = panel.indexOf("Realism");
+      const tuned = panel.search(/data-testid="tune-/);
+      if (tuned > -1) expect(at, frame).toBeLessThan(tuned);
+      // Its take is asked for as before.
+      expect(panel).toContain(
+        `data-testid="slot-${frame.replace(".", "-")}-generate"`,
+      );
+      expect(panel).not.toMatch(/data-testid="composed-/);
+    }
+  });
+
+  it("a project set to Composed marks it where a frame can be composed", () => {
+    const all = panels(draw({}, "composed"));
+    for (const frame of DIALS) {
+      const place = !["etsy.detail", "etsy.gift"].includes(frame);
+      const panel = all.get(frame) ?? "";
+      expect(rowOf(panel, frame), frame).toEqual({
+        on: place ? "composed" : "generated",
+        composable: place,
+        everywhere: false,
+      });
+      // One not set in a place keeps its price, and says why.
+      expect(
+        panel.includes(
+          `data-testid="slot-${frame.replace(".", "-")}-generate"`,
+        ),
+        frame,
+      ).toBe(!place);
+      if (!place) {
+        expect(panel).toContain(
+          "Composed needs a frame set in a place; the model draws this one.",
+        );
+        expect(panel).not.toContain("Only this frame");
+      }
+    }
+  });
+
+  it("a frame switched off shows no row", () => {
+    const off = {
+      ...plan,
+      destinations: plan.destinations.map((d) => ({
+        ...d,
+        slots: d.slots.map((s) => (s.key === "hero" ? { ...s, off: true } : s)),
+      })),
+    };
+    const all = panels(draw({ board: { ...board, plan: off } }));
+    expect(rowOf(all.get("etsy.hero") ?? "", "etsy.hero")).toBeNull();
+    expect(rowOf(all.get("etsy.in-use") ?? "", "etsy.in-use")).not.toBeNull();
+  });
+
+  it("a product not made from a photo cannot be composed, and says so", () => {
+    const drawn = Product.parse({
+      ...product,
+      source: { kind: "vector", svgUrl: "https://storage.test/plaque.svg" },
+    });
+    const hero = panels(draw({}, undefined, drawn)).get("etsy.hero") ?? "";
+    expect(rowOf(hero, "etsy.hero")).toMatchObject({ composable: false });
+    expect(hero).toContain(
+      "Composed needs a product made from a photo; this one has none.",
+    );
+  });
+
+  it("an owner and a member read the same row, and both may turn it", () => {
+    for (const realism of [undefined, "composed"] as const) {
+      const rows = (limit: object) =>
+        DIALS.map((frame) => {
+          const panel = panels(draw({ limit }, realism)).get(frame) ?? "";
+          const id = `data-testid="realism-${frame.replace(".", "-")}`;
+          const from = panel.indexOf(id);
+          return from < 0
+            ? null
+            : panel.slice(from, panel.lastIndexOf(`${id}-alert"`));
+        });
+      const owner = rows(OWNER);
+      expect(owner.every(Boolean)).toBe(true);
+      expect(rows(MEMBER)).toEqual(owner);
+    }
   });
 });
