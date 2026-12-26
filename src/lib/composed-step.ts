@@ -1,7 +1,6 @@
-import { fromMicros, toMicros } from "@/domain/generation-cost";
+import { toMicros } from "@/domain/generation-cost";
 import type { SlotView } from "@/domain/plan";
 import { boardFailureWords, CUTOUTS_OFF } from "@/lib/cutout-words";
-import { overLimitLine } from "@/lib/month-limit-words";
 import {
   MOUNT_INTRO,
   MOUNT_REPLACES,
@@ -9,7 +8,7 @@ import {
   mountRefusalWords,
 } from "@/lib/mount-words";
 import { NO_PHOTO } from "@/lib/realism-words";
-import type { SceneQuote } from "@/lib/scene-offer";
+import { type PayOffer, payOffer } from "@/lib/scene-offer";
 import {
   type FrameCutout,
   type FrameSettingView,
@@ -145,44 +144,6 @@ export function composedStep(s: ComposedState): ComposedStep {
   return {
     ...nextStep(s),
     approve: s.view.state === "to-review" && !s.view.test,
-  };
-}
-
-export type PayOffer =
-  | { price: { typical: number; max: number } }
-  // Why it cannot run, in the reader's words, and whether the owner can set
-  // that right among the providers.
-  | { refusal: string; providers: boolean };
-
-// Whether something paid can run now: its provider's key first, then its
-// model's price, then this month's limit. A member reads no amount and is
-// sent to no setting.
-export function payOffer(input: {
-  quote: SceneQuote;
-  // Why its provider cannot take a paid call now (providerBlock).
-  blocked: string | null;
-  // Whether this much fits this month's limit.
-  fits: (maxMicros: number) => boolean;
-  // Whom a member asks; null for the owner.
-  ask: string | null;
-}): PayOffer {
-  const { quote, blocked, fits, ask } = input;
-  if (blocked) return { refusal: blocked, providers: ask === null };
-  if ("refusal" in quote) return { refusal: quote.refusal, providers: false };
-  if (!fits(quote.maxMicros)) {
-    return {
-      refusal:
-        ask === null
-          ? `It could cost up to $${fromMicros(quote.maxMicros).toFixed(2)}, over what is left of this month's limit. A cheaper model may fit.`
-          : `${overLimitLine(ask)}.`,
-      providers: false,
-    };
-  }
-  return {
-    price: {
-      typical: fromMicros(quote.typicalMicros),
-      max: fromMicros(quote.maxMicros),
-    },
   };
 }
 

@@ -4,7 +4,7 @@ import { planProject, type SlotView, slotState } from "@/domain/plan";
 import { Product } from "@/domain/product";
 import { slotCards } from "@/lib/project-start";
 import { CATALOG } from "@/lib/recipes";
-import { sceneOffer } from "@/lib/scene-offer";
+import { payOffer, sceneOffer } from "@/lib/scene-offer";
 
 // What a scene's panel may offer: a price only for what the queue would take.
 const product = Product.parse({
@@ -169,5 +169,117 @@ describe("what a scene can be asked for", () => {
       typical: 0.06,
       max: 0.09,
     });
+  });
+});
+
+const PAID = { typicalMicros: 117_000, maxMicros: 127_000 };
+const PRICE = { typical: 0.117, max: 0.127 };
+type Pay = Parameters<typeof payOffer>[0];
+const asked = (over: Partial<Pay> = {}): Pay => ({
+  quote: PAID,
+  blocked: null,
+  fits: () => true,
+  ask: null,
+  ...over,
+});
+const RETIRED =
+  "This frame's model cannot make a setting now; pick another under Model.";
+const OWNER_LINE = "OpenAI has no key: add one in Settings → Providers.";
+const MEMBER_LINE = "You have no access to an OpenAI key; ask Ana.";
+const OWNER_REJECTED =
+  "OpenAI rejected the API key on its last call: replace it in Settings → Providers";
+const MEMBER_REJECTED =
+  "OpenAI rejected the studio's key on its last call; ask Ana.";
+
+describe("whether a paid button can run", () => {
+  it.each<[string, Partial<Pay>, ReturnType<typeof payOffer>]>([
+    ["the key works and it fits, the owner", {}, { price: PRICE }],
+    ["the key works and it fits, a member", { ask: "Ana" }, { price: PRICE }],
+    [
+      "no key, the owner",
+      { blocked: OWNER_LINE },
+      { refusal: OWNER_LINE, providers: true },
+    ],
+    [
+      "no key, a member",
+      { blocked: MEMBER_LINE, ask: "Ana" },
+      { refusal: MEMBER_LINE, providers: false },
+    ],
+    [
+      "a rejected key, the owner",
+      { blocked: OWNER_REJECTED },
+      { refusal: OWNER_REJECTED, providers: true },
+    ],
+    [
+      "a rejected key, a member",
+      { blocked: MEMBER_REJECTED, ask: "Ana" },
+      { refusal: MEMBER_REJECTED, providers: false },
+    ],
+    [
+      "over the month's limit, the owner",
+      { fits: () => false },
+      {
+        refusal:
+          "It could cost up to $0.13, over what is left of this month's limit. A cheaper model may fit.",
+        providers: false,
+      },
+    ],
+    [
+      "over the month's limit, a member",
+      { fits: () => false, ask: "Ana" },
+      { refusal: "Over this month's limit: ask Ana.", providers: false },
+    ],
+    [
+      "no price or a retired model, the owner",
+      { quote: { refusal: RETIRED } },
+      { refusal: RETIRED, providers: false },
+    ],
+    [
+      "no price or a retired model, a member",
+      { quote: { refusal: RETIRED }, ask: "Ana" },
+      { refusal: RETIRED, providers: false },
+    ],
+    // A mock run blocks no provider and counts nothing.
+    [
+      "a mock run, the owner",
+      { blocked: null, fits: () => true },
+      { price: PRICE },
+    ],
+    [
+      "a mock run, a member",
+      { blocked: null, fits: () => true, ask: "Ana" },
+      { price: PRICE },
+    ],
+  ])("%s", (_name, over, answer) => {
+    expect(payOffer(asked(over))).toEqual(answer);
+  });
+
+  it("the month is asked about the most it may cost", () => {
+    const micros: number[] = [];
+    payOffer(
+      asked({
+        fits: (most: number) => {
+          micros.push(most);
+          return true;
+        },
+      }),
+    );
+    expect(micros).toEqual([PAID.maxMicros]);
+  });
+
+  it("a member reads no amount and no link", () => {
+    for (const over of [
+      { blocked: MEMBER_LINE },
+      { blocked: MEMBER_REJECTED },
+      { fits: () => false },
+      { quote: { refusal: RETIRED } },
+    ]) {
+      const answer = payOffer(asked({ ...over, ask: "Ana" }));
+      expect(answer).toMatchObject({
+        refusal: expect.any(String),
+        providers: false,
+      });
+      expect(JSON.stringify(answer)).not.toMatch(/\$|Settings/);
+    }
   });
 });
