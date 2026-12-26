@@ -365,6 +365,8 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       .map((m) => m[1])
       .filter((id) => id !== "status" && id !== "alert");
 
+  const NEXT_TAKE = "This is for the next take.";
+  const COMPOSED_TAKE = { composed: { "etsy.hero": "GPT Image 2" } };
   const DRAWN = [
     "slot-etsy-hero-generate",
     "tune-etsy-hero-take",
@@ -422,6 +424,21 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     );
   });
 
+  it("the choice is for the next take only when the one on show was made the other way", () => {
+    const said = (
+      realism: Realism | null,
+      take: string,
+      over: Record<string, unknown> = {},
+      approved = false,
+    ) => hero({ realism, take, approved }, over).panel.includes(NEXT_TAKE);
+    for (const approved of [false, true]) {
+      expect(said("composed", MOUNTED, COMPOSED_TAKE, approved)).toBe(false);
+      expect(said("composed", TAKE, {}, approved)).toBe(true);
+      expect(said(null, TAKE, {}, approved)).toBe(false);
+      expect(said(null, MOUNTED, COMPOSED_TAKE, approved)).toBe(true);
+    }
+  });
+
   it("a mounted take to review shows Approve first", () => {
     const { footer } = hero({
       take: MOUNTED,
@@ -454,7 +471,6 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     for (const id of DRAWN) expect(has(panel, id), id).toBe(false);
     // The dial can still be turned, for the next take.
     expect(has(panel, "realism-etsy-hero")).toBe(true);
-    expect(panel).toContain("This is for the next take.");
   });
 
   it("a test take on a composed frame says it cannot be approved, and names no button it lacks", () => {

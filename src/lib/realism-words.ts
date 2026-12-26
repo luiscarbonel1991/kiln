@@ -50,16 +50,19 @@ export interface RealismDial {
   // Composed can be picked; when it cannot, the line says why.
   composable: boolean;
   line: string;
-  // Said while a take or a setting is made, or a take is on show: the choice
-  // does not change either.
+  // Said while a take or a setting is made, or a take made the other way is on
+  // show: the choice does not change either.
   next: string | null;
   // The frame's own choice is not the project's.
   own: string | null;
 }
 
-// Whether a take is being made, or is there to see.
-const hasTake = (view: SlotView) =>
-  view.inBatch === true || !["off", "queued"].includes(view.state);
+const TAKEN: SlotView["state"][] = ["to-review", "approved", "delivered"];
+// Whether a take is being made.
+const making = (view: SlotView) =>
+  view.inBatch === true ||
+  view.state === "generating" ||
+  view.state === "retrying";
 
 // A frame's Realism row, or null for a frame with nothing to choose.
 export function realismDial(input: {
@@ -70,6 +73,8 @@ export function realismDial(input: {
   view: SlotView;
   // The frame's setting; null when it has none to speak of.
   setting: SettingState | null;
+  // How the take on show was made; unknown says the choice is for the next.
+  made?: Realism;
 }): RealismDial | null {
   const { plan, slot, view, setting } = input;
   const value = frameRealism(plan, slot);
@@ -81,6 +86,10 @@ export function realismDial(input: {
     cutouts: input.cutouts,
   });
   const project = projectRealism(plan);
+  const coming =
+    making(view) ||
+    (setting !== null && settingOnItsWay(setting)) ||
+    (TAKEN.includes(view.state) && input.made !== value);
   // Its own choice, not what it is: a frame generated only for want of a
   // place chose nothing.
   const apart = place && slot.realism !== undefined && slot.realism !== project;
@@ -88,10 +97,8 @@ export function realismDial(input: {
     value,
     composable: bar === null,
     line: bar ?? MEANS[value],
-    next:
-      hasTake(view) || (setting !== null && settingOnItsWay(setting))
-        ? NEXT_TAKE
-        : null,
+    // A frame set in no place has no other way to be made.
+    next: place && coming ? NEXT_TAKE : null,
     own: apart
       ? `Only this frame. The project uses ${REALISM_LABEL[project]}.`
       : null,

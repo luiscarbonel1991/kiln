@@ -549,6 +549,7 @@ export function ProjectBoard({
                 cutouts: setting?.cutout?.state !== "off",
                 view,
                 setting: setting?.state ?? null,
+                made: composed[cardId] ? "composed" : "generated",
               })}
               step={steps?.footer ?? null}
               waitsFor={waits}

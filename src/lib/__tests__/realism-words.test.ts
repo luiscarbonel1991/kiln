@@ -159,19 +159,28 @@ describe("a frame's realism row", () => {
     });
   });
 
-  it("for the next take, while one is made or on show", () => {
+  it("for the next take, while one is made; not on a frame with no place of its own", () => {
     const next = (view: SlotView, setting: Input["setting"] = null) =>
       dial(planned(), "etsy.hero", { view, setting })?.next;
     for (const view of [
       { state: "queued", failed: false, inBatch: true },
       { state: "generating", failed: false, inBatch: true },
       { state: "retrying", failed: false, inBatch: true },
-      { state: "to-review", failed: false },
-      { state: "to-review", failed: false, test: true },
-      { state: "approved", failed: false },
-      { state: "delivered", failed: false },
     ] as SlotView[]) {
       expect(next(view), view.state).toBe(NEXT);
+      // It has no choice to make for the next one.
+      expect(
+        dial(planned(), "etsy.detail", { view })?.next,
+        view.state,
+      ).toBeNull();
+    }
+    for (const state of ["to-review", "approved", "delivered"] as const) {
+      expect(
+        dial(planned("composed"), "etsy.detail", {
+          view: { state, failed: false },
+        }),
+        state,
+      ).toMatchObject({ line: PLACE, next: null });
     }
     for (const setting of ["queued", "running", "retrying"] as const) {
       expect(next(WAITING, setting), setting).toBe(NEXT);
