@@ -2,6 +2,7 @@ import {
   type ProjectPlan,
   type Realism,
   type SlotRef,
+  SlotRefusal,
   takesPlace,
   withProjectRealism,
   withSlotRealism,
@@ -36,7 +37,7 @@ export async function setFrameRealism(
   const { projectId, destinationId, slotKey, realism, everywhere } = input;
   const ref = { destinationId, slotKey };
   const loaded = await loadProjectBoard(maker, projectId);
-  if (!loaded) throw new Error("project not found");
+  if (!loaded) throw new SlotRefusal("missing", "project not found");
   const photo = loaded.product?.source.kind === "photo";
   const cutouts = cutoutsOn();
   const turn = everywhere ? withProjectRealism : withSlotRealism;
@@ -46,7 +47,7 @@ export async function setFrameRealism(
       realism === "composed"
         ? composedBar({ place: inPlace(plan, ref), photo, cutouts })
         : null;
-    if (bar) throw new Error(bar);
+    if (bar) throw new SlotRefusal("refused", bar);
     return next;
   });
 }

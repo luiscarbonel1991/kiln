@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { Realism } from "@/domain/plan";
+import { Realism, SlotRefusal } from "@/domain/plan";
 import { FrameRef } from "@/lib/frame-ref";
 import { setFrameRealism } from "@/server/frame-realism";
 import { makerAction } from "@/server/guarded";
@@ -22,9 +22,8 @@ export const setFrameRealismAction = makerAction(
     try {
       await setFrameRealism(maker, turn);
     } catch (error) {
-      return {
-        error: error instanceof Error ? error.message : "Could not change it.",
-      };
+      if (error instanceof SlotRefusal) return { error: error.message };
+      throw error;
     }
     refresh();
   },

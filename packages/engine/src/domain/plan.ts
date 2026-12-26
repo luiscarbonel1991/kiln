@@ -1153,9 +1153,14 @@ export function withSlotLook(
 // A slot whose realism can be chosen, without its own choice.
 function withoutRealism({ realism: _old, ...slot }: PlanSlot): PlanSlot {
   if (slot.fill !== "scene" || slot.versionOf) {
-    throw new Error("only a scene of its own is Composed or Generated");
+    throw new SlotRefusal(
+      "refused",
+      "only a scene of its own is Composed or Generated",
+    );
   }
-  if (slot.off) throw new Error("Switch this frame on first.");
+  if (slot.off) {
+    throw new SlotRefusal("refused", "Switch this frame on first.");
+  }
   return slot;
 }
 
