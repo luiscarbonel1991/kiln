@@ -1,4 +1,4 @@
-import { fromMicros } from "@/domain/generation-cost";
+import { fromMicros, toMicros } from "@/domain/generation-cost";
 import type { SlotView } from "@/domain/plan";
 import { boardFailureWords, CUTOUTS_OFF } from "@/lib/cutout-words";
 import { overLimitLine } from "@/lib/month-limit-words";
@@ -12,6 +12,7 @@ import { NO_PHOTO } from "@/lib/realism-words";
 import type { SceneQuote } from "@/lib/scene-offer";
 import {
   type FrameCutout,
+  type FrameSettingView,
   SETTING_FAILED,
   SETTING_SAID,
   type SettingState,
@@ -205,4 +206,53 @@ export function composedFooter(
   return "refusal" in pay
     ? { ...step, ...free, ...pay, action: null }
     : { ...step, ...free, price: pay.price };
+}
+
+// A composed frame's panel, from what the board knows of it: its footer, and
+// its setting's own panel, which sells a setting only once the cut-out is
+// done and one can be paid, so the two never disagree.
+export function composedPanel(input: {
+  reference: boolean;
+  inBatch: boolean;
+  photo: boolean;
+  setting: FrameSettingView | null;
+  hasTake: boolean;
+  view: SlotView;
+  blocked: string | null;
+  fits: (maxMicros: number) => boolean;
+  ask: string | null;
+}): { footer: ComposedFooter; setting: FrameSettingView | null } {
+  const { reference, inBatch, photo, setting, hasTake, view } = input;
+  const { blocked, fits, ask } = input;
+  const cutout = setting?.cutout ?? { state: "none" as const, reason: null };
+  const price = setting?.price;
+  const pay = payOffer({
+    quote: price
+      ? {
+          typicalMicros: toMicros(price.typical),
+          maxMicros: toMicros(price.max),
+        }
+      : { refusal: SETTING_NO_MODEL },
+    blocked,
+    fits,
+    ask,
+  });
+  const step = composedStep({
+    reference,
+    inBatch,
+    photo,
+    setting: setting?.state ?? "none",
+    failure: setting?.failure ?? null,
+    cutout,
+    refusal: setting?.refusal ?? null,
+    size: setting?.size ?? "",
+    mounted: setting?.mount?.state === "mounted",
+    take: hasTake ? "take" : "none",
+    view,
+  });
+  const sold = cutout.state === "done" && "price" in pay;
+  return {
+    footer: composedFooter(step, pay),
+    setting: setting && !sold ? { ...setting, held: true } : setting,
+  };
 }

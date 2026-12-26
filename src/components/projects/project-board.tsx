@@ -88,6 +88,7 @@ import type { JobView } from "@/domain/queue";
 import { threeQuarterFor } from "@/domain/scene-reference";
 import { VIDEO_MOTIONS } from "@/domain/video";
 import { isRenderableUrl, isVideoUrl } from "@/lib/asset-url";
+import { composedPanel } from "@/lib/composed-step";
 import { frameCostLine, money } from "@/lib/frame-cost";
 import { type Making, makingOf } from "@/lib/making";
 import { planChangeLines } from "@/lib/plan-changes";
@@ -386,6 +387,22 @@ export function ProjectBoard({
         // (drawn from the spec) or a placeholder.
         const take = shownTake(slot, card);
         const making = makingOf(view, jobs[cardId]);
+        const setting = settings[cardId] ?? null;
+        // A composed frame is made in steps, not by a take of the model's.
+        const steps =
+          realism === "composed" && !off
+            ? composedPanel({
+                reference: board.master !== null,
+                inBatch: making !== null,
+                photo: product.source.kind === "photo",
+                setting,
+                hasTake: take !== undefined,
+                view,
+                blocked,
+                fits,
+                ask,
+              })
+            : null;
         // A mock run's stand-in says so wherever the frame shows it.
         const mock =
           !making &&
@@ -506,17 +523,21 @@ export function ProjectBoard({
                 prompt: prompts[cardId] ?? null,
                 check: checks[cardId] ?? null,
               })}
-              offer={sceneOffer({
-                slot,
-                realism,
-                card,
-                view,
-                quote: quotes[cardId],
-                blocked,
-                waits: waits !== null,
-                fits,
-                ask,
-              })}
+              offer={
+                steps
+                  ? null
+                  : sceneOffer({
+                      slot,
+                      card,
+                      view,
+                      quote: quotes[cardId],
+                      blocked,
+                      waits: waits !== null,
+                      fits,
+                      ask,
+                    })
+              }
+              step={steps?.footer ?? null}
               waitsFor={waits}
               hasReference={board.master !== null}
               look={frameLookOf(slot)}
@@ -527,7 +548,7 @@ export function ProjectBoard({
               model={card ? (card.model as ModelValue) : null}
               frame={card ? { aspect: card.model.aspect, size } : undefined}
               notes={notes}
-              setting={settings[cardId] ?? null}
+              setting={steps ? steps.setting : setting}
               mark={
                 earlier.includes(cardId)
                   ? "earlier version of the product"

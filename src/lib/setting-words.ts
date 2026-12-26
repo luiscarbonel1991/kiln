@@ -126,6 +126,9 @@ export interface FrameSettingView {
   price: { typical: number; max: number } | null;
   // The make button's words; null when none is offered.
   make: string | null;
+  // On a composed frame, no setting is sold yet (composedPanel): its footer
+  // says what comes first.
+  held?: boolean;
   replaces: boolean;
   lookAgain: boolean;
   // Where the owner adds or replaces the blocked provider's key; null for a

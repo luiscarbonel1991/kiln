@@ -296,7 +296,7 @@ export function SettingPanel({
           mount={setting.mount}
         />
       ) : null}
-      {setting.make && setting.price ? (
+      {setting.make && setting.price && !setting.held ? (
         <div className="flex items-center justify-end gap-3 border-border-soft border-t pt-3">
           {replaces ? (
             <span className={cn(NOTE, "mr-auto text-on-surface-mid")}>
