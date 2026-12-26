@@ -47,7 +47,8 @@ export const SETTING_BUTTON: Record<SettingState, string> = {
   failed: "Setting · failed",
 };
 
-const SAID: Partial<Record<SettingState, string>> = {
+export const SETTING_FAILED = "The setting failed.";
+export const SETTING_SAID: Partial<Record<SettingState, string>> = {
   queued: "In the queue. You can leave this page.",
   running: "Making the setting…",
   retrying: "The first try failed; Kiln is trying once more.",
@@ -72,6 +73,9 @@ const LANDED: SettingState[] = [
   "unchecked",
 ];
 const WAITING: SettingState[] = ["queued", "running", "retrying"];
+// Whether a setting is on its way: nothing more can be asked of it yet.
+export const settingOnItsWay = (state: SettingState): boolean =>
+  WAITING.includes(state);
 
 // The frame's setting from its latest job, with a frame's attempt rule
 // (slotState), and the marker of a finished one.
@@ -172,16 +176,16 @@ export function settingPanel(input: {
   const said: string[] = [];
   if (state === "failed") {
     // Two sentences: the reader's own failure sentence is not joined on.
-    said.push("The setting failed.");
+    said.push(SETTING_FAILED);
     if (input.failure) said.push(input.failure);
-  } else if (SAID[state]) {
-    said.push(SAID[state]);
+  } else if (SETTING_SAID[state]) {
+    said.push(SETTING_SAID[state]);
   }
   // A frame whose provider cannot take a paid call is offered no button.
-  const blocked = WAITING.includes(state) ? null : input.blocked;
+  const blocked = settingOnItsWay(state) ? null : input.blocked;
   if (blocked) said.push(blocked);
   const make =
-    WAITING.includes(state) || blocked || !price
+    settingOnItsWay(state) || blocked || !price
       ? null
       : landed
         ? "Make another setting"

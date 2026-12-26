@@ -20,7 +20,7 @@ export const MOUNT_INTRO =
 export const MOUNT_START = "Mount my product";
 export const MOUNTING = "Mounting your product…";
 export const MOUNTED = "Your product is mounted: it is this frame's take now.";
-const REPLACES = "It replaces this frame's take.";
+export const MOUNT_REPLACES = "It replaces this frame's take.";
 const REPLACES_APPROVED =
   "It replaces this frame's approved take; you approve the new one.";
 
@@ -38,6 +38,15 @@ export const MOUNT_SIZE_CHANGED =
   "Your product's size changed since this setting was made; make another setting.";
 export const mountShapeWords = (size: string) =>
   `The marker came out a different shape from your product (${size}), so your product would not fit it. Make another setting.`;
+
+// Why the setting's marker cannot take this photo.
+export function mountRefusalWords(
+  refusal: "angle" | "shape" | "size",
+  size: string,
+): string {
+  if (refusal === "angle") return MOUNT_ANGLE;
+  return refusal === "shape" ? mountShapeWords(size) : MOUNT_SIZE_CHANGED;
+}
 
 function warningWords(warning: MountWarning, size: string): string {
   switch (warning) {
@@ -159,13 +168,7 @@ export function mountSection(input: {
     return {
       ...view,
       state: "refused",
-      lines: [
-        input.refusal === "angle"
-          ? MOUNT_ANGLE
-          : input.refusal === "shape"
-            ? mountShapeWords(input.size)
-            : MOUNT_SIZE_CHANGED,
-      ],
+      lines: [mountRefusalWords(input.refusal, input.size)],
     };
   }
   if (input.frameBusy) {
@@ -194,7 +197,7 @@ export function mountSection(input: {
       input.take === "approved"
         ? REPLACES_APPROVED
         : input.take === "take"
-          ? REPLACES
+          ? MOUNT_REPLACES
           : null,
   };
 }

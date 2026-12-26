@@ -1,12 +1,12 @@
 import type { Card } from "@/domain/card";
-import { fromMicros, toMicros } from "@/domain/generation-cost";
+import { toMicros } from "@/domain/generation-cost";
 import {
   composedRefusal,
   type PlanSlot,
   type Realism,
   type SlotView,
 } from "@/domain/plan";
-import { overLimitLine } from "@/lib/month-limit-words";
+import { payOffer } from "@/lib/composed-step";
 import { testTakePrice } from "@/lib/slot-tune";
 
 type Price = { typical: number; max: number };
@@ -68,23 +68,8 @@ export function sceneOffer(input: {
   if ("refusal" in quote) return { ...none, refusal: quote.refusal };
   const low = testTakePrice(slot, card);
   const test = low && fits(toMicros(low.max)) ? low : null;
-  if (!fits(quote.maxMicros)) {
-    return {
-      ...none,
-      test,
-      refusal:
-        ask === null
-          ? `It could cost up to $${fromMicros(quote.maxMicros).toFixed(2)}, over what is left of this month's limit. A cheaper model may fit.`
-          : `${overLimitLine(ask)}.`,
-    };
-  }
-  return {
-    next: {
-      typical: fromMicros(quote.typicalMicros),
-      max: fromMicros(quote.maxMicros),
-    },
-    test,
-    refusal: null,
-    providers: false,
-  };
+  const pay = payOffer({ quote, blocked, fits, ask });
+  return "refusal" in pay
+    ? { next: null, test, ...pay }
+    : { next: pay.price, test, refusal: null, providers: false };
 }

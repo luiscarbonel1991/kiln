@@ -89,6 +89,13 @@ export function failureWords(code: string | null): string {
     : REASONS.other;
 }
 
+// The same, on the board: the form that takes another photo is on the
+// product's page.
+export const boardFailureWords = (code: string | null): string =>
+  code === "photo"
+    ? "it cannot open this photo. On the product's page, replace it with a PNG, JPEG or WebP of at most 8000 px on its longer side, and save."
+    : failureWords(code);
+
 const START = { label: "Cut out the product", testId: "cutout-start" };
 
 // The toggle of a finished cut-out, by what is showing.

@@ -1,6 +1,28 @@
+import {
+  frameRealism,
+  type PlanSlot,
+  type ProjectPlan,
+  projectRealism,
+  type Realism,
+  type SlotView,
+  takesPlace,
+} from "@/domain/plan";
 import { CUTOUTS_OFF } from "@/lib/cutout-words";
+import { type SettingState, settingOnItsWay } from "@/lib/setting-words";
 
 // What the board says of a frame's realism, Composed or Generated.
+
+export const REALISM_LABEL: Record<Realism, string> = {
+  composed: "Composed",
+  generated: "Generated",
+};
+const MEANS: Record<Realism, string> = {
+  composed:
+    "Your own photo on a generated scene. Best for a flat piece photographed from the front; a see-through or deep one may not look right.",
+  generated:
+    "The model draws your product. Small details can differ from the real one.",
+};
+const NEXT_TAKE = "This is for the next take.";
 
 const NO_PLACE =
   "Composed needs a frame set in a place; the model draws this one.";
@@ -21,4 +43,57 @@ export function composedBar(can: {
   if (!can.place) return NO_PLACE;
   if (!can.photo) return NO_PHOTO;
   return can.cutouts ? null : CUTOUTS_OFF;
+}
+
+export interface RealismDial {
+  value: Realism;
+  // Composed can be picked; when it cannot, the line says why.
+  composable: boolean;
+  line: string;
+  // Said while a take or a setting is made, or a take is on show: the choice
+  // does not change either.
+  next: string | null;
+  // The frame's own choice is not the project's.
+  own: string | null;
+}
+
+// Whether a take is being made, or is there to see.
+const hasTake = (view: SlotView) =>
+  view.inBatch === true || !["off", "queued"].includes(view.state);
+
+// A frame's Realism row, or null for a frame with nothing to choose.
+export function realismDial(input: {
+  plan: ProjectPlan;
+  slot: PlanSlot;
+  photo: boolean;
+  cutouts: boolean;
+  view: SlotView;
+  // The frame's setting; null when it has none to speak of.
+  setting: SettingState | null;
+}): RealismDial | null {
+  const { plan, slot, view, setting } = input;
+  const value = frameRealism(plan, slot);
+  if (value === null) return null;
+  const place = takesPlace(slot);
+  const bar = composedBar({
+    place,
+    photo: input.photo,
+    cutouts: input.cutouts,
+  });
+  const project = projectRealism(plan);
+  // Its own choice, not what it is: a frame generated only for want of a
+  // place chose nothing.
+  const apart = place && slot.realism !== undefined && slot.realism !== project;
+  return {
+    value,
+    composable: bar === null,
+    line: bar ?? MEANS[value],
+    next:
+      hasTake(view) || (setting !== null && settingOnItsWay(setting))
+        ? NEXT_TAKE
+        : null,
+    own: apart
+      ? `Only this frame. The project uses ${REALISM_LABEL[project]}.`
+      : null,
+  };
 }
