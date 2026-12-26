@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SlotComposed } from "@/components/projects/slot-composed";
+import type { useSlotPanel } from "@/components/projects/slot-panel-state";
 
 // A Composed frame's next step as drawn, with its state kept between renders
 // as in slot-mount.test.ts: what a click sets is seen by the next render. The
@@ -10,7 +11,10 @@ const page = vi.hoisted(() => ({
   slots: [] as unknown[],
   at: 0,
   asked: [] as Promise<unknown>[],
-  clicks: {} as Record<string, (() => void) | undefined>,
+  clicks: {} as Record<string, ((event?: unknown) => void) | undefined>,
+  // What the panel shares, and what it was told.
+  panel: null as unknown,
+  told: [] as unknown[][],
   answer: {} as unknown,
   sent: [] as [string, unknown][],
 }));
@@ -42,6 +46,10 @@ vi.mock("react", async (original) => {
   ];
   return { ...react, useState, useTransition, useEffect: () => {} };
 });
+vi.mock("@/components/projects/slot-panel-state", async (original) => ({
+  ...(await original<object>()),
+  useSlotPanel: () => page.panel,
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
@@ -69,7 +77,7 @@ vi.mock("@/components/ui/button", async (original) => {
     ...real,
     Button: (props: Props) => {
       const id = props["data-testid"];
-      if (id) page.clicks[id] = props.onClick as (() => void) | undefined;
+      if (id) page.clicks[id] = props.onClick as (typeof page.clicks)[string];
       return react.createElement(real.Button, props);
     },
   };
@@ -164,6 +172,16 @@ beforeEach(() => {
   page.asked = [];
   page.sent = [];
   page.answer = {};
+  page.panel = null;
+  page.told = [];
+});
+
+type Panel = NonNullable<ReturnType<typeof useSlotPanel>>;
+const shared = (over: Partial<Panel> = {}): Panel => ({
+  settingOpen: false,
+  settingFrom: null,
+  openSetting: (...args) => void page.told.push(["open", ...args]),
+  ...over,
 });
 
 describe("a composed frame's step, as drawn", () => {
@@ -393,5 +411,14 @@ describe("a composed frame's step, clicked", () => {
     // Generated: no step at the foot. Then Composed again.
     expect(said(draw(footer()), `${ID}-alert`)).toBe("");
     expect(said(draw(MAKE), `${ID}-alert`)).toBe("");
+  });
+
+  it("Move, resize or relight opens the setting's panel, from its own button", () => {
+    page.panel = shared();
+    draw({ ...AGAIN, adjust: true });
+    const currentTarget = { name: "the button" };
+    page.clicks[`${ID}-adjust`]?.({ currentTarget });
+    expect(page.told).toEqual([["open", true, currentTarget]]);
+    expect(page.sent).toEqual([]);
   });
 });

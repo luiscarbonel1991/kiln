@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectBoard } from "@/components/projects/project-board";
 import type { MasterAsset } from "@/domain/master-asset";
+import type { MountWarning } from "@/domain/mount";
 import { planProject } from "@/domain/plan";
 import { Product } from "@/domain/product";
 import type { SceneMarker } from "@/domain/scene-marker";
@@ -183,6 +184,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     blocked?: string | null;
     owner?: boolean;
     failure?: string | null;
+    warnings?: MountWarning[];
     photo?: boolean;
   }) => {
     const { state = "none", mounted = false, photo = true } = over;
@@ -222,7 +224,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
                 front: "nothing",
                 light: "matched",
               },
-              warnings: [],
+              warnings: over.warnings ?? [],
             }
           : null,
         fill: 1,
@@ -579,6 +581,40 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     expect(tagOf(make, "composed-etsy-hero-make")).toContain(
       'data-variant="outline"',
     );
+  });
+
+  it("a mounted take says what may be wrong with it, and can be moved for free", () => {
+    const setting = {
+      state: "found" as const,
+      mounted: true,
+      take: "take" as const,
+      warnings: ["small-at-1k", "magenta-shows"] as MountWarning[],
+    };
+    const { footer } = hero({ take: MOUNTED, setting });
+    for (const words of [
+      "This setting is 1K and your product fills less than a quarter of it; a 2K setting keeps it sharper.",
+      "Magenta shows around your product here. Move it back over the marker, or make another setting.",
+    ]) {
+      expect(toneOf(footer, words)).toContain("text-prov-brand");
+    }
+    const adjust = tagOf(footer, "composed-etsy-hero-adjust");
+    expect(adjust.startsWith("<button")).toBe(true);
+    expect(adjust).toContain('data-variant="outline"');
+    const at = footer.indexOf(adjust);
+    const words = footer.slice(at, footer.indexOf("</button>", at));
+    expect(words).toContain("Move, resize or relight");
+    expect(words).not.toContain("$");
+    // Free: it stays when another setting cannot be paid for.
+    expect(
+      step(hero({ take: MOUNTED, setting }, { fits: () => false }).footer),
+    ).toEqual(["adjust"]);
+    // Nothing is mounted: nothing to move.
+    expect(
+      has(
+        hero({ setting: { state: "found" } }).footer,
+        "composed-etsy-hero-adjust",
+      ),
+    ).toBe(false);
   });
 
   it("the choice is for the next take only when the one on show was made the other way", () => {

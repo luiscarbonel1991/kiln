@@ -52,6 +52,10 @@ export interface ComposedStep {
   // The step waits on the photo's cut-out, a place of its own on the
   // product's page.
   cutout?: boolean;
+  // The photo is mounted and can be moved, resized or lit again, free.
+  adjust?: boolean;
+  // What the mount on show warns of.
+  warnings?: string[];
 }
 
 export interface ComposedState {
@@ -74,6 +78,8 @@ export interface ComposedState {
   // A take is on show.
   take: boolean;
   view: SlotView;
+  // The mount's warnings.
+  warnings?: string[];
 }
 
 type Next = Omit<ComposedStep, "approve">;
@@ -117,7 +123,9 @@ function cutoutStep(s: ComposedState): Next | null {
 
 function foundStep(s: ComposedState): Next {
   if (s.refusal) return say("again", mountRefusalWords(s.refusal, s.size));
-  if (s.mounted) return say("again", MOUNTED);
+  if (s.mounted) {
+    return { ...say("again", MOUNTED), adjust: true, warnings: s.warnings };
+  }
   return s.take
     ? say("mount", MOUNT_READY, MOUNT_REPLACES)
     : say("mount", MOUNT_READY);
@@ -245,6 +253,7 @@ export function composedPanel(input: {
     mounted: setting?.mount?.state === "mounted",
     take: hasTake,
     view,
+    warnings: setting?.mount?.warnings,
   });
   const sold = cutout.state === "done" && "price" in pay;
   return {

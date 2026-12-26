@@ -15,6 +15,7 @@ import { ControlRow } from "@/components/projects/control-row";
 import { GoToFrame } from "@/components/projects/project-studio";
 import { SlotComposed } from "@/components/projects/slot-composed";
 import { SlotModel } from "@/components/projects/slot-model";
+import { SlotPanelSection } from "@/components/projects/slot-panel-state";
 import { SlotRealism } from "@/components/projects/slot-realism";
 import { SlotSetting } from "@/components/projects/slot-setting";
 import { SlotTune, TakeButton } from "@/components/projects/slot-tune";
@@ -333,7 +334,7 @@ export function SlotPanel({
   const undecided = view.state === "to-review" || view.state === "queued";
 
   return (
-    <section
+    <SlotPanelSection
       aria-label={slot.label}
       data-testid={`slot-${destinationId}-${slot.key}`}
       data-state={view.state}
@@ -577,6 +578,6 @@ export function SlotPanel({
           </>
         )}
       </footer>
-    </section>
+    </SlotPanelSection>
   );
 }

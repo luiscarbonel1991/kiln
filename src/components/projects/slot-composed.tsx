@@ -8,6 +8,7 @@ import {
   makeSettingAction,
 } from "@/app/actions/frame-setting";
 import { PriceRange } from "@/components/projects/price-range";
+import { useSlotPanel } from "@/components/projects/slot-panel-state";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
 import type { ComposedFooter } from "@/lib/composed-step";
@@ -33,8 +34,8 @@ const RUNS = {
 } as const;
 
 // A Composed frame's next step, at the foot of its panel: what it is and the
-// one button for it. It is in the page, empty, on every frame that can be set
-// to Composed, so its first sentence is announced like each one after.
+// buttons for it. It is in the page, empty, on every frame that can be set to
+// Composed, so its first sentence is announced like each one after.
 export function SlotComposed({
   projectId,
   destinationId,
@@ -55,6 +56,7 @@ export function SlotComposed({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [doing, setDoing] = useState(false);
+  const panel = useSlotPanel();
   const statusRef = useRef<HTMLDivElement>(null);
   const id = `composed-${destinationId}-${slotKey}`;
   const frame = { projectId, destinationId, slotKey };
@@ -118,6 +120,11 @@ export function SlotComposed({
             {line}
           </p>
         ))}
+        {footer.warnings?.map((line) => (
+          <p key={line} className={cn(NOTE, "text-prov-brand")}>
+            {line}
+          </p>
+        ))}
         {footer.refusal ? (
           <p className={cn(NOTE, "text-fail")}>{footer.refusal}</p>
         ) : null}
@@ -144,6 +151,19 @@ export function SlotComposed({
           data-testid={`${id}-providers`}
         >
           <Link href={PROVIDERS_HREF}>Open Settings → Providers</Link>
+        </Button>
+      ) : null}
+      {footer.adjust ? (
+        <Button
+          type="button"
+          size="lg"
+          variant="outline"
+          aria-haspopup="dialog"
+          data-testid={`${id}-adjust`}
+          onClick={(event) => panel?.openSetting(true, event.currentTarget)}
+          className={PILL}
+        >
+          Move, resize or relight
         </Button>
       ) : null}
       {run ? (

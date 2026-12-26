@@ -437,7 +437,7 @@ describe.skipIf(!enabled)(
         "Your product is mounted: it is this frame's take now.",
       );
       expect(footer).toContain('data-testid="slot-etsy-hero-approve"');
-      expect(step).toEqual(["make"]);
+      expect([...step].sort()).toEqual(["adjust", "make"]);
       expect(panel).not.toContain("A test take");
     });
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ToggleGroup } from "radix-ui";
-import { useRef, useState, useTransition } from "react";
+import { type RefObject, useRef, useState, useTransition } from "react";
 import { mountProductAction } from "@/app/actions/frame-mount";
 import { Button } from "@/components/ui/button";
 import {
@@ -133,11 +133,14 @@ export function SlotMount({
   destinationId,
   slotKey,
   mount,
+  titleRef,
 }: {
   projectId: string;
   destinationId: string;
   slotKey: string;
   mount: MountView;
+  // Where the focus lands when the panel is opened on this section.
+  titleRef?: RefObject<HTMLHeadingElement | null>;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -196,7 +199,11 @@ export function SlotMount({
       aria-label={MOUNT_TITLE}
       className="flex flex-col gap-2 border-border-soft border-t pt-3"
     >
-      <h4 className="font-serif text-[0.95rem] text-foreground">
+      <h4
+        ref={titleRef}
+        tabIndex={-1}
+        className="font-serif text-[0.95rem] text-foreground outline-none"
+      >
         {MOUNT_TITLE}
       </h4>
       {intro.map((line) => (
