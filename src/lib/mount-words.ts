@@ -6,6 +6,7 @@
 
 import {
   COVERING_FILL_BELOW,
+  FIRST_CHOICES,
   type MountChoices,
   type MountFront,
   type MountLight,
@@ -85,6 +86,20 @@ export interface MountView {
   // In hundredths, whole numbers: a step never drifts off the 0.01 grid.
   nudge: { dx: number; dy: number; size: number };
   warnings: string[];
+}
+
+// What a mount is asked for with: the section's own choices, or the one that
+// changes. The nudge is sent in the marker's units.
+export function mountRequest(
+  view: Pick<MountView, "nudge" | "front" | "light"> | null,
+  change: Partial<Pick<MountView, "nudge" | "front" | "light">> = {},
+): MountChoices {
+  const { dx, dy, size } = change.nudge ?? view?.nudge ?? FIRST_CHOICES.nudge;
+  return {
+    nudge: { dx: dx / 100, dy: dy / 100, size: size / 100 },
+    front: change.front ?? view?.front ?? FIRST_CHOICES.front,
+    light: change.light ?? view?.light ?? FIRST_CHOICES.light,
+  };
 }
 
 export function mountSection(input: {

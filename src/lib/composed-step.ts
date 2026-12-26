@@ -1,6 +1,11 @@
 import { toMicros } from "@/domain/generation-cost";
 import type { SlotView } from "@/domain/plan";
-import { boardFailureWords, CUTOUTS_OFF } from "@/lib/cutout-words";
+import {
+  boardFailureWords,
+  CUT_OUT_FIRST,
+  CUTOUTS_OFF,
+} from "@/lib/cutout-words";
+import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import {
   MOUNT_INTRO,
   MOUNT_REPLACES,
@@ -23,13 +28,9 @@ import {
 // frame's state alone and whether a paid one can run from the key, the limit
 // and the price alone, so no state can offer what the server would refuse.
 
-const NO_REFERENCE = "It needs one photo of the product first.";
-const IN_PROGRESS = "In progress. You can leave this page.";
 const PHOTO_WAYS_OUT =
   "Set this frame to Generated, or add a photo on the product's page.";
 const CUTOUTS_WAY_OUT = "Set this frame to Generated to make it now.";
-const CUT_FIRST =
-  "Cut out your product's photo first, on its page; it is free.";
 const CUTTING =
   "Your product's photo is being cut out. Come back when it is done.";
 const START = "One generated scene, then your photo goes on it, free.";
@@ -85,7 +86,7 @@ function cutoutStep({ state, reason }: FrameCutout): Next | null {
     case "off":
       return say(null, CUTOUTS_OFF, CUTOUTS_WAY_OUT);
     case "none":
-      return say("product", CUT_FIRST);
+      return say("product", CUT_OUT_FIRST);
     case "queued":
     case "running":
       return say("product", CUTTING);

@@ -27,6 +27,7 @@ import type { PlanSlot, SlotView, VideoSettings } from "@/domain/plan";
 import type { TakeCheck } from "@/domain/qc";
 import { askHref } from "@/lib/ask-frame";
 import type { ComposedFooter } from "@/lib/composed-step";
+import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import type { RealismDial } from "@/lib/realism-words";
 import type { SceneOffer } from "@/lib/scene-offer";
 import { type FrameSettingView, PROVIDERS_HREF } from "@/lib/setting-words";
@@ -443,7 +444,7 @@ export function SlotPanel({
               <div className="flex flex-col gap-2">
                 {step ? null : (
                   <p className={cn(NOTE, "text-on-surface-mid")}>
-                    It needs one photo of the product first.
+                    {NO_REFERENCE}
                   </p>
                 )}
                 <ReferenceUpload
@@ -453,9 +454,7 @@ export function SlotPanel({
               </div>
             ) : null}
             {busy && !step ? (
-              <p className={cn(NOTE, "text-on-surface-mid")}>
-                In progress. You can leave this page.
-              </p>
+              <p className={cn(NOTE, "text-on-surface-mid")}>{IN_PROGRESS}</p>
             ) : null}
             {waitsFor && undecided && !busy ? (
               <div className="flex flex-col gap-2">

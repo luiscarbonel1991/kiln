@@ -11,7 +11,12 @@ import { PriceRange } from "@/components/projects/price-range";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
 import type { ComposedFooter } from "@/lib/composed-step";
-import { MOUNT_START, MOUNTING, type MountView } from "@/lib/mount-words";
+import {
+  MOUNT_START,
+  MOUNTING,
+  type MountView,
+  mountRequest,
+} from "@/lib/mount-words";
 import { PROVIDERS_HREF } from "@/lib/setting-words";
 import { cn } from "@/lib/utils";
 
@@ -60,13 +65,7 @@ export function SlotComposed({
   const ask = () => {
     if (action === "look") return lookAgainSettingAction(frame);
     if (action === "mount") {
-      const { dx, dy, size } = mount?.nudge ?? { dx: 0, dy: 0, size: 0 };
-      return mountProductAction({
-        ...frame,
-        nudge: { dx: dx / 100, dy: dy / 100, size: size / 100 },
-        front: mount?.front ?? "nothing",
-        light: mount?.light ?? "matched",
-      });
+      return mountProductAction({ ...frame, ...mountRequest(mount) });
     }
     return price
       ? makeSettingAction({

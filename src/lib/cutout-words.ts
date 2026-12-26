@@ -116,6 +116,9 @@ export const CUTOUTS_FULL =
 // to be cut out before the page can show it.
 export const MASK_LOADING = "Loading the cut-out…";
 
+// What comes before a mount, on the board and in the mount's own refusal.
+export const CUT_OUT_FIRST =
+  "Cut out your product's photo first, on its page; it is free.";
 export const CUTOUTS_OFF =
   "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";
 
