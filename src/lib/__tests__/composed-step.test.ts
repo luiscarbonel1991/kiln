@@ -11,7 +11,6 @@ type State = Parameters<typeof composedStep>[0];
 const REVIEW: SlotView = { state: "to-review", failed: false };
 const WAITING: SlotView = { state: "queued", failed: false };
 const MADE_FOR = "5 x 3 x 0.25 in";
-const TAKES = ["none", "take", "approved"] as const;
 
 const done = { state: "done", reason: null } as const;
 const cut = (
@@ -30,7 +29,7 @@ const state = (over: Partial<State> = {}): State => ({
   refusal: null,
   size: MADE_FOR,
   mounted: false,
-  take: "none",
+  take: false,
   view: WAITING,
   ...over,
 });
@@ -229,14 +228,14 @@ const FOUND: Row[] = [
   ["ready, no take yet", found(), MOUNT, "mount", false],
   [
     "ready, over a take to review",
-    found({ take: "take", view: REVIEW }),
+    found({ take: true, view: REVIEW }),
     `${MOUNT} It replaces this frame's take.`,
     "mount",
     true,
   ],
   [
     "mounted, to review",
-    found({ mounted: true, take: "take", view: REVIEW }),
+    found({ mounted: true, take: true, view: REVIEW }),
     "Your product is mounted: it is this frame's take now.",
     "again",
     true,
@@ -305,7 +304,7 @@ describe("a composed frame's next step", () => {
     for (const [name, given, , action] of FOOTER.filter(
       ([, g]) => g.reference && !g.inBatch,
     )) {
-      const taken = { ...given, take: "take" as const, view: REVIEW };
+      const taken = { ...given, take: true, view: REVIEW };
       expect(composedStep(taken), name).toMatchObject({
         action,
         approve: true,
@@ -327,7 +326,7 @@ describe("a composed frame's next step", () => {
         const { action, approve } = composedStep({
           ...given,
           reference: true,
-          take: "approved",
+          take: true,
           view,
         });
         expect([action, approve], name).toEqual([null, false]);
@@ -365,7 +364,7 @@ describe("a composed frame's next step", () => {
             for (const cutout of CUTOUTS)
               for (const refusal of [null, "angle", "shape", "size"] as const)
                 for (const mounted of [true, false])
-                  for (const take of TAKES)
+                  for (const at of ["queued", "to-review", "approved"] as const)
                     yield state({
                       reference,
                       inBatch,
@@ -374,14 +373,9 @@ describe("a composed frame's next step", () => {
                       cutout: cut(cutout, cutout === "failed" ? "other" : null),
                       refusal,
                       mounted,
-                      take,
+                      take: at !== "queued",
                       view: {
-                        state:
-                          take === "none"
-                            ? "queued"
-                            : take === "take"
-                              ? "to-review"
-                              : "approved",
+                        state: at,
                         failed: false,
                         ...(inBatch ? { inBatch } : {}),
                       },
@@ -393,7 +387,7 @@ describe("a composed frame's next step", () => {
     for (const given of every()) {
       const step = composedStep(given);
       actions.add(step.action);
-      if (given.take !== "approved") {
+      if (given.view.state !== "approved") {
         expect(
           step.lines.join(" ").length > 0 || step.action !== null,
           JSON.stringify(given),
@@ -432,7 +426,7 @@ describe("a composed frame's footer", () => {
       state({ setting: "failed", failure: "OpenAI answered 503." }),
       state({ setting: "missing" }),
       found({ refusal: "angle" }),
-      found({ mounted: true, take: "take", view: REVIEW }),
+      found({ mounted: true, take: true, view: REVIEW }),
     ]) {
       const step = composedStep(given);
       expect(composedFooter(step, { price: PRICE })).toMatchObject({
@@ -450,7 +444,7 @@ describe("a composed frame's footer", () => {
     for (const given of [
       state(),
       state({ setting: "cut-off" }),
-      found({ mounted: true, take: "take", view: REVIEW }),
+      found({ mounted: true, take: true, view: REVIEW }),
     ]) {
       const step = composedStep(given);
       expect(composedFooter(step, NO_KEY)).toMatchObject({
@@ -471,7 +465,7 @@ describe("a composed frame's footer", () => {
       state({ cutout: cut("none") }),
       state({ photo: false }),
       state({ setting: "running" }),
-      state({ view: { state: "approved", failed: false }, take: "approved" }),
+      state({ view: { state: "approved", failed: false }, take: true }),
     ]) {
       const step = composedStep(given);
       for (const pay of [NO_KEY, { price: PRICE }]) {

@@ -67,7 +67,8 @@ export interface ComposedState {
   size: string;
   // The take on show is the photo mounted on this setting.
   mounted: boolean;
-  take: "none" | "take" | "approved";
+  // A take is on show.
+  take: boolean;
   view: SlotView;
 }
 
@@ -101,9 +102,9 @@ function cutoutStep({ state, reason }: FrameCutout): Next | null {
 function foundStep(s: ComposedState): Next {
   if (s.refusal) return say("again", mountRefusalWords(s.refusal, s.size));
   if (s.mounted) return say("again", MOUNTED);
-  return s.take === "none"
-    ? say("mount", MOUNT_INTRO)
-    : say("mount", MOUNT_INTRO, MOUNT_REPLACES);
+  return s.take
+    ? say("mount", MOUNT_INTRO, MOUNT_REPLACES)
+    : say("mount", MOUNT_INTRO);
 }
 
 function settingStep(s: ComposedState): Next {
@@ -208,7 +209,7 @@ export function composedPanel(input: {
     refusal: setting?.refusal ?? null,
     size: setting?.size ?? "",
     mounted: setting?.mount?.state === "mounted",
-    take: hasTake ? "take" : "none",
+    take: hasTake,
     view,
   });
   const sold = cutout.state === "done" && "price" in pay;

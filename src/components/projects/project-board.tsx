@@ -393,7 +393,7 @@ export function ProjectBoard({
         const setting = settings[cardId] ?? null;
         // A composed frame is made in steps, not by a take of the model's.
         const steps =
-          realism === "composed" && !off
+          realism === "composed"
             ? composedPanel({
                 reference: board.master !== null,
                 inBatch: making !== null,
