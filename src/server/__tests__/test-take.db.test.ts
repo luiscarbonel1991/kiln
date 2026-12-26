@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { mountRecord } from "@/server/__tests__/fixtures/mount-project";
 
 vi.mock("next/cache", () => ({ refresh: () => {} }));
 // The estimate only: no key is read and nothing is called.
@@ -216,8 +217,9 @@ describe.skipIf(!enabled)("test takes (database)", async () => {
 
   // A frame whose last job made `made`, and whose card shows `shown`.
   const landed = async (input: {
-    made: string;
-    shown: string;
+    // Null: the job failed and made nothing.
+    made: string | null;
+    shown: string | null;
     request?: Record<string, unknown>;
     route?: Record<string, unknown>;
   }) => {
@@ -240,7 +242,8 @@ describe.skipIf(!enabled)("test takes (database)", async () => {
         projectId: id,
         cardId: "etsy.hero",
         mode: "test-take-test",
-        status: "done",
+        status: input.made ? "done" : "failed",
+        ...(input.made ? {} : { error: "Google answered 503" }),
         attempt: 1,
         maxAttempts: 1,
         estimateMicros: 6000,
@@ -250,10 +253,12 @@ describe.skipIf(!enabled)("test takes (database)", async () => {
         finishedAt: new Date(),
       },
     });
-    await db.card.update({
-      where: { projectId_cardId: { projectId: id, cardId: "etsy.hero" } },
-      data: { outputs: [input.shown], status: "done" },
-    });
+    if (input.shown) {
+      await db.card.update({
+        where: { projectId_cardId: { projectId: id, cardId: "etsy.hero" } },
+        data: { outputs: [input.shown], status: "done" },
+      });
+    }
     return id;
   };
   const heroOf = async (id: string) => {
@@ -309,18 +314,46 @@ describe.skipIf(!enabled)("test takes (database)", async () => {
     );
   });
 
+  // A job that moved from one model to another before it ended.
+  const route = {
+    next: [],
+    switched: [
+      {
+        from: { provider: "openai", model: "gpt-image-2" },
+        to: { provider: "google", model: "gemini-nano-banana-2.1" },
+        reason: "OpenAI answered 503",
+        at: new Date().toISOString(),
+      },
+    ],
+  };
+
+  it("nor does one mounted after a job that moved and then failed", async () => {
+    // With nothing on show, the failed job still says where it moved.
+    const bare = await heroOf(await landed({ made: null, shown: null, route }));
+    expect(bare.job).toMatchObject({
+      status: "failed",
+      ranOn: { from: "GPT Image 2" },
+    });
+    const id = await landed({ made: null, shown: MOUNTED, route });
+    await db.productMount.create({
+      data: {
+        makerId: maker.id,
+        projectId: id,
+        cardId: "etsy.hero",
+        settingJobId: "setting-1",
+        cutoutId: "cutout-1",
+        outputUrl: MOUNTED,
+        record: mountRecord(),
+      },
+    });
+    const { job, frame } = await heroOf(id);
+    expect(job).toMatchObject({ status: "failed" });
+    expect(job).not.toHaveProperty("ranOn");
+    expect(frame).toMatchObject({ output: MOUNTED });
+    expect(frame).not.toHaveProperty("ranOn");
+  });
+
   it("a mounted take does not say which model the job before it moved to", async () => {
-    const route = {
-      next: [],
-      switched: [
-        {
-          from: { provider: "openai", model: "gpt-image-2" },
-          to: { provider: "google", model: "gemini-nano-banana-2.1" },
-          reason: "OpenAI answered 503",
-          at: new Date().toISOString(),
-        },
-      ],
-    };
     const made = "https://stub.local/cards/hero-moved.png";
     // The take the job made says so.
     const own = await heroOf(await landed({ made, shown: made, route }));

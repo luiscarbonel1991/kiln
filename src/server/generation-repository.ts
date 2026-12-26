@@ -1004,18 +1004,38 @@ export async function projectGenerationState(
     where: { projectId, project: { makerId: maker.id } },
     select: { cardId: true, status: true, outputs: true, vectorUrl: true },
   });
-  // Another picture stands where a finished job put its own (one mounted on
-  // the frame): what is said of the job's picture is not true of it.
+  // Another picture stands where a job's own would (one mounted on the
+  // frame): what is said of the job's picture is not true of it. A job that
+  // left none is compared with the frame's mounts instead.
   const shown = new Map(
     cards.map((c) => [
       c.cardId,
       Array.isArray(c.outputs) ? c.outputs[0] : undefined,
     ]),
   );
+  const ended = latest.flatMap((j) => {
+    const output = shown.get(j.cardId);
+    return !ACTIVE_JOB_STATUSES.includes(j.status) &&
+      j.status !== "done" &&
+      typeof output === "string" &&
+      ranOn(readJobRoute(j.route))
+      ? [output]
+      : [];
+  });
+  const mounts =
+    ended.length === 0
+      ? []
+      : await db.productMount.findMany({
+          where: { makerId: maker.id, projectId, outputUrl: { in: ended } },
+          select: { outputUrl: true },
+        });
   const replaced = (j: (typeof latest)[number]) => {
     const output = shown.get(j.cardId);
+    if (output === undefined) return false;
+    if (j.status === "done") return output !== j.outputUrl;
     return (
-      j.status === "done" && output !== undefined && output !== j.outputUrl
+      !ACTIVE_JOB_STATUSES.includes(j.status) &&
+      mounts.some((m) => m.outputUrl === output)
     );
   };
   const waiting = await db.generationJob.findMany({
