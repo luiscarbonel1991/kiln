@@ -13,6 +13,9 @@ const s = vi.hoisted(() => ({
   enqueued: [] as unknown[],
   textMax: 0.004,
   waiting: ["etsy.hero", "etsy.lifestyle"] as string[],
+  // Frames set to Composed that wait for a first take.
+  composed: [] as string[],
+  estimateError: null as Error | null,
   wrote: [] as unknown[],
   reviewed: [] as unknown[],
   enqueueError: null as Error | null,
@@ -71,39 +74,41 @@ vi.mock("@/server/project-frames", () => ({
   projectFrames: async () => null,
   waitingProjectFrames: async (_maker: unknown, id: string) =>
     id === "p1"
-      ? { waiting: s.waiting, reference: true }
+      ? { waiting: s.waiting, composed: s.composed, reference: true }
       : id === "bare"
-        ? { waiting: [], reference: false }
+        ? { waiting: [], composed: [], reference: false }
         : null,
 }));
 const request = (provider: string, model: string) => ({
   kind: "image",
   model: { provider, model, quality: "medium" },
 });
+const priced = (cardId: string) => ({
+  cardId,
+  request: cardId.endsWith(".video")
+    ? {
+        kind: "video",
+        model: {
+          provider: "google",
+          model: "gemini-omni-1.2-flash",
+          quality: "medium",
+          resolution: "720p",
+        },
+      }
+    : request("openai", "gpt-image-2"),
+  typicalMicros: 53_000,
+  maxMicros: 70_000,
+  next: [{ provider: "google", model: "gemini-3.1-flash-image" }],
+});
 vi.mock("@/server/generation-queue", () => ({
   estimateProjectCards: async (
     _maker: unknown,
     _project: string,
     ids: string[],
-  ) => ({
-    cards: ids.map((cardId) => ({
-      cardId,
-      request: cardId.endsWith(".video")
-        ? {
-            kind: "video",
-            model: {
-              provider: "google",
-              model: "gemini-omni-1.2-flash",
-              quality: "medium",
-              resolution: "720p",
-            },
-          }
-        : request("openai", "gpt-image-2"),
-      typicalMicros: 53_000,
-      maxMicros: 70_000,
-      next: [{ provider: "google", model: "gemini-3.1-flash-image" }],
-    })),
-  }),
+  ) => {
+    if (s.estimateError) throw s.estimateError;
+    return { cards: ids.map(priced) };
+  },
   enqueueProjectCards: async (_maker: unknown, input: unknown) => {
     if (s.enqueueError) throw s.enqueueError;
     s.enqueued.push(input);
@@ -177,6 +182,8 @@ afterEach(() => {
   s.wrote.length = 0;
   s.textMax = 0.004;
   s.waiting = ["etsy.hero", "etsy.lifestyle"];
+  s.composed = [];
+  s.estimateError = null;
   s.enqueueError = null;
 });
 
@@ -281,6 +288,89 @@ describe("quote", () => {
       error: "No product of yours has that id or SKU.",
     });
     expect(s.quotes.size).toBe(0);
+  });
+});
+
+describe("a quote where some frames are set to Composed", () => {
+  const REFUSED =
+    '"In-use mockup" is set to Composed: make its setting on the board, or set it to Generated.';
+  const quoted = async (args: Record<string, unknown> = {}) => {
+    const answer = await call("quote", {
+      action: "generate",
+      project: "p1",
+      ...args,
+    });
+    if (!answer.ok) throw new Error(answer.error);
+    return answer.output.data as Record<string, unknown>;
+  };
+
+  it("a quote leaves composed frames out and lists them", async () => {
+    s.waiting = ["etsy.gift"];
+    s.composed = ["etsy.hero", "etsy.in-use"];
+    const data = await quoted();
+    expect(data).toMatchObject({
+      frames: ["etsy.gift"],
+      composed: ["etsy.hero", "etsy.in-use"],
+      // Priced for the one it would make.
+      atMostUsd: 0.07,
+    });
+    expect(data.lines).toHaveLength(1);
+    // With none left out, or with frames named, nothing is said of them.
+    s.composed = [];
+    expect(await quoted()).not.toHaveProperty("composed");
+    s.composed = ["etsy.hero"];
+    expect(await quoted({ frames: ["etsy.gift"] })).not.toHaveProperty(
+      "composed",
+    );
+  });
+
+  it("only composed frames wait: it refuses and stores no quote", async () => {
+    s.waiting = [];
+    s.composed = ["etsy.hero"];
+    expect(await call("quote", { action: "generate", project: "p1" })).toEqual({
+      ok: false,
+      error:
+        "Every scene that waits is set to Composed: the maker makes those on the board.",
+    });
+    expect(s.quotes.size).toBe(0);
+  });
+
+  it("a composed frame named is refused by its label", async () => {
+    s.composed = ["etsy.in-use"];
+    s.estimateError = new QueueRefusal("not-in-plan", REFUSED);
+    expect(
+      await call("quote", {
+        action: "generate",
+        project: "p1",
+        frames: ["etsy.hero", "etsy.in-use"],
+      }),
+    ).toEqual({ ok: false, error: REFUSED });
+    expect(s.quotes.size).toBe(0);
+  });
+
+  it("the stored quote does not carry the composed list", async () => {
+    s.waiting = ["etsy.gift"];
+    s.composed = ["etsy.hero"];
+    expect(await quoted()).toMatchObject({ composed: ["etsy.hero"] });
+    expect(s.quotes.get("q1")?.input).toEqual({
+      project: "p1",
+      frames: ["etsy.gift"],
+    });
+    // It buys the frames it priced, and nothing else.
+    expect(await call("generate", { quote: "q1" })).toMatchObject({ ok: true });
+    expect(s.enqueued).toEqual([
+      { projectId: "p1", cardIds: ["etsy.gift"], shownMaxMicros: 70_000 },
+    ]);
+  });
+
+  it("a quote from before the dial turned is refused with the dial's words", async () => {
+    await quoted({ frames: ["etsy.in-use"] });
+    s.enqueueError = new QueueRefusal("not-in-plan", REFUSED);
+    expect(await call("generate", { quote: "q1" })).toEqual({
+      ok: false,
+      error: REFUSED,
+    });
+    expect(s.enqueued).toEqual([]);
   });
 });
 
