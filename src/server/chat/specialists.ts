@@ -121,6 +121,7 @@ ${knobLines}
 - ${suggesting}
 - reject_frame says what is off about a take with a reason and moves one knob: ${reasonLines}.
 - Tuning is free and generates nothing; a new take is paid: quote, then generate in the same turn (the maker clicks).
+- A frame set to Composed (realism in get_frames) is the maker's to make, on the board: its take is their own photo on a generated setting. Tune it, say so, and never quote it.
 - switch_frame switches a frame off or back on (free). approve_frame approves only a take you looked at, on the maker's click.
 - A task outside the photos (the listing text, the shop) is the general mode's: say so in one line.`,
 };
