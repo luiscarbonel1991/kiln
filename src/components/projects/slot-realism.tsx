@@ -26,13 +26,19 @@ export function SlotRealism({
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  // Said after "Use on every frame", whose button goes as the board refreshes.
-  const [done, setDone] = useState<string | null>(null);
+  // What "Use on every frame" set. Said once the board shows it, and only for
+  // as long as this frame still follows the project there.
+  const [done, setDone] = useState<Realism | null>(null);
   const statusRef = useRef<HTMLDivElement>(null);
   const id = `realism-${destinationId}-${slotKey}`;
   // The server refuses a project set to what its product cannot do.
   const everywhere =
     dial.own !== null && (dial.composable || dial.value === "generated");
+
+  const everyone =
+    done !== null && dial.own === null && dial.value === done
+      ? `Every frame without its own choice now uses ${REALISM_LABEL[done]}.`
+      : null;
 
   // While it waits the controls ignore a click rather than go disabled,
   // which would drop the focus.
@@ -49,9 +55,7 @@ export function SlotRealism({
       });
       setError(result?.error ?? null);
       if (result?.error || !all) return;
-      setDone(
-        `Every frame without its own choice now uses ${REALISM_LABEL[realism]}.`,
-      );
+      setDone(realism);
       statusRef.current?.focus();
     });
   };
@@ -68,7 +72,7 @@ export function SlotRealism({
             data-testid={`${id}-status`}
             className="flex flex-col gap-1 outline-none"
           >
-            {[dial.line, dial.next, dial.own, done].map((line) =>
+            {[dial.line, dial.next, dial.own, everyone].map((line) =>
               line ? <p key={line}>{line}</p> : null,
             )}
           </div>

@@ -269,6 +269,18 @@ describe("turning the dial", () => {
     );
   });
 
+  it("what it did is no longer said once another frame changes the project, or this one chooses", async () => {
+    const DONE = "Every frame without its own choice now uses Composed.";
+    draw(APART);
+    page.clicks[`${ID}-everywhere`]?.();
+    await settled();
+    expect(said(draw(COMPOSED), `${ID}-status`)).toContain(DONE);
+    // Another frame set the project to Generated: this one follows it.
+    expect(draw(GENERATED)).not.toContain("now uses");
+    // Or the project moved and this frame kept its own choice.
+    expect(draw(APART)).not.toContain("now uses");
+  });
+
   it("a refusal is announced in its words, and nothing is said to be done", async () => {
     const words =
       "Composed needs a product made from a photo; this one has none.";
