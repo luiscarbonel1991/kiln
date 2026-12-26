@@ -200,6 +200,7 @@ export function ProjectBoard({
   settings = {},
   quotes = {},
   fits = () => true,
+  cutouts = true,
   place,
   chatOpen = false,
 }: {
@@ -223,6 +224,8 @@ export function ProjectBoard({
   // here, on the server, so only the answer reaches a member.
   quotes?: Record<string, SceneQuote>;
   fits?: (maxMicros: number) => boolean;
+  // This Kiln cuts photos out (cutoutsOn).
+  cutouts?: boolean;
   mode: "live" | "mock";
   brand: BrandKit | null;
   // Each provider's health (free to read): the pickers mark a provider with
@@ -398,6 +401,7 @@ export function ProjectBoard({
                 reference: board.master !== null,
                 inBatch: making !== null,
                 photo: product.source.kind === "photo",
+                cutouts,
                 setting,
                 hasTake: take !== undefined,
                 view,
@@ -546,7 +550,7 @@ export function ProjectBoard({
                 plan: board.plan,
                 slot,
                 photo: product.source.kind === "photo",
-                cutouts: setting?.cutout?.state !== "off",
+                cutouts,
                 view,
                 setting: setting?.state ?? null,
                 made: composed[cardId] ? "composed" : "generated",

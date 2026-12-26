@@ -25,6 +25,7 @@ import { studioPlace } from "@/lib/studio-place";
 import { takesOnShow } from "@/lib/takes-on-show";
 import { providerMode } from "@/providers/mode";
 import { chatPanelData } from "@/server/chat/chat-view";
+import { cutoutsOn } from "@/server/cutout-view";
 import { projectDrafts } from "@/server/etsy-drafts";
 import {
   estimateProjectCards,
@@ -258,6 +259,7 @@ export default makerPage(async function ProjectBoardPage(
         estimate={estimate}
         quotes={quotes}
         fits={fits}
+        cutouts={cutoutsOn()}
         mode={providerMode()}
         brand={brand}
         notes={health}

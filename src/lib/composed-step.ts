@@ -174,6 +174,8 @@ export function composedPanel(input: {
   reference: boolean;
   inBatch: boolean;
   photo: boolean;
+  // This Kiln cuts photos out.
+  cutouts?: boolean;
   setting: FrameSettingView | null;
   hasTake: boolean;
   view: SlotView;
@@ -182,8 +184,11 @@ export function composedPanel(input: {
   ask: string | null;
 }): { footer: ComposedFooter; setting: FrameSettingView | null } {
   const { reference, inBatch, photo, setting, hasTake, view } = input;
-  const { blocked, fits, ask } = input;
-  const cutout = setting?.cutout ?? { state: "none" as const, reason: null };
+  const { cutouts = true, blocked, fits, ask } = input;
+  const cutout = setting?.cutout ?? {
+    state: cutouts ? ("none" as const) : ("off" as const),
+    reason: null,
+  };
   const price = setting?.price;
   const pay = payOffer({
     quote: price

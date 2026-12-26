@@ -515,7 +515,7 @@ describe.skipIf(!enabled)(
       }
     });
 
-    it("with cut-outs off a composed frame says how to go on, and another cannot be turned", async () => {
+    it("with cut-outs off a composed frame says how to go on, and none other can be turned", async () => {
       const { projectId } = await fresh({ cutout: "none" });
       const OFF =
         "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";
@@ -526,10 +526,24 @@ describe.skipIf(!enabled)(
       expect(footer).not.toContain(OFF);
       expect(footer).toContain("Set this frame to Generated to make it now.");
       expect(step).toEqual([]);
-      const other = markup.match(
-        /<button\b[^>]*data-testid="realism-etsy-in-use-composed"[^>]*>/,
-      )?.[0];
-      expect(other).toMatch(/disabled=""/);
+      const barred = (page: string, frame: string) => {
+        const { panel } = frameOf(page, frame);
+        const id = `realism-${frame.replace(".", "-")}-composed`;
+        expect(
+          panel.match(
+            new RegExp(`<button\\b[^>]*data-testid="${id}"[^>]*>`),
+          )?.[0],
+        ).toMatch(/disabled=""/);
+        expect(panel).toContain(OFF);
+      };
+      barred(markup, "etsy.in-use");
+      // A project still waiting for its reference has no cards to read it from.
+      const bare = await fresh({ cutout: "none", realism: {} });
+      await db.card.deleteMany({ where: { projectId: bare.projectId } });
+      await db.masterAsset.deleteMany({
+        where: { projectId: bare.projectId },
+      });
+      barred(await pageOf(bare.projectId, { cutoutsOff: true }), "etsy.hero");
     });
 
     it("the batch leaves the composed frames out and counts them", async () => {
