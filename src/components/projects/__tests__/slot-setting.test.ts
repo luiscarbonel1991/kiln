@@ -347,6 +347,18 @@ describe("the setting's control, as drawn", () => {
     expect(draw(view({ make: null }))).not.toContain("setting-etsy-hero-make");
   });
 
+  it("a price whose two ends round alike is said once", () => {
+    const priced = (typical: number, max: number) =>
+      elementOf(
+        draw(view({ price: { typical, max } })),
+        "setting-etsy-hero-make",
+      )
+        .replace(/<!-- -->/g, "")
+        .replace(/<[^>]+>/g, "");
+    expect(priced(0.191, 0.194)).toMatch(/≈ \$0\.19$/);
+    expect(priced(0.004, 0.004)).toMatch(/≈ \$0\.004$/);
+  });
+
   it("the file holds no raw hex colour", () => {
     const source = readFileSync(
       join(root, "src/components/projects/slot-setting.tsx"),

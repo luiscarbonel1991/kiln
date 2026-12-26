@@ -8,6 +8,7 @@ import {
 } from "@/app/actions/board";
 import { enqueueGenerationAction } from "@/app/actions/generation";
 import { ControlRow } from "@/components/projects/control-row";
+import { PriceRange } from "@/components/projects/price-range";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OptionSelect } from "@/components/ui/option-select";
@@ -425,8 +426,6 @@ function Reads({ tune, testId }: { tune: TuneView; testId: string }) {
   );
 }
 
-const usd = (n: number) => (n > 0 && n < 0.01 ? n.toFixed(3) : n.toFixed(2));
-
 // One take of this scene, its price on the button: the queue refuses if its
 // own is higher. `test` is a low-quality take, never approved.
 export function TakeButton({
@@ -464,7 +463,6 @@ export function TakeButton({
       setError("error" in result ? result.error : null);
       if (!("error" in result)) onQueued?.();
     });
-  const [low, high] = [usd(price.typical), usd(price.max)];
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <Button
@@ -482,9 +480,7 @@ export function TakeButton({
         )}
       >
         {pending ? "Queuing…" : label}
-        <span className="font-mono text-[0.68rem] font-normal opacity-85">
-          ≈ ${low === high ? low : `${low}–${high}`}
-        </span>
+        <PriceRange price={price} className="text-[0.68rem]" />
       </Button>
       <p role="alert" className={cn(NOTE, "text-fail")}>
         {error}

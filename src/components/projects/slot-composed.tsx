@@ -7,6 +7,7 @@ import {
   lookAgainSettingAction,
   makeSettingAction,
 } from "@/app/actions/frame-setting";
+import { PriceRange } from "@/components/projects/price-range";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
 import type { ComposedFooter } from "@/lib/composed-step";
@@ -150,9 +151,7 @@ export function SlotComposed({
         >
           {busy ? run.waits : run.label}
           {price ? (
-            <span className="font-mono text-[0.68rem] font-normal opacity-85">
-              ≈ ${price.typical.toFixed(2)}–{price.max.toFixed(2)}
-            </span>
+            <PriceRange price={price} className="text-[0.68rem]" />
           ) : null}
         </Button>
       ) : null}

@@ -7,6 +7,7 @@ import {
   lookAgainSettingAction,
   makeSettingAction,
 } from "@/app/actions/frame-setting";
+import { PriceRange } from "@/components/projects/price-range";
 import { SlotMount } from "@/components/projects/slot-mount";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
@@ -316,10 +317,7 @@ export function SettingPanel({
             ) : (
               <>
                 {setting.make}
-                <span className="font-mono text-[0.625rem] font-normal opacity-80">
-                  ≈ ${setting.price.typical.toFixed(2)}–
-                  {setting.price.max.toFixed(2)}
-                </span>
+                <PriceRange price={setting.price} className="text-[0.625rem]" />
               </>
             )}
           </Button>

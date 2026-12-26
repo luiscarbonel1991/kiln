@@ -194,6 +194,14 @@ describe("a composed frame's step, as drawn", () => {
     }
   });
 
+  it("a price whose two ends round alike is said once", () => {
+    const priced = (typical: number, max: number) =>
+      said(draw({ ...MAKE, price: { typical, max } }), `${ID}-make`);
+    expect(priced(0.117, 0.127)).toContain("≈ $0.12–0.13");
+    expect(priced(0.191, 0.194)).toMatch(/≈ \$0\.19$/);
+    expect(priced(0.004, 0.004)).toMatch(/≈ \$0\.004$/);
+  });
+
   it("the product's page is a link to it", () => {
     expect(tagOf(draw(PRODUCT), `${ID}-product`)).toContain(
       'href="/products/product-1"',
