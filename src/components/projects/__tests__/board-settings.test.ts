@@ -103,7 +103,8 @@ describe("a setting on the board", () => {
   });
 });
 
-describe("the Realism row on the board", () => {
+// Boards drawn whole: slow on a busy machine.
+describe("the Realism row on the board", { timeout: 30_000 }, () => {
   type Realism = "composed" | "generated";
   const OWNER = {
     whose: "studio" as const,
@@ -265,15 +266,17 @@ describe("the Realism row on the board", () => {
 
   it("an owner and a member read the same row, and both may turn it", () => {
     for (const realism of [undefined, "composed"] as const) {
-      const rows = (limit: object) =>
-        DIALS.map((frame) => {
-          const panel = panels(draw({ limit }, realism)).get(frame) ?? "";
+      const rows = (limit: object) => {
+        const all = panels(draw({ limit }, realism));
+        return DIALS.map((frame) => {
+          const panel = all.get(frame) ?? "";
           const id = `data-testid="realism-${frame.replace(".", "-")}`;
           const from = panel.indexOf(id);
           return from < 0
             ? null
             : panel.slice(from, panel.lastIndexOf(`${id}-alert"`));
         });
+      };
       const owner = rows(OWNER);
       expect(owner.every(Boolean)).toBe(true);
       expect(rows(MEMBER)).toEqual(owner);

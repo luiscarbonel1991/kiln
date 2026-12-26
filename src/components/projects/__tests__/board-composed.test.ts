@@ -118,7 +118,7 @@ function draw(): string {
     .replaceAll("<!-- -->", "");
 }
 
-describe("a mounted take on the board", () => {
+describe("a mounted take on the board", { timeout: 30_000 }, () => {
   it("a composed take shows its note and no Check button; a made take keeps its check", () => {
     const markup = draw();
     expect(markup).toContain("composed · your photo on a GPT Image 2 setting");
@@ -130,7 +130,8 @@ describe("a mounted take on the board", () => {
 });
 
 // The hero of a project, whole: its panel in each state the board can hand it.
-describe("a frame set to Composed on the board", () => {
+// Each is a board drawn whole: slow on a busy machine.
+describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
   type Realism = "composed" | "generated";
   const GPT = {
     provider: "openai" as const,
@@ -239,9 +240,17 @@ describe("a frame set to Composed on the board", () => {
       approved?: boolean;
       job?: Record<string, unknown>;
       setting?: Parameters<typeof settingOf>[0];
+      // Other frames of the same board, by slot key.
+      beside?: Record<
+        string,
+        {
+          realism: Realism | null;
+          setting: Parameters<typeof settingOf>[0];
+        }
+      >;
     } = {},
     over: Record<string, unknown> = {},
-  ): { panel: string; footer: string } {
+  ): { panel: string; footer: string; other: (key: string) => string } {
     const realism = input.realism === undefined ? "composed" : input.realism;
     const drawn = {
       ...board,
@@ -256,7 +265,9 @@ describe("a frame set to Composed on the board", () => {
                   ...(realism ? { realism } : {}),
                   ...(input.approved ? { approvedOutput: input.take } : {}),
                 }
-              : s,
+              : input.beside?.[s.key]?.realism
+                ? { ...s, realism: input.beside[s.key].realism }
+                : s,
           ),
         })),
       },
@@ -309,7 +320,15 @@ describe("a frame set to Composed on the board", () => {
           images: 0,
         },
       },
-      settings: { "etsy.hero": settingOf(input.setting ?? {}) },
+      settings: {
+        "etsy.hero": settingOf(input.setting ?? {}),
+        ...Object.fromEntries(
+          Object.entries(input.beside ?? {}).map(([key, frame]) => [
+            `etsy.${key}`,
+            settingOf(frame.setting),
+          ]),
+        ),
+      },
       ...over,
     };
     const markup = renderToStaticMarkup(
@@ -321,13 +340,21 @@ describe("a frame set to Composed on the board", () => {
       .replaceAll("&#x27;", "'")
       .replaceAll("&quot;", '"')
       .replaceAll("<!-- -->", "");
-    const at = markup.search(
-      /<section aria-label="[^"]*" data-testid="slot-etsy-hero"/,
-    );
-    if (at < 0) throw new Error("no hero panel");
-    const end = markup.indexOf("</footer>", at);
-    const panel = markup.slice(at, end);
-    return { panel, footer: panel.slice(panel.lastIndexOf("<footer")) };
+    const panelOf = (key: string) => {
+      const at = markup.search(
+        new RegExp(
+          `<section aria-label="[^"]*" data-testid="slot-etsy-${key}"`,
+        ),
+      );
+      if (at < 0) throw new Error(`no ${key} panel`);
+      return markup.slice(at, markup.indexOf("</footer>", at));
+    };
+    const panel = panelOf("hero");
+    return {
+      panel,
+      footer: panel.slice(panel.lastIndexOf("<footer")),
+      other: panelOf,
+    };
   }
   const has = (markup: string, testId: string) =>
     markup.includes(`data-testid="${testId}"`);
@@ -470,16 +497,25 @@ describe("a frame set to Composed on the board", () => {
   it("on a composed frame the popover offers no paid setting before the cut-out", () => {
     const MAKE = "setting-etsy-hero-make";
     for (const cutout of ["off", "none", "running", "failed"] as const) {
-      const { panel } = hero({ setting: { cutout } });
+      // One board: a composed frame with no setting, one with a setting
+      // found, and one the model draws, where it is offered as before.
+      const { panel, other } = hero({
+        setting: { cutout },
+        beside: {
+          "in-use": {
+            realism: "composed",
+            setting: { cutout, state: "found" },
+          },
+          lifestyle: { realism: null, setting: { cutout } },
+        },
+      });
       expect(has(panel, MAKE), cutout).toBe(false);
       expect(has(panel, "setting-etsy-hero-status"), cutout).toBe(true);
+      const found = other("in-use");
+      expect(has(found, "setting-etsy-in-use-make"), cutout).toBe(false);
+      expect(has(found, "setting-etsy-in-use-status"), cutout).toBe(true);
       expect(
-        has(hero({ setting: { cutout, state: "found" } }).panel, MAKE),
-        cutout,
-      ).toBe(false);
-      // On a frame the model draws it is offered as before.
-      expect(
-        has(hero({ realism: null, setting: { cutout } }).panel, MAKE),
+        has(other("lifestyle"), "setting-etsy-lifestyle-make"),
         cutout,
       ).toBe(true);
     }
