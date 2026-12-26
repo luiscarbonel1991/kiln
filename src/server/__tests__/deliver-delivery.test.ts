@@ -443,12 +443,21 @@ describe.skipIf(!hasMagick)("buildDelivery", { timeout: 30_000 }, () => {
         : url === IN_USE
           ? COMPOSED
           : undefined;
+    // Those two alone, small: what is written of them does not hang on the
+    // other frames or on the pixels, and three exports are made.
+    const takes = plan.slots.filter((s) => ["hero", "in-use"].includes(s.key));
+    const small = {
+      ...etsy,
+      formats: etsy.formats.map((f) => ({ ...f, minPx: 200 })),
+    };
     const written = async (realism?: "composed" | "generated") => {
       const turned = {
         ...plan,
-        slots: plan.slots.map((s) => (realism ? { ...s, realism } : s)),
+        slots: takes.map((s) => (realism ? { ...s, realism } : s)),
       };
-      const { zip } = await buildDelivery(input({ plan: turned, sourceOf }));
+      const { zip } = await buildDelivery(
+        input({ plan: turned, destination: small, sourceOf }),
+      );
       const files = unzipSync(zip);
       const folder = "botanical-coaster-launch-etsy";
       return {
@@ -459,6 +468,7 @@ describe.skipIf(!hasMagick)("buildDelivery", { timeout: 30_000 }, () => {
       };
     };
     const before = await written();
+    expect(before.sources).toHaveLength(2);
     expect(before.readme.match(/composed by Kiln/g)).toHaveLength(1);
     expect(await written("composed")).toEqual(before);
     expect(await written("generated")).toEqual(before);
