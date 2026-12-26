@@ -980,9 +980,11 @@ export async function projectGenerationState(
       provider: string | null;
       route: unknown;
       test: boolean | null;
+      outputUrl: string | null;
     }[]
   >`
     SELECT DISTINCT ON ("cardId") "cardId", "status", "attempt", "error", "route",
+           "outputUrl",
            "request" #>> '{model,provider}' AS "provider",
            ("request" ->> 'test') = 'true' AS "test"
     FROM "GenerationJob"
@@ -1002,6 +1004,20 @@ export async function projectGenerationState(
     where: { projectId, project: { makerId: maker.id } },
     select: { cardId: true, status: true, outputs: true, vectorUrl: true },
   });
+  // Another picture stands where a finished job put its own (one mounted on
+  // the frame): what is said of the job's picture is not true of it.
+  const shown = new Map(
+    cards.map((c) => [
+      c.cardId,
+      Array.isArray(c.outputs) ? c.outputs[0] : undefined,
+    ]),
+  );
+  const replaced = (j: (typeof latest)[number]) => {
+    const output = shown.get(j.cardId);
+    return (
+      j.status === "done" && output !== undefined && output !== j.outputUrl
+    );
+  };
   const waiting = await db.generationJob.findMany({
     where: {
       projectId,
@@ -1041,9 +1057,11 @@ export async function projectGenerationState(
           ...(j.error && j.status === "failed"
             ? { error: failure(j.error, j.provider) }
             : {}),
-          ...withRanOn(j.route),
+          ...(replaced(j) ? {} : withRanOn(j.route)),
           // Its take is a test take (low quality, never approved).
-          ...(j.test && j.status === "done" ? { test: true } : {}),
+          ...(j.test && j.status === "done" && !replaced(j)
+            ? { test: true }
+            : {}),
         },
       ]),
     ),
