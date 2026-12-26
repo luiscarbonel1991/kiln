@@ -18,6 +18,9 @@ import type { SettingState } from "@/lib/setting-words";
 export const MOUNT_TITLE = "Your product on it";
 export const MOUNT_INTRO =
   "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.";
+// The same at a composed frame's foot, where nothing yet says a setting landed.
+export const MOUNT_READY =
+  "Your setting is ready. Kiln lays your own photo on it at its real size, matches the light and adds a contact shadow. Free.";
 export const MOUNT_START = "Mount my product";
 export const MOUNTING = "Mounting your product…";
 export const MOUNTED = "Your product is mounted: it is this frame's take now.";

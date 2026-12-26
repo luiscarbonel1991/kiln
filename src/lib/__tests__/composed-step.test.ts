@@ -34,17 +34,20 @@ const state = (over: Partial<State> = {}): State => ({
   ...over,
 });
 
-const INTRO = "One generated scene, then your photo goes on it, free.";
+const INTRO =
+  "Kiln makes the empty scene first. Laying your photo on it after is free.";
 // The reason is said once, under the dial; here, the way out alone.
 const OFF = "Set this frame to Generated to make it now.";
 const CUT_FIRST =
+  "Cut out your product's photo first, on its page; it is free. Then Kiln makes the scene, at a price you see first.";
+const CUT_ALONE =
   "Cut out your product's photo first, on its page; it is free.";
 const CUTTING =
   "Your product's photo is being cut out. Come back when it is done.";
 const NOT_CUT =
   "Kiln could not cut out your product's photo: it cannot open this photo. On the product's page, replace it with a PNG, JPEG or WebP of at most 8000 px on its longer side, and save.";
 const MOUNT =
-  "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.";
+  "Your setting is ready. Kiln lays your own photo on it at its real size, matches the light and adds a contact shadow. Free.";
 
 const found = (over: Partial<State> = {}) =>
   state({ setting: "found", ...over });
@@ -179,7 +182,7 @@ const FOUND: Row[] = [
   [
     "never cut out",
     found({ cutout: cut("none") }),
-    CUT_FIRST,
+    CUT_ALONE,
     "product",
     false,
   ],
@@ -294,7 +297,7 @@ describe("a composed frame's next step", () => {
     }
     expect(
       firstOf({ setting: "found", cutout: cut("none"), refusal: "angle" }),
-    ).toEqual(said(7));
+    ).toEqual([CUT_ALONE, "product"]);
     expect(
       firstOf({ setting: "found", refusal: "size", mounted: true }),
     ).toEqual([FOUND[7][2], "again"]);

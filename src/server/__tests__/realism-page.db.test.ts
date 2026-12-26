@@ -278,7 +278,7 @@ describe.skipIf(!enabled)(
       const never = await hero((await fresh({ cutout: "none" })).projectId);
       expect(never.step).toEqual(["product"]);
       expect(never.footer).toContain(
-        "Cut out your product's photo first, on its page; it is free.",
+        "Cut out your product's photo first, on its page; it is free. Then Kiln makes the scene, at a price you see first.",
       );
       // Nothing paid anywhere in the panel until it is done.
       for (const { panel } of [cutting, failed, never]) {
@@ -459,7 +459,7 @@ describe.skipIf(!enabled)(
           // The state's own sentence stays.
           const { footer, panel } = heroOf(markup);
           expect(footer).toContain(
-            "One generated scene, then your photo goes on it, free.",
+            "Kiln makes the empty scene first. Laying your photo on it after is free.",
           );
           expect(panel).not.toContain('data-testid="setting-etsy-hero-make"');
           // The mount is free: no key is asked for.

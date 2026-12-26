@@ -94,7 +94,9 @@ const footer = (over: Partial<Footer> = {}): Footer => ({
   ...over,
 });
 const MAKE = footer({
-  lines: ["One generated scene, then your photo goes on it, free."],
+  lines: [
+    "Kiln makes the empty scene first. Laying your photo on it after is free.",
+  ],
   action: "make",
   price: PRICE,
 });
@@ -108,7 +110,7 @@ const LOOK = footer({
   action: "look",
 });
 const MOUNT = footer({
-  lines: ["Kiln lays your own photo over the marker at its real size."],
+  lines: ["Your setting is ready."],
   action: "mount",
 });
 const PRODUCT = footer({

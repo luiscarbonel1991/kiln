@@ -422,7 +422,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
 
     const make = hero().footer;
     expect(make).toContain(
-      "One generated scene, then your photo goes on it, free.",
+      "Kiln makes the empty scene first. Laying your photo on it after is free.",
     );
     expect(make).toContain("0.12");
     expect(hero({ setting: { cutout: "none" } }).footer).toContain(
@@ -605,7 +605,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     );
     expect(step(owner.footer)).toEqual(["providers"]);
     expect(owner.footer).toContain(
-      "One generated scene, then your photo goes on it, free.",
+      "Kiln makes the empty scene first. Laying your photo on it after is free.",
     );
     const member = hero(
       { setting: { blocked: "Ask Ana.", owner: false } },

@@ -3,7 +3,7 @@ import type { SlotView } from "@/domain/plan";
 import { boardFailureWords, CUT_OUT_FIRST } from "@/lib/cutout-words";
 import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import {
-  MOUNT_INTRO,
+  MOUNT_READY,
   MOUNT_REPLACES,
   MOUNTED,
   mountRefusalWords,
@@ -27,9 +27,11 @@ import {
 const PHOTO_WAYS_OUT =
   "Set this frame to Generated, or add a photo on the product's page.";
 const CUTOUTS_WAY_OUT = "Set this frame to Generated to make it now.";
+const CUT_THEN_MAKE = `${CUT_OUT_FIRST} Then Kiln makes the scene, at a price you see first.`;
 const CUTTING =
   "Your product's photo is being cut out. Come back when it is done.";
-const START = "One generated scene, then your photo goes on it, free.";
+const START =
+  "Kiln makes the empty scene first. Laying your photo on it after is free.";
 
 // Said of a frame whose setting has no price: its model has none pinned, is
 // retired or is no longer listed.
@@ -77,12 +79,17 @@ const say = (action: ComposedStep["action"], ...lines: string[]): Next => ({
 });
 
 // The cut-out comes before anything paid; null once it is done.
-function cutoutStep({ state, reason }: FrameCutout): Next | null {
+function cutoutStep(s: ComposedState): Next | null {
+  const { state, reason } = s.cutout;
   switch (state) {
     case "off":
       return say(null, CUTOUTS_WAY_OUT);
     case "none":
-      return say("product", CUT_OUT_FIRST);
+      // A found marker has its scene already: only the mount is left.
+      return say(
+        "product",
+        s.setting === "found" ? CUT_OUT_FIRST : CUT_THEN_MAKE,
+      );
     case "queued":
     case "running":
       return say("product", CUTTING);
@@ -100,8 +107,8 @@ function foundStep(s: ComposedState): Next {
   if (s.refusal) return say("again", mountRefusalWords(s.refusal, s.size));
   if (s.mounted) return say("again", MOUNTED);
   return s.take
-    ? say("mount", MOUNT_INTRO, MOUNT_REPLACES)
-    : say("mount", MOUNT_INTRO);
+    ? say("mount", MOUNT_READY, MOUNT_REPLACES)
+    : say("mount", MOUNT_READY);
 }
 
 function settingStep(s: ComposedState): Next {
@@ -131,7 +138,7 @@ function nextStep(s: ComposedState): Next {
   if (settingOnItsWay(s.setting)) {
     return say(null, SETTING_SAID[s.setting] ?? "");
   }
-  return cutoutStep(s.cutout) ?? settingStep(s);
+  return cutoutStep(s) ?? settingStep(s);
 }
 
 // A frame whose take is approved or delivered shows its approval and no step.
