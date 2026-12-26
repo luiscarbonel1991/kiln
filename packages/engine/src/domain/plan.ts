@@ -586,6 +586,17 @@ export function composedCardIds(plan: ProjectPlan): string[] {
 export const composedRefusal = (label: string) =>
   `"${label}" is set to Composed: make its setting on the board, or set it to Generated.`;
 
+// Why the model draws no take of this card now, in the maker's words; null
+// when its frame is not composed (settingRefusal is a setting's own).
+export function takeRefusal(plan: ProjectPlan, cardId: string): string | null {
+  const slot = plan.destinations
+    .flatMap((d) =>
+      d.slots.filter((s) => slotCardId(d.destinationId, s.key) === cardId),
+    )
+    .find((s) => frameRealism(plan, s) === "composed");
+  return slot ? composedRefusal(slot.label) : null;
+}
+
 export interface VideoSettings {
   // The slot whose approved scene starts the video (null: none approved yet).
   from: string | null;

@@ -341,6 +341,7 @@ export {
   slotCardId,
   slotRecipeId,
   slotState,
+  takeRefusal,
   takesPlace,
   unapproveSlot,
   type VideoSettings,

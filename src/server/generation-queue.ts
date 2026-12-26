@@ -37,6 +37,7 @@ import {
   settingRefusal,
   slotCardId,
   slotRecipeId,
+  takeRefusal,
   versionSource,
   videoSettings,
 } from "@/domain/plan";
@@ -422,7 +423,6 @@ export async function estimateProjectCards(
     if (card?.type !== "image") {
       throw new Error(`"${id}" is not an image card of this project.`);
     }
-    await assertRunnable(maker, card.model, "image", card.id, unlisted);
     // A scene looking down edits Kiln's view from above, when there is one.
     board ??= await loadProjectBoard(maker, projectId);
     const plan = board?.board.plan;
@@ -430,6 +430,12 @@ export async function estimateProjectCards(
     const slot = plan?.destinations
       .find((d) => d.destinationId === ref?.destinationId)
       ?.slots.find((s) => s.key === ref?.slotKey);
+    // Before the model and its key, whose refusal would hide the real reason.
+    // This one is for the words and the price: enqueueBatch refuses the take
+    // again behind the project's lock.
+    const refusal = plan ? takeRefusal(plan, card.id) : null;
+    if (refusal) throw new QueueRefusal("not-in-plan", refusal);
+    await assertRunnable(maker, card.model, "image", card.id, unlisted);
     // A version re-frames its source's approved scene, so it waits for it.
     const source =
       plan && slot?.versionOf ? versionSource(plan, slot) : undefined;
