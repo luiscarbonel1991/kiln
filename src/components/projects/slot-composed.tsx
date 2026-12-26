@@ -59,8 +59,10 @@ export function SlotComposed({
   const id = `composed-${destinationId}-${slotKey}`;
   const frame = { projectId, destinationId, slotKey };
   const busy = pending || doing;
-  const { action, price } = footer;
+  const { action, price, approve } = footer;
   const empty = footer.lines.length === 0;
+  // Beside an approval, that one leads; a mount leads over the old take's.
+  const second = approve && action !== "mount";
   const run = action && action !== "product" ? RUNS[action] : null;
 
   const ask = () => {
@@ -148,14 +150,13 @@ export function SlotComposed({
         <Button
           type="button"
           size="lg"
-          // Beside an approval, that one leads.
-          variant={footer.approve ? "outline" : "default"}
+          variant={second ? "outline" : "default"}
           data-testid={`${id}-${run.key}`}
           disabled={busy}
           onClick={go}
           className={cn(
             PILL,
-            footer.approve &&
+            second &&
               "border-primary bg-transparent text-primary hover:bg-primary/5 hover:text-primary",
           )}
         >

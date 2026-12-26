@@ -295,10 +295,18 @@ export function SlotPanel({
           : null;
 
   // The one thing to do next, then what else the frame can do.
+  // On a composed frame the approval leads, but for a setting that waits for
+  // its mount: the take on show is then the one it replaces.
+  const mountLeads = step?.action === "mount";
   const decide =
     (scene || slot.fill === "video") && taken && !view.test ? (
-      <ApproveButton {...ids} approved={view.state !== "to-review"} />
+      <ApproveButton
+        {...ids}
+        approved={view.state !== "to-review"}
+        second={mountLeads}
+      />
     ) : null;
+  const approval = decide ? <div className="flex">{decide}</div> : null;
   const productHref = `/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}`)}`;
   const testTake = view.state === "to-review" && view.test === true;
   const first = view.state === "queued";
@@ -437,7 +445,7 @@ export function SlotPanel({
           <div className="flex justify-center">{toggle}</div>
         ) : (
           <>
-            {step && decide ? <div className="flex">{decide}</div> : null}
+            {step && !mountLeads ? approval : null}
             {realism || step ? (
               <SlotComposed
                 {...ids}
@@ -446,6 +454,7 @@ export function SlotPanel({
                 mount={setting?.mount ?? null}
               />
             ) : null}
+            {mountLeads ? approval : null}
             {(scene || slot.fill === "video") && !hasReference ? (
               <div className="flex flex-col gap-2">
                 {step ? null : (
@@ -499,7 +508,7 @@ export function SlotPanel({
             ) : null}
             {!step && (decide || take) ? (
               <div className="order-first flex flex-col gap-2">
-                {decide ? <div className="flex">{decide}</div> : null}
+                {approval}
                 {take}
               </div>
             ) : null}

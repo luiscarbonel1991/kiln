@@ -557,6 +557,30 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     ).not.toContain("text-fail");
   });
 
+  it("a setting ready to mount leads, before the approval of the take it replaces", () => {
+    const { footer } = hero({
+      take: TAKE,
+      setting: { state: "found", take: "take" },
+    });
+    expect(footer).toContain(
+      "Your setting is ready. Kiln lays your own photo on it at its real size, matches the light and adds a contact shadow. Free.",
+    );
+    expect(footer).toContain("It replaces this frame's take.");
+    const mount = tagOf(footer, "composed-etsy-hero-mount");
+    const approve = tagOf(footer, "slot-etsy-hero-approve");
+    expect(footer.indexOf(mount)).toBeLessThan(footer.indexOf(approve));
+    expect(mount).toContain('data-variant="default"');
+    expect(approve).toContain('data-variant="outline"');
+    // In any other state the approval leads.
+    const make = hero({ take: TAKE }).footer;
+    expect(tagOf(make, "slot-etsy-hero-approve")).toContain(
+      'data-variant="default"',
+    );
+    expect(tagOf(make, "composed-etsy-hero-make")).toContain(
+      'data-variant="outline"',
+    );
+  });
+
   it("the choice is for the next take only when the one on show was made the other way", () => {
     const said = (
       realism: Realism | null,
