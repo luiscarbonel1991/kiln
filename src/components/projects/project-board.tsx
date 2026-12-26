@@ -60,8 +60,10 @@ import { isMockCopy, mockFrames, mockWords } from "@/domain/mock-take";
 import { NO_TAKE_ROUTES, type TakeRoutes } from "@/domain/model-routing";
 import {
   addVideoSlot,
+  frameRealism,
   type PlanSlot,
   type ProjectPlan,
+  type Realism,
   replan,
   type SlotView,
   skippedFrames,
@@ -112,6 +114,8 @@ export interface BoardSlot {
   view: SlotView;
   // Its state as if switched on: a slot switched off keeps that caption.
   onView: SlotView;
+  // How its next take is made (frameRealism): a composed frame waits apart.
+  realism: Realism | null;
 }
 
 // Each destination's slots with their card, latest job and board state.
@@ -132,6 +136,7 @@ export function boardRows(
         card,
         view: slotState(slot, card, jobs[cardId]),
         onView: slotState({ ...slot, off: false }, card, jobs[cardId]),
+        realism: frameRealism(board.plan, slot),
       };
     }),
   }));

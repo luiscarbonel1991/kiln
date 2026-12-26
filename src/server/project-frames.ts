@@ -3,6 +3,7 @@ import {
   type FrameView,
   frameSlots,
   frameViews,
+  waitingComposed,
   waitingFrames,
 } from "@/domain/frame-view";
 import { type CardLike, ProjectPlan } from "@/domain/plan";
@@ -104,16 +105,23 @@ export async function projectFrames(
 }
 
 // The scene frames a batch would generate now, as the board's Generate picks
-// them, and whether the project has its reference image (no scene has a card
-// to generate from without it); null as projectFrames.
+// them, the composed ones that wait but are left out of it, and whether the
+// project has its reference image (no scene has a card to generate from
+// without it); null as projectFrames.
 export async function waitingProjectFrames(
   maker: MakerRef,
   projectId: string,
-): Promise<{ waiting: string[]; reference: boolean } | null> {
+): Promise<{
+  waiting: string[];
+  composed: string[];
+  reference: boolean;
+} | null> {
   const loaded = await loadFrames(maker, projectId);
   if (!loaded) return null;
+  const slots = frameSlots(loaded.plan, loaded.cards, loaded.jobs);
   return {
-    waiting: waitingFrames(frameSlots(loaded.plan, loaded.cards, loaded.jobs)),
+    waiting: waitingFrames(slots),
+    composed: waitingComposed(slots),
     reference: loaded.reference,
   };
 }
