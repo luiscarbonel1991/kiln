@@ -230,7 +230,8 @@ describe("the setting's control, as drawn", () => {
     }
     // With no button, there is no spend to warn of.
     expect(times(draw({ ...failed, make: null }), CAMERA)).toBe(0);
-    expect(times(draw({ ...failed, held: true }), CAMERA)).toBe(0);
+    const held = { lines: ["Cut it out first."], failed: false };
+    expect(times(draw({ ...failed, held }), CAMERA)).toBe(0);
   });
 
   it("a refusal is announced as an alert", async () => {

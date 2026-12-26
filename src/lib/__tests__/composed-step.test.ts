@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SlotView } from "@/domain/plan";
-import { composedFooter, composedStep } from "@/lib/composed-step";
-import type { SettingState } from "@/lib/setting-words";
+import {
+  composedFooter,
+  composedPanel,
+  composedStep,
+} from "@/lib/composed-step";
+import type { FrameSettingView, SettingState } from "@/lib/setting-words";
 
 // A Composed frame's next step, from what the server knows of it: one
 // sentence and at most one button in every state, whoever reads it. Every row
@@ -301,6 +305,55 @@ describe("a composed frame's next step", () => {
     expect(
       firstOf({ setting: "found", refusal: "size", mounted: true }),
     ).toEqual([FOUND[7][2], "again"]);
+  });
+
+  it("a photo never cut out: a scene is promised only while none is made, in the footer and in the setting's panel", () => {
+    const panel = (setting: SettingState) => {
+      const view: FrameSettingView = {
+        state: setting,
+        button: "",
+        lines: [],
+        sizeLine: null,
+        foundLine: null,
+        image: null,
+        outline: null,
+        price: PRICE,
+        make: null,
+        replaces: false,
+        lookAgain: false,
+        providers: null,
+        cutout: cut("none"),
+      };
+      const { footer, setting: shown } = composedPanel({
+        reference: true,
+        inBatch: false,
+        photo: true,
+        setting: view,
+        hasTake: false,
+        view: WAITING,
+        blocked: null,
+        fits: () => true,
+        ask: null,
+      });
+      return { footer: footer.lines, held: shown?.held?.lines };
+    };
+    const alone = [
+      "Cut out your product's photo first, on its page; it is free.",
+    ];
+    const both = [
+      "Cut out your product's photo first, on its page; it is free. Then Kiln makes the scene, at a price you see first.",
+    ];
+    expect(panel("found")).toEqual({ footer: alone, held: alone });
+    for (const setting of [
+      "none",
+      "failed",
+      "missing",
+      "ambiguous",
+      "cut-off",
+      "unchecked",
+    ] as const) {
+      expect(panel(setting), setting).toEqual({ footer: both, held: both });
+    }
   });
 
   it("a drawn take still to review keeps its approval beside the step; a test take has none", () => {

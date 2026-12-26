@@ -396,13 +396,34 @@ export function SettingPanel({
           </div>
         </div>
       ) : null}
-      <p
-        role="alert"
-        data-testid={`${id}-alert`}
-        className="font-mono text-[0.6rem] text-fail [overflow-wrap:anywhere]"
-      >
-        {error}
-      </p>
+      <div className="flex flex-col gap-1">
+        {/* Where the paid button was, why it is not. */}
+        <div
+          aria-live="polite"
+          data-testid={`${id}-held`}
+          className="flex flex-col gap-1"
+        >
+          {setting.held?.lines.map((line) => (
+            <p
+              key={line}
+              className={cn(
+                NOTE,
+                setting.held?.failed ? "text-fail" : "text-foreground",
+                "[overflow-wrap:anywhere]",
+              )}
+            >
+              {line}
+            </p>
+          ))}
+        </div>
+        <p
+          role="alert"
+          data-testid={`${id}-alert`}
+          className="font-mono text-[0.6rem] text-fail [overflow-wrap:anywhere]"
+        >
+          {error}
+        </p>
+      </div>
     </>
   );
 }

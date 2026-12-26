@@ -77,7 +77,6 @@ export interface ComposedState {
   size: string;
   // The take on show is the photo mounted on this setting.
   mounted: boolean;
-  // A take is on show.
   take: boolean;
   view: SlotView;
   // The mount's warnings, and the setting's before a spend.
@@ -219,7 +218,7 @@ export function composedFooter(
 
 // A composed frame's panel, from what the board knows of it: its footer, and
 // its setting's own panel, which sells a setting only once the cut-out is
-// done and one can be paid, so the two never disagree.
+// done and one can be paid, and says why while it does not.
 export function composedPanel(input: {
   reference: boolean;
   inBatch: boolean;
@@ -251,7 +250,7 @@ export function composedPanel(input: {
     fits,
     ask,
   });
-  const step = composedStep({
+  const state: ComposedState = {
     reference,
     inBatch,
     photo,
@@ -265,10 +264,36 @@ export function composedPanel(input: {
     view,
     warnings: setting?.mount?.warnings,
     ahead: setting?.ahead,
-  });
-  const sold = cutout.state === "done" && "price" in pay;
+  };
   return {
-    footer: composedFooter(step, pay),
-    setting: setting && !sold ? { ...setting, held: true } : setting,
+    footer: composedFooter(composedStep(state), pay),
+    setting: setting && { ...setting, held: heldWords(state, setting, pay) },
+  };
+}
+
+// Why the setting's panel sells none now; null when it does. It leaves out
+// what the panel says of itself: that one is on its way, that the provider
+// is blocked, or what its mount section waits for.
+function heldWords(
+  state: ComposedState,
+  setting: FrameSettingView,
+  pay: PayOffer,
+): FrameSettingView["held"] {
+  if (settingOnItsWay(state.setting)) return { lines: [], failed: false };
+  const first = !state.reference
+    ? say(null, NO_REFERENCE)
+    : !state.photo
+      ? say(null, PHOTO_WAYS_OUT)
+      : cutoutStep(state);
+  if (first) {
+    return {
+      lines: setting.mount ? [] : first.lines,
+      failed: first.failed === true,
+    };
+  }
+  if (!("refusal" in pay)) return null;
+  return {
+    lines: setting.lines.includes(pay.refusal) ? [] : [pay.refusal],
+    failed: true,
   };
 }

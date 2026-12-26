@@ -268,7 +268,13 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       >;
     } = {},
     over: Record<string, unknown> = {},
-  ): { panel: string; footer: string; other: (key: string) => string } {
+  ): {
+    panel: string;
+    // The panel above its footer, the setting's own panel with it.
+    body: string;
+    footer: string;
+    other: (key: string) => string;
+  } {
     const realism = input.realism === undefined ? "composed" : input.realism;
     const drawn = {
       ...board,
@@ -370,6 +376,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     const panel = panelOf("hero");
     return {
       panel,
+      body: panel.slice(0, panel.lastIndexOf("<footer")),
       footer: panel.slice(panel.lastIndexOf("<footer")),
       other: panelOf,
     };
@@ -678,6 +685,76 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       expect(said(null, TAKE, {}, approved)).toBe(false);
       expect(said(null, MOUNTED, COMPOSED_TAKE, approved)).toBe(true);
     }
+  });
+
+  it("the setting's panel held before the cut-out says the footer's sentence", () => {
+    for (const [cutout, words] of [
+      [
+        "none",
+        "Cut out your product's photo first, on its page; it is free. Then Kiln makes the scene, at a price you see first.",
+      ],
+      [
+        "running",
+        "Your product's photo is being cut out. Come back when it is done.",
+      ],
+      [
+        "failed",
+        "Kiln could not cut out your product's photo: it took longer than two minutes. Try again; if it happens again, this Kiln may be short of memory.",
+      ],
+      ["off", "Set this frame to Generated to make it now."],
+    ] as const) {
+      const { body, footer } = hero({ setting: { cutout } });
+      const plain = (markup: string) =>
+        markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      expect(plain(footer), cutout).toContain(words);
+      expect(plain(body), cutout).toContain(words);
+    }
+  });
+
+  it("beside a free step, the setting's panel says why another setting cannot be paid for", () => {
+    const setting = { state: "found" as const };
+    const member = { limit: { whose: "member", ask: "Ana" } };
+    for (const [name, given, over, words] of [
+      [
+        "the month, the owner",
+        setting,
+        { fits: () => false },
+        "It could cost up to $0.13, over what is left of this month's limit. A cheaper model may fit.",
+      ],
+      [
+        "the month, a member",
+        { ...setting, owner: false },
+        { fits: () => false, ...member },
+        "Over this month's limit: ask Ana.",
+      ],
+      [
+        "a retired model",
+        { ...setting, price: null },
+        {},
+        "This frame's model cannot make a setting now; pick another under Model.",
+      ],
+      [
+        "no key",
+        { ...setting, blocked: "OpenAI has no key." },
+        {
+          notes: [
+            { provider: "openai", keyPresent: false, lastError: null },
+            { provider: "google", keyPresent: false, lastError: null },
+          ],
+        },
+        "OpenAI has no key",
+      ],
+    ] as const) {
+      const { body, footer } = hero({ setting: given }, over);
+      expect(step(footer), name).toEqual(["mount"]);
+      expect(has(body, "setting-etsy-hero-make"), name).toBe(false);
+      expect(body, name).toContain(words);
+      // The free step itself is not refused.
+      expect(footer, name).not.toContain(words);
+    }
+    // A frame the model draws is sold its setting as before.
+    const drawn = hero({ realism: null, setting }, { fits: () => false }).body;
+    expect(has(drawn, "setting-etsy-hero-make")).toBe(true);
   });
 
   it("a mounted take to review shows Approve first", () => {

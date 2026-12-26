@@ -130,9 +130,9 @@ export interface FrameSettingView {
   // it is now: its camera looks down, or its model makes 1K. The lines may
   // already say it, of the setting that landed.
   ahead?: string[];
-  // On a composed frame, no setting is sold yet (composedPanel): its footer
-  // says what comes first.
-  held?: boolean;
+  // On a composed frame, why no setting is sold now (composedPanel); null
+  // when one is.
+  held?: { lines: string[]; failed: boolean } | null;
   replaces: boolean;
   lookAgain: boolean;
   // Where the owner adds or replaces the blocked provider's key; null for a
