@@ -59,6 +59,15 @@ describe("the specialists", () => {
     expect(TOOL_APPROVAL.suggest_tuning).toBeUndefined();
   });
 
+  it("Scenes knows a frame set to Composed is the maker's to make, on the board", () => {
+    const about = SPECIALISTS.scenes.instructions
+      .split("\n")
+      .filter((line) => line.includes("Composed"))
+      .join(" ");
+    expect(about).toMatch(/\bmaker\b/);
+    expect(about).toMatch(/\bboard\b/);
+  });
+
   it("know Kiln's own data: every knob and stop, and Etsy's text rules", () => {
     for (const knob of KnobKey.options) {
       expect(SPECIALISTS.scenes.instructions).toContain(KNOBS[knob].label);

@@ -29,16 +29,19 @@ export function ApproveButton({
   destinationId,
   slotKey,
   approved,
+  second = false,
 }: {
   projectId: string;
   destinationId: string;
   slotKey: string;
   approved: boolean;
+  // Another step leads: this one is drawn after it, in outline.
+  second?: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   return (
     <Button
-      variant={approved ? "outline" : "default"}
+      variant={approved || second ? "outline" : "default"}
       size="lg"
       className="flex-1 rounded-pill font-semibold"
       data-testid={`slot-${destinationId}-${slotKey}-approve`}

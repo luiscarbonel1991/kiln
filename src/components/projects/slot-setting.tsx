@@ -2,12 +2,21 @@
 
 import Link from "next/link";
 import { Popover } from "radix-ui";
-import { type CSSProperties, useRef, useState, useTransition } from "react";
+import {
+  type CSSProperties,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import {
   lookAgainSettingAction,
   makeSettingAction,
 } from "@/app/actions/frame-setting";
+import { PriceRange } from "@/components/projects/price-range";
 import { SlotMount } from "@/components/projects/slot-mount";
+import { useSlotPanel } from "@/components/projects/slot-panel-state";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
 import {
@@ -24,6 +33,8 @@ interface SettingProps {
   destinationId: string;
   slotKey: string;
   setting: FrameSettingView;
+  // The mount section's heading, for a panel opened on it.
+  mountTitle?: RefObject<HTMLHeadingElement | null>;
 }
 
 // A frame set in a place offers its setting alone: the place with a blank
@@ -31,10 +42,55 @@ interface SettingProps {
 // button reads the setting's state; the panel opens beside it, as Tune's.
 export function SlotSetting(props: SettingProps) {
   const { destinationId, slotKey, setting } = props;
+  const panel = useSlotPanel();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const mountTitle = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const opened = panel?.settingOpen === true;
+  // Opened from the panel's foot, its button may be scrolled away.
+  useEffect(() => {
+    if (opened) trigger.current?.scrollIntoView({ block: "nearest" });
+  }, [opened]);
+  // Opened from the foot, it starts at the mount's controls, which on a phone
+  // are below its fold; opened by its own button, at the top.
+  const toMount = (event: Event) => {
+    opener.current = panel?.settingFrom ?? null;
+    const title = mountTitle.current;
+    if (!opener.current || !title) return;
+    event.preventDefault();
+    title.focus({ preventScroll: true });
+    // Its height, and so its scroll, is known once it is placed.
+    requestAnimationFrame(() => {
+      const box = content.current;
+      if (!box) return;
+      const above =
+        title.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      box.scrollTop += above - 16;
+    });
+  };
+  // The focus goes back to the button that opened it, unless it is already
+  // somewhere else on the page.
+  const back = (event: Event) => {
+    const from = opener.current;
+    opener.current = null;
+    const at = document.activeElement;
+    if (!from?.isConnected || (at && at !== document.body)) return;
+    event.preventDefault();
+    from.focus();
+  };
   return (
-    <Popover.Root>
+    <Popover.Root
+      {...(panel
+        ? {
+            open: opened,
+            onOpenChange: (open: boolean) => panel.openSetting(open),
+          }
+        : {})}
+    >
       <Popover.Trigger asChild>
         <Button
+          ref={trigger}
           type="button"
           variant="outline"
           size="sm"
@@ -46,13 +102,16 @@ export function SlotSetting(props: SettingProps) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={content}
+          onOpenAutoFocus={toMount}
+          onCloseAutoFocus={back}
           side="bottom"
           align="start"
           sideOffset={6}
           collisionPadding={16}
           className="z-50 flex max-h-[min(36rem,var(--radix-popover-content-available-height))] w-[23rem] max-w-[calc(100vw-2rem)] flex-col gap-3 overflow-y-auto rounded-card bg-card p-4 shadow-card ring-1 ring-border"
         >
-          <SettingPanel {...props} />
+          <SettingPanel {...props} mountTitle={mountTitle} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -87,6 +146,7 @@ export function SettingPanel({
   destinationId,
   slotKey,
   setting,
+  mountTitle,
 }: SettingProps) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -137,6 +197,7 @@ export function SettingPanel({
   const refused =
     setting.state === "failed" ||
     (setting.state === "none" && setting.make === null);
+  const ahead = setting.ahead?.filter((line) => !setting.lines.includes(line));
   // The mount's own button leads while it offers one, or its steps.
   const mountLeads = Boolean(setting.mount?.start || setting.mount?.steps);
   // Once mounted, the frame's take stands in for the setting, unoutlined:
@@ -173,7 +234,9 @@ export function SettingPanel({
               key={line}
               className={cn(
                 NOTE,
-                refused ? "text-fail" : "text-foreground",
+                refused && !setting.ahead?.includes(line)
+                  ? "text-fail"
+                  : "text-foreground",
                 "[overflow-wrap:anywhere]",
               )}
             >
@@ -294,44 +357,73 @@ export function SettingPanel({
           destinationId={destinationId}
           slotKey={slotKey}
           mount={setting.mount}
+          titleRef={mountTitle}
         />
       ) : null}
-      {setting.make && setting.price ? (
-        <div className="flex items-center justify-end gap-3 border-border-soft border-t pt-3">
-          {replaces ? (
-            <span className={cn(NOTE, "mr-auto text-on-surface-mid")}>
-              {replaces}
-            </span>
-          ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant={mountLeads ? "outline" : "default"}
-            data-testid={`${id}-make`}
-            disabled={busy}
-            onClick={make}
-          >
-            {doing === "make" ? (
-              "Queuing…"
-            ) : (
-              <>
-                {setting.make}
-                <span className="font-mono text-[0.625rem] font-normal opacity-80">
-                  ≈ ${setting.price.typical.toFixed(2)}–
-                  {setting.price.max.toFixed(2)}
-                </span>
-              </>
-            )}
-          </Button>
+      {setting.make && setting.price && !setting.held ? (
+        <div className="flex flex-col gap-2 border-border-soft border-t pt-3">
+          {ahead?.map((line) => (
+            <p key={line} className={cn(NOTE, "text-prov-brand")}>
+              {line}
+            </p>
+          ))}
+          <div className="flex items-center justify-end gap-3">
+            {replaces ? (
+              <span className={cn(NOTE, "mr-auto text-on-surface-mid")}>
+                {replaces}
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant={mountLeads ? "outline" : "default"}
+              data-testid={`${id}-make`}
+              disabled={busy}
+              onClick={make}
+            >
+              {doing === "make" ? (
+                "Queuing…"
+              ) : (
+                <>
+                  {setting.make}
+                  <PriceRange
+                    price={setting.price}
+                    className="text-[0.625rem]"
+                  />
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       ) : null}
-      <p
-        role="alert"
-        data-testid={`${id}-alert`}
-        className="font-mono text-[0.6rem] text-fail [overflow-wrap:anywhere]"
-      >
-        {error}
-      </p>
+      <div className="flex flex-col gap-1">
+        {/* Where the paid button was, why it is not. */}
+        <div
+          aria-live="polite"
+          data-testid={`${id}-held`}
+          className="flex flex-col gap-1"
+        >
+          {setting.held?.lines.map((line) => (
+            <p
+              key={line}
+              className={cn(
+                NOTE,
+                setting.held?.failed ? "text-fail" : "text-foreground",
+                "[overflow-wrap:anywhere]",
+              )}
+            >
+              {line}
+            </p>
+          ))}
+        </div>
+        <p
+          role="alert"
+          data-testid={`${id}-alert`}
+          className="font-mono text-[0.6rem] text-fail [overflow-wrap:anywhere]"
+        >
+          {error}
+        </p>
+      </div>
     </>
   );
 }

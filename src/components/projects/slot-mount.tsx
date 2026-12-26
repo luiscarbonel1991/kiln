@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ToggleGroup } from "radix-ui";
-import { useRef, useState, useTransition } from "react";
+import { type RefObject, useRef, useState, useTransition } from "react";
 import { mountProductAction } from "@/app/actions/frame-mount";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,7 +12,12 @@ import {
   ArrowUpIcon,
 } from "@/components/ui/icons";
 import type { MountFront, MountLight } from "@/domain/mount";
-import { MOUNT_TITLE, MOUNTING, type MountView } from "@/lib/mount-words";
+import {
+  MOUNT_TITLE,
+  MOUNTING,
+  type MountView,
+  mountRequest,
+} from "@/lib/mount-words";
 import { cn } from "@/lib/utils";
 
 const NOTE = "font-sans text-[0.7rem] leading-snug";
@@ -128,11 +133,14 @@ export function SlotMount({
   destinationId,
   slotKey,
   mount,
+  titleRef,
 }: {
   projectId: string;
   destinationId: string;
   slotKey: string;
   mount: MountView;
+  // Where the focus lands when the panel is opened on this section.
+  titleRef?: RefObject<HTMLHeadingElement | null>;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -146,11 +154,7 @@ export function SlotMount({
   const light = mount.light ?? "matched";
 
   const send = (
-    next: {
-      nudge: MountView["nudge"];
-      front: MountFront;
-      light: MountLight;
-    },
+    change: Parameters<typeof mountRequest>[1],
     from: "start" | "step" = "step",
   ) => {
     setMounting(true);
@@ -159,13 +163,7 @@ export function SlotMount({
         projectId,
         destinationId,
         slotKey,
-        nudge: {
-          dx: next.nudge.dx / 100,
-          dy: next.nudge.dy / 100,
-          size: next.nudge.size / 100,
-        },
-        front: next.front,
-        light: next.light,
+        ...mountRequest(mount, change),
       });
       setMounting(false);
       if ("error" in result) {
@@ -181,7 +179,7 @@ export function SlotMount({
   const step = (axis: Axis, by: number) => {
     const value = moved(axis, by);
     if (value === mount.nudge[axis]) return;
-    send({ nudge: { ...mount.nudge, [axis]: value }, front, light });
+    send({ nudge: { ...mount.nudge, [axis]: value } });
   };
 
   // The intro reads as the section's text; every other state's sentence is
@@ -201,7 +199,11 @@ export function SlotMount({
       aria-label={MOUNT_TITLE}
       className="flex flex-col gap-2 border-border-soft border-t pt-3"
     >
-      <h4 className="font-serif text-[0.95rem] text-foreground">
+      <h4
+        ref={titleRef}
+        tabIndex={-1}
+        className="font-serif text-[0.95rem] text-foreground outline-none"
+      >
         {MOUNT_TITLE}
       </h4>
       {intro.map((line) => (
@@ -280,9 +282,7 @@ export function SlotMount({
               value={front}
               options={FRONTS}
               disabled={busy}
-              onChoose={(next) =>
-                send({ nudge: mount.nudge, front: next, light })
-              }
+              onChoose={(front) => send({ front })}
             />
           ) : null}
           {mount.light ? (
@@ -292,9 +292,7 @@ export function SlotMount({
               value={light}
               options={LIGHTS}
               disabled={busy}
-              onChoose={(next) =>
-                send({ nudge: mount.nudge, front, light: next })
-              }
+              onChoose={(light) => send({ light })}
             />
           ) : null}
         </div>
@@ -311,7 +309,7 @@ export function SlotMount({
             size="sm"
             data-testid={`${id}-start`}
             disabled={busy}
-            onClick={() => send({ nudge: mount.nudge, front, light }, "start")}
+            onClick={() => send({}, "start")}
           >
             {mounting ? MOUNTING : mount.start}
           </Button>

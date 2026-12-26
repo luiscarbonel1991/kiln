@@ -9,6 +9,27 @@ vi.mock("@/server/access-tokens", async (original) => ({
     auth.ok ? { tokenId: "t1", makerId: "m1" } : null,
 }));
 const calls = vi.hoisted(() => ({ approvals: [] as unknown[][] }));
+// The frames of a listing whose project is Composed, as projectFrames builds
+// them from its plan.
+async function composedFrames() {
+  const { frameViews } = await import("@/domain/frame-view");
+  const { ProjectPlan, planProject } = await import("@/domain/plan");
+  const { SEED_DESTINATIONS, SEED_SHOT_LISTS } = await import("@/domain/seed");
+  const { CUTTING_BOARD } = await import(
+    "@/domain/__tests__/fixtures/cutting-board"
+  );
+  const plan = planProject({
+    product: CUTTING_BOARD,
+    type: "listing-kit",
+    destinationIds: ["etsy"],
+    catalog: { destinations: SEED_DESTINATIONS, shotLists: SEED_SHOT_LISTS },
+  });
+  return frameViews(
+    ProjectPlan.parse({ ...plan, realism: "composed" }),
+    {},
+    {},
+  );
+}
 vi.mock("@/server/project-frames", () => ({
   framedProjects: async () => [
     {
@@ -34,7 +55,12 @@ vi.mock("@/server/project-frames", () => ({
             },
           ],
         }
-      : null,
+      : id === "p2"
+        ? {
+            project: { id, name: "Coaster", type: "listing-kit", phase: "x" },
+            frames: await composedFrames(),
+          }
+        : null,
 }));
 vi.mock("@/server/project-repository", async () => {
   const { SlotRefusal } = await import("@/domain/plan");
@@ -106,6 +132,21 @@ describe("GET /api/projects and /api/projects/:id/frames", () => {
       params: Promise.resolve({ id: "gone" }),
     });
     expect(gone.status).toBe(404);
+  });
+
+  it("the frames carry realism", async () => {
+    const res = await frames.GET(request("/api/projects/p2/frames"), {
+      params: Promise.resolve({ id: "p2" }),
+    });
+    expect(res.status).toBe(200);
+    const listed: { frame: string; realism?: string }[] = (await res.json())
+      .frames;
+    const at = (id: string) => listed.find((f) => f.frame === id);
+    expect(at("etsy.hero")).toMatchObject({ realism: "composed" });
+    expect(at("etsy.gift")).toMatchObject({ realism: "generated" });
+    // A frame with no dial says nothing of it.
+    expect(at("etsy.size")).toBeDefined();
+    expect(at("etsy.size")).not.toHaveProperty("realism");
   });
 
   it("needs a token", async () => {

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { frameSlots, frameViews, waitingFrames } from "@/domain/frame-view";
-import { approveSlot, planProject, withSlotLook } from "@/domain/plan";
+import {
+  frameSlots,
+  frameViews,
+  waitingComposed,
+  waitingFrames,
+} from "@/domain/frame-view";
+import {
+  approveSlot,
+  ProjectPlan,
+  planProject,
+  withSlotLook,
+} from "@/domain/plan";
 import { SEED_DESTINATIONS, SEED_SHOT_LISTS } from "@/domain/seed";
 import { CUTTING_BOARD } from "./fixtures/cutting-board";
 import { DOOR_TAG } from "./fixtures/door-tag";
@@ -224,5 +234,84 @@ describe("a test take", () => {
       test: true,
       approvable: false,
     });
+  });
+});
+
+describe("a composed frame", () => {
+  // Every frame set in a place is composed, but the one that says otherwise.
+  const composedLaunch = () => {
+    const plan = launch();
+    return ProjectPlan.parse({
+      ...plan,
+      realism: "composed",
+      destinations: plan.destinations.map((d) => ({
+        ...d,
+        slots: d.slots.map((s) =>
+          s.key === "in-use" ? { ...s, realism: "generated" } : s,
+        ),
+      })),
+    });
+  };
+  const draft = { status: "draft" as const, outputs: [] };
+  const drafts = (plan: ProjectPlan) =>
+    Object.fromEntries(
+      plan.destinations.flatMap((d) =>
+        d.slots
+          .filter((s) => s.fill === "scene")
+          .map((s) => [`${d.destinationId}.${s.key}`, draft]),
+      ),
+    );
+
+  it("a composed frame does not wait for the batch", () => {
+    const plan = composedLaunch();
+    const slots = frameSlots(plan, drafts(plan), {});
+    const waiting = waitingFrames(slots);
+    for (const id of ["etsy.hero", "etsy.lifestyle", "instagram.hook"]) {
+      expect(waiting).not.toContain(id);
+    }
+    // The ones the model draws wait as before.
+    for (const id of ["etsy.in-use", "etsy.detail", "etsy.gift"]) {
+      expect(waiting).toContain(id);
+    }
+  });
+
+  it("composed frames waiting for a first take are listed apart", () => {
+    const plan = composedLaunch();
+    const cards = drafts(plan);
+    expect(waitingComposed(frameSlots(plan, cards, {}))).toEqual([
+      "etsy.hero",
+      "etsy.lifestyle",
+      "instagram.hook",
+    ]);
+    // Not one with a take to look at, one in the queue, or one with no card.
+    const { "instagram.hook": _none, ...rest } = cards;
+    expect(
+      waitingComposed(
+        frameSlots(
+          plan,
+          { ...rest, "etsy.hero": take("https://x/hero.png") },
+          { "etsy.lifestyle": { status: "queued", attempt: 0 } },
+        ),
+      ),
+    ).toEqual([]);
+    // With no choice anywhere none is.
+    expect(waitingComposed(frameSlots(launch(), cards, {}))).toEqual([]);
+  });
+
+  it("a frame with no dial carries no realism", () => {
+    const plan = composedLaunch();
+    const frames = frameViews(plan, {}, {});
+    const at = (id: string) => frames.find((f) => f.frame === id);
+    expect(at("etsy.hero")).toMatchObject({ realism: "composed" });
+    expect(at("etsy.in-use")).toMatchObject({ realism: "generated" });
+    expect(at("etsy.detail")).toMatchObject({ realism: "generated" });
+    for (const id of ["etsy.size", "etsy.video", "instagram.story"]) {
+      expect(at(id)).toBeDefined();
+      expect(at(id)).not.toHaveProperty("realism");
+    }
+    // A frame that has one says so on a plan where nothing was chosen.
+    expect(
+      frameViews(launch(), {}, {}).find((f) => f.frame === "etsy.hero"),
+    ).toMatchObject({ realism: "generated" });
   });
 });

@@ -13,7 +13,13 @@ import {
 import { UNVERIFIED_TITLE } from "@/components/projects/board-colours";
 import { ControlRow } from "@/components/projects/control-row";
 import { GoToFrame } from "@/components/projects/project-studio";
+import {
+  SlotComposed,
+  SlotOvertaken,
+} from "@/components/projects/slot-composed";
 import { SlotModel } from "@/components/projects/slot-model";
+import { SlotPanelSection } from "@/components/projects/slot-panel-state";
+import { SlotRealism } from "@/components/projects/slot-realism";
 import { SlotSetting } from "@/components/projects/slot-setting";
 import { SlotTune, TakeButton } from "@/components/projects/slot-tune";
 import { TakeCheckChips } from "@/components/projects/take-check";
@@ -24,6 +30,9 @@ import type { Route } from "@/domain/model-routing";
 import type { PlanSlot, SlotView, VideoSettings } from "@/domain/plan";
 import type { TakeCheck } from "@/domain/qc";
 import { askHref } from "@/lib/ask-frame";
+import { type ComposedFooter, NO_STEP } from "@/lib/composed-step";
+import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
+import type { RealismDial } from "@/lib/realism-words";
 import type { SceneOffer } from "@/lib/scene-offer";
 import { type FrameSettingView, PROVIDERS_HREF } from "@/lib/setting-words";
 import type { TuneView } from "@/lib/slot-tune";
@@ -58,6 +67,8 @@ export function SlotPanel({
   frame,
   notes,
   setting = null,
+  realism = null,
+  step = null,
   composed = null,
   mock,
   mark,
@@ -114,6 +125,11 @@ export function SlotPanel({
   notes: ProviderNote[];
   // The frame's setting alone (a frame set in a place), else null.
   setting?: FrameSettingView | null;
+  // How its next take is made; null for a frame with nothing to choose.
+  realism?: RealismDial | null;
+  // A frame set to Composed: its next step, which stands in for the takes the
+  // model draws (offer is null then); else null.
+  step?: ComposedFooter | null;
   // The setting's model label when Kiln composed the shown take from the
   // product's photo; it has no check of its own.
   composed?: string | null;
@@ -283,10 +299,20 @@ export function SlotPanel({
           : null;
 
   // The one thing to do next, then what else the frame can do.
+  // On a composed frame the approval leads, but for a setting that waits for
+  // its mount: the take on show is then the one it replaces.
+  const mountLeads = step?.action === "mount";
   const decide =
     (scene || slot.fill === "video") && taken && !view.test ? (
-      <ApproveButton {...ids} approved={view.state !== "to-review"} />
+      <ApproveButton
+        {...ids}
+        approved={view.state !== "to-review"}
+        second={mountLeads}
+      />
     ) : null;
+  const approval = decide ? <div className="flex">{decide}</div> : null;
+  const productHref = `/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}`)}`;
+  const testTake = view.state === "to-review" && view.test === true;
   const first = view.state === "queued";
   const take = offer?.next ? (
     <TakeButton
@@ -311,7 +337,7 @@ export function SlotPanel({
   const undecided = view.state === "to-review" || view.state === "queued";
 
   return (
-    <section
+    <SlotPanelSection
       aria-label={slot.label}
       data-testid={`slot-${destinationId}-${slot.key}`}
       data-state={view.state}
@@ -362,13 +388,22 @@ export function SlotPanel({
                 Failed: {view.error}
               </p>
             ) : null}
-            {view.state === "to-review" && view.test ? (
-              <p
-                data-testid={`slot-test-${cardId}`}
-                className={cn(NOTE, "text-prov-brand")}
-              >
-                A test take, at low quality. Make the full take to approve it.
-              </p>
+            {scene ? (
+              // Mounted before the line, and through a turn of the dial; its
+              // margin gives back the gap while it is empty.
+              <div aria-live="polite" className={testTake ? "" : "-mb-3.5"}>
+                {testTake ? (
+                  <p
+                    data-testid={`slot-test-${cardId}`}
+                    className={cn(NOTE, "text-prov-brand")}
+                  >
+                    A test take, at low quality.{" "}
+                    {step
+                      ? "It cannot be approved."
+                      : "Make the full take to approve it."}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
             {facts.length > 0 ? (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-field bg-surface-soft px-3 py-2.5 font-mono text-[0.68rem] leading-snug">
@@ -378,6 +413,7 @@ export function SlotPanel({
             {source ? (
               <p className={cn(NOTE, "text-on-surface-mid")}>{source}</p>
             ) : null}
+            {realism ? <SlotRealism {...ids} dial={realism} /> : null}
             {scene && tune ? (
               <SlotTune {...ids} tune={tune}>
                 {modelRow}
@@ -409,25 +445,41 @@ export function SlotPanel({
       </div>
 
       <footer className="flex flex-col gap-2 border-border-soft border-t px-5 pt-3.5 pb-3">
+        {scene ? (
+          <SlotOvertaken
+            id={`slot-${destinationId}-${slot.key}`}
+            now={off ? "off" : step ? "composed" : null}
+          />
+        ) : null}
         {off ? (
           <div className="flex justify-center">{toggle}</div>
         ) : (
           <>
+            {step && !mountLeads ? approval : null}
+            {realism || step ? (
+              <SlotComposed
+                {...ids}
+                footer={step ?? NO_STEP}
+                productHref={`${productHref}${step?.cutout ? "#cutout" : ""}`}
+                mount={setting?.mount ?? null}
+              />
+            ) : null}
+            {mountLeads ? approval : null}
             {(scene || slot.fill === "video") && !hasReference ? (
               <div className="flex flex-col gap-2">
-                <p className={cn(NOTE, "text-on-surface-mid")}>
-                  It needs one photo of the product first.
-                </p>
+                {step ? null : (
+                  <p className={cn(NOTE, "text-on-surface-mid")}>
+                    {NO_REFERENCE}
+                  </p>
+                )}
                 <ReferenceUpload
                   projectId={projectId}
                   testId={`slot-${destinationId}-${slot.key}-reference-upload`}
                 />
               </div>
             ) : null}
-            {busy ? (
-              <p className={cn(NOTE, "text-on-surface-mid")}>
-                In progress. You can leave this page.
-              </p>
+            {busy && !step ? (
+              <p className={cn(NOTE, "text-on-surface-mid")}>{IN_PROGRESS}</p>
             ) : null}
             {waitsFor && undecided && !busy ? (
               <div className="flex flex-col gap-2">
@@ -461,16 +513,12 @@ export function SlotPanel({
                 className="rounded-pill font-semibold"
                 data-testid={`slot-${destinationId}-${slot.key}-edit-product`}
               >
-                <Link
-                  href={`/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}`)}`}
-                >
-                  Edit product
-                </Link>
+                <Link href={productHref}>Edit product</Link>
               </Button>
             ) : null}
-            {decide || take ? (
+            {!step && (decide || take) ? (
               <div className="order-first flex flex-col gap-2">
-                {decide ? <div className="flex">{decide}</div> : null}
+                {approval}
                 {take}
               </div>
             ) : null}
@@ -539,6 +587,6 @@ export function SlotPanel({
           </>
         )}
       </footer>
-    </section>
+    </SlotPanelSection>
   );
 }

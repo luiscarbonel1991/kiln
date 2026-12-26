@@ -1,0 +1,299 @@
+import { toMicros } from "@/domain/generation-cost";
+import type { SlotView } from "@/domain/plan";
+import { boardFailureWords, CUT_OUT_FIRST } from "@/lib/cutout-words";
+import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
+import {
+  MOUNT_READY,
+  MOUNT_REPLACES,
+  MOUNTED,
+  mountRefusalWords,
+} from "@/lib/mount-words";
+import { type PayOffer, payOffer } from "@/lib/scene-offer";
+import {
+  type FrameCutout,
+  type FrameSettingView,
+  SETTING_FAILED,
+  SETTING_SAID,
+  type SettingState,
+  settingOnItsWay,
+} from "@/lib/setting-words";
+
+// A composed frame's next step: cut the product's photo out (free), make the
+// setting (paid), mount the photo on it (free). The step comes from the
+// frame's state alone and whether a paid one can run from the key, the limit
+// and the price alone, so no state can offer what the server would refuse.
+
+// Why it cannot be composed is said under its dial; here, only the way out.
+const PHOTO_WAYS_OUT =
+  "Set this frame to Generated, or add a photo on the product's page.";
+const CUTOUTS_WAY_OUT = "Set this frame to Generated to make it now.";
+const CUT_THEN_MAKE = `${CUT_OUT_FIRST} Then Kiln makes the scene, at a price you see first.`;
+const CUTTING =
+  "Your product's photo is being cut out. Come back when it is done.";
+const START =
+  "Kiln makes the empty scene first. Laying your photo on it after is free.";
+
+// Said of a frame whose setting has no price: its model has none pinned, is
+// retired or is no longer listed.
+export const SETTING_NO_MODEL =
+  "This frame's model cannot make a setting now; pick another under Model.";
+
+// What the step's button does: open the product's page, make the setting or
+// another one (both paid), look for the marker again, or mount.
+export type ComposedAction = "product" | "make" | "again" | "look" | "mount";
+
+export interface ComposedStep {
+  lines: string[];
+  action: ComposedAction | null;
+  // The take on show can be approved, beside the step.
+  approve: boolean;
+  // The lines say something failed.
+  failed?: boolean;
+  // The step waits on the photo's cut-out, a place of its own on the
+  // product's page.
+  cutout?: boolean;
+  // The photo is mounted and can be moved, resized or lit again, free.
+  adjust?: boolean;
+  // What the mount on show warns of.
+  warnings?: string[];
+  // What a new setting is warned of before it is paid for.
+  ahead?: string[];
+}
+
+export interface ComposedState {
+  // The project has its reference photo.
+  reference: boolean;
+  // The frame's own take is in the queue.
+  inBatch: boolean;
+  // The product is made from a photo.
+  photo: boolean;
+  setting: SettingState;
+  // Why the setting failed, in the reader's words.
+  failure: string | null;
+  cutout: FrameCutout;
+  // Why the found marker cannot take the photo.
+  refusal: "angle" | "shape" | "size" | null;
+  // The product's size, as dimensionsLabel writes it.
+  size: string;
+  // The take on show is the photo mounted on this setting.
+  mounted: boolean;
+  take: boolean;
+  view: SlotView;
+  // The mount's warnings, and the setting's before a spend.
+  warnings?: string[];
+  ahead?: string[];
+}
+
+type Next = Omit<ComposedStep, "approve">;
+
+const say = (action: ComposedStep["action"], ...lines: string[]): Next => ({
+  lines,
+  action,
+});
+
+// The cut-out comes before anything paid; null once it is done.
+function cutoutStep(s: ComposedState): Next | null {
+  const { state, reason } = s.cutout;
+  switch (state) {
+    case "off":
+      return say(null, CUTOUTS_WAY_OUT);
+    case "none":
+      // A found marker has its scene already: only the mount is left.
+      return {
+        ...say(
+          "product",
+          s.setting === "found" ? CUT_OUT_FIRST : CUT_THEN_MAKE,
+        ),
+        cutout: true,
+      };
+    case "queued":
+    case "running":
+      return { ...say("product", CUTTING), cutout: true };
+    case "failed":
+      return {
+        ...say(
+          "product",
+          `Kiln could not cut out your product's photo: ${boardFailureWords(reason)}`,
+        ),
+        cutout: true,
+        failed: true,
+      };
+    case "done":
+      return null;
+  }
+}
+
+function foundStep(s: ComposedState): Next {
+  if (s.refusal) return say("again", mountRefusalWords(s.refusal, s.size));
+  if (s.mounted) {
+    return { ...say("again", MOUNTED), adjust: true, warnings: s.warnings };
+  }
+  return s.take
+    ? say("mount", MOUNT_READY, MOUNT_REPLACES)
+    : say("mount", MOUNT_READY);
+}
+
+function settingStep(s: ComposedState): Next {
+  const said = SETTING_SAID[s.setting] ?? "";
+  switch (s.setting) {
+    case "found":
+      return foundStep(s);
+    case "missing":
+    case "ambiguous":
+    case "cut-off":
+      return say("again", said);
+    case "unchecked":
+      return say("look", said);
+    case "failed":
+      return {
+        ...say("make", SETTING_FAILED, ...(s.failure ? [s.failure] : [])),
+        failed: true,
+      };
+    default:
+      return say("make", START);
+  }
+}
+
+const paid = (action: ComposedAction | null) =>
+  action === "make" || action === "again";
+
+// The first that applies: what is missing or on its way, then the cut-out,
+// then the setting and the mount.
+function nextStep(s: ComposedState): Next {
+  if (!s.reference) return say(null, NO_REFERENCE);
+  if (s.inBatch) return say(null, IN_PROGRESS);
+  if (!s.photo) return say("product", PHOTO_WAYS_OUT);
+  if (settingOnItsWay(s.setting)) {
+    return say(null, SETTING_SAID[s.setting] ?? "");
+  }
+  return cutoutStep(s) ?? settingStep(s);
+}
+
+// A frame whose take is approved or delivered shows its approval and no step.
+export function composedStep(s: ComposedState): ComposedStep {
+  if (s.view.state === "approved" || s.view.state === "delivered") {
+    return { lines: [], action: null, approve: false };
+  }
+  const next = nextStep(s);
+  return {
+    ...next,
+    approve: s.view.state === "to-review" && !s.view.test,
+    ...(paid(next.action) ? { ahead: s.ahead } : {}),
+  };
+}
+
+export interface ComposedFooter extends Omit<ComposedStep, "ahead"> {
+  // The price of a paid step; null for a free one.
+  price: { typical: number; max: number } | null;
+  refusal: string | null;
+  providers: boolean;
+}
+
+// The foot of a frame that is not composed.
+export const NO_STEP: ComposedFooter = {
+  lines: [],
+  action: null,
+  approve: false,
+  price: null,
+  refusal: null,
+  providers: false,
+};
+
+// The step with what it takes to pay for it: a paid one that cannot run keeps
+// its sentence, says why and loses its button; a free one asks for nothing.
+export function composedFooter(
+  { ahead = [], ...step }: ComposedStep,
+  pay: PayOffer,
+): ComposedFooter {
+  const free = { price: null, refusal: null, providers: false };
+  if (!paid(step.action)) return { ...step, ...free };
+  if ("refusal" in pay) return { ...step, ...free, ...pay, action: null };
+  return {
+    ...step,
+    ...free,
+    price: pay.price,
+    warnings: [...(step.warnings ?? []), ...ahead],
+  };
+}
+
+// A composed frame's panel, from what the board knows of it: its footer, and
+// its setting's own panel, which sells a setting only once the cut-out is
+// done and one can be paid, and says why while it does not.
+export function composedPanel(input: {
+  reference: boolean;
+  inBatch: boolean;
+  photo: boolean;
+  // This Kiln cuts photos out.
+  cutouts?: boolean;
+  setting: FrameSettingView | null;
+  hasTake: boolean;
+  view: SlotView;
+  blocked: string | null;
+  fits: (maxMicros: number) => boolean;
+  ask: string | null;
+}): { footer: ComposedFooter; setting: FrameSettingView | null } {
+  const { reference, inBatch, photo, setting, hasTake, view } = input;
+  const { cutouts = true, blocked, fits, ask } = input;
+  const cutout = setting?.cutout ?? {
+    state: cutouts ? ("none" as const) : ("off" as const),
+    reason: null,
+  };
+  const price = setting?.price;
+  const pay = payOffer({
+    quote: price
+      ? {
+          typicalMicros: toMicros(price.typical),
+          maxMicros: toMicros(price.max),
+        }
+      : { refusal: SETTING_NO_MODEL },
+    blocked,
+    fits,
+    ask,
+  });
+  const state: ComposedState = {
+    reference,
+    inBatch,
+    photo,
+    setting: setting?.state ?? "none",
+    failure: setting?.failure ?? null,
+    cutout,
+    refusal: setting?.refusal ?? null,
+    size: setting?.size ?? "",
+    mounted: setting?.mount?.state === "mounted",
+    take: hasTake,
+    view,
+    warnings: setting?.mount?.warnings,
+    ahead: setting?.ahead,
+  };
+  return {
+    footer: composedFooter(composedStep(state), pay),
+    setting: setting && { ...setting, held: heldWords(state, setting, pay) },
+  };
+}
+
+// Why the setting's panel sells none now; null when it does. It leaves out
+// what the panel says of itself: that one is on its way, that the provider
+// is blocked, or what its mount section waits for.
+function heldWords(
+  state: ComposedState,
+  setting: FrameSettingView,
+  pay: PayOffer,
+): FrameSettingView["held"] {
+  if (settingOnItsWay(state.setting)) return { lines: [], failed: false };
+  const first = !state.reference
+    ? say(null, NO_REFERENCE)
+    : !state.photo
+      ? say(null, PHOTO_WAYS_OUT)
+      : cutoutStep(state);
+  if (first) {
+    return {
+      lines: setting.mount ? [] : first.lines,
+      failed: first.failed === true,
+    };
+  }
+  if (!("refusal" in pay)) return null;
+  return {
+    lines: setting.lines.includes(pay.refusal) ? [] : [pay.refusal],
+    failed: true,
+  };
+}

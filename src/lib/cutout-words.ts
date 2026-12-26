@@ -89,6 +89,13 @@ export function failureWords(code: string | null): string {
     : REASONS.other;
 }
 
+// The same, on the board: the form that takes another photo is on the
+// product's page.
+export const boardFailureWords = (code: string | null): string =>
+  code === "photo"
+    ? "it cannot open this photo. On the product's page, replace it with a PNG, JPEG or WebP of at most 8000 px on its longer side, and save."
+    : failureWords(code);
+
 const START = { label: "Cut out the product", testId: "cutout-start" };
 
 // The toggle of a finished cut-out, by what is showing.
@@ -109,6 +116,9 @@ export const CUTOUTS_FULL =
 // to be cut out before the page can show it.
 export const MASK_LOADING = "Loading the cut-out…";
 
+// What comes before a mount, on the board and in the mount's own refusal.
+export const CUT_OUT_FIRST =
+  "Cut out your product's photo first, on its page; it is free.";
 export const CUTOUTS_OFF =
   "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";
 

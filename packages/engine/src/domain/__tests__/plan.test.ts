@@ -5,10 +5,14 @@ import { MarketBrief } from "@/domain/market-brief";
 import {
   addVideoSlot,
   approveSlot,
+  composedCardIds,
+  composedRefusal,
   deliveryBlockers,
   destinationsFor,
+  frameRealism,
   generableCardIds,
   moveSlot,
+  PlanSlot,
   ProjectPlan,
   parseSlotCardId,
   parseSlotRecipeId,
@@ -30,9 +34,11 @@ import {
   withListing,
   withListingUrl,
   withLiveOn,
+  withProjectRealism,
   withRead,
   withSlotOff,
   withSlotPlace,
+  withSlotRealism,
   withSlotTuning,
   withThreeQuarter,
   withVideoChoice,
@@ -1320,5 +1326,215 @@ describe("skippedFrames", () => {
         catalog.shotLists,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("a frame's realism", () => {
+  const seed = { destinations: SEED_DESTINATIONS, shotLists: SEED_SHOT_LISTS };
+  const launch = () =>
+    planProject({
+      product: CUTTING_BOARD,
+      type: "launch",
+      destinationIds: ["etsy", "instagram"],
+      catalog: seed,
+    });
+  const etsy = (slotKey: string) => ({ destinationId: "etsy", slotKey });
+  const slotOf = (plan: ProjectPlan, id: string) => {
+    const ref = parseSlotCardId(id);
+    const slot = plan.destinations
+      .find((d) => d.destinationId === ref?.destinationId)
+      ?.slots.find((s) => s.key === ref?.slotKey);
+    if (!slot) throw new Error(id);
+    return slot;
+  };
+  const realismOf = (plan: ProjectPlan, id: string) =>
+    frameRealism(plan, slotOf(plan, id));
+
+  it("a frame is composed by its own choice, or else the project's", () => {
+    const plan = launch();
+    // Nothing chosen anywhere: the model draws it, as before.
+    expect(realismOf(plan, "etsy.hero")).toBe("generated");
+    expect(composedCardIds(plan)).toEqual([]);
+
+    const own = withSlotRealism(plan, etsy("hero"), "composed");
+    expect(realismOf(own, "etsy.hero")).toBe("composed");
+    expect(realismOf(own, "etsy.in-use")).toBe("generated");
+    expect(composedCardIds(own)).toEqual(["etsy.hero"]);
+
+    const project = withProjectRealism(plan, etsy("hero"), "composed");
+    expect(realismOf(project, "etsy.in-use")).toBe("composed");
+    const apart = withSlotRealism(project, etsy("in-use"), "generated");
+    expect(realismOf(apart, "etsy.in-use")).toBe("generated");
+    expect(realismOf(apart, "etsy.hero")).toBe("composed");
+    expect(composedCardIds(apart)).toEqual([
+      "etsy.hero",
+      "etsy.lifestyle",
+      "instagram.hook",
+    ]);
+  });
+
+  it("a frame not set in a place is generated whatever the project says", () => {
+    const plan = withProjectRealism(launch(), etsy("hero"), "composed");
+    for (const id of ["etsy.detail", "etsy.gift"]) {
+      expect(realismOf(plan, id)).toBe("generated");
+      expect(composedCardIds(plan)).not.toContain(id);
+    }
+    // Nor by a choice of its own that an older plan or a hand left there.
+    const forced = ProjectPlan.parse({
+      ...launch(),
+      destinations: launch().destinations.map((d) => ({
+        ...d,
+        slots: d.slots.map((s) =>
+          s.key === "detail" ? { ...s, realism: "composed" } : s,
+        ),
+      })),
+    });
+    expect(realismOf(forced, "etsy.detail")).toBe("generated");
+  });
+
+  it("exact, shared, video, live-photo, version and switched-off frames have no dial", () => {
+    const plan: ProjectPlan = withProjectRealism(
+      launch(),
+      etsy("hero"),
+      "composed",
+    );
+    const slots = plan.destinations.flatMap((d) => d.slots);
+    const none = slots.filter((s) => s.fill !== "scene" || s.versionOf);
+    // The plan holds each kind but the live photo, which a refresh brings.
+    expect(new Set(none.map((s) => s.fill))).toEqual(
+      new Set(["exact", "video", "shared", "scene"]),
+    );
+    for (const slot of none) {
+      expect(frameRealism(plan, slot), slot.key).toBeNull();
+    }
+    const photo = PlanSlot.parse({
+      key: "live-1",
+      label: "Photo 1",
+      purpose: "As on the listing.",
+      fill: "photo",
+      photo: "https://storage.test/live-1.png",
+    });
+    expect(frameRealism(plan, photo)).toBeNull();
+    const off = withSlotOff(plan, etsy("hero"), true);
+    expect(realismOf(off, "etsy.hero")).toBeNull();
+    expect(composedCardIds(off)).not.toContain("etsy.hero");
+  });
+
+  it("an unknown realism reads as none", () => {
+    const plan = launch();
+    const odd = ProjectPlan.parse({
+      ...plan,
+      realism: "photographed",
+      destinations: plan.destinations.map((d) => ({
+        ...d,
+        slots: d.slots.map((s) => ({ ...s, realism: "real" })),
+      })),
+    });
+    expect(odd).toEqual(plan);
+    expect(realismOf(odd, "etsy.hero")).toBe("generated");
+    // A value it does know is kept, on the project and on a frame.
+    const known = ProjectPlan.parse({
+      ...plan,
+      realism: "composed",
+      destinations: plan.destinations.map((d) => ({
+        ...d,
+        slots: d.slots.map((s) =>
+          s.key === "in-use" ? { ...s, realism: "generated" } : s,
+        ),
+      })),
+    });
+    expect(known).toMatchObject({ realism: "composed" });
+    expect(slotOf(known, "etsy.in-use")).toMatchObject({
+      realism: "generated",
+    });
+  });
+
+  it("a plan without realism parses to the same plan", () => {
+    const plan = launch();
+    const read = ProjectPlan.parse(JSON.parse(JSON.stringify(plan)));
+    expect(read).toEqual(plan);
+    // A new plan says nothing of it either.
+    expect(JSON.stringify(read)).not.toContain("realism");
+  });
+
+  it("picking the project's value clears the frame's own", () => {
+    const plan = launch();
+    const own = withSlotRealism(plan, etsy("hero"), "composed");
+    expect(slotOf(own, "etsy.hero")).toMatchObject({ realism: "composed" });
+    const back = withSlotRealism(own, etsy("hero"), "generated");
+    expect(slotOf(back, "etsy.hero")).not.toHaveProperty("realism");
+    expect(back).toEqual(plan);
+
+    const project = withProjectRealism(plan, etsy("hero"), "composed");
+    const apart = withSlotRealism(project, etsy("in-use"), "generated");
+    expect(slotOf(apart, "etsy.in-use")).toMatchObject({
+      realism: "generated",
+    });
+    const follows = withSlotRealism(apart, etsy("in-use"), "composed");
+    expect(slotOf(follows, "etsy.in-use")).not.toHaveProperty("realism");
+  });
+
+  it("use on every frame keeps the other frames' own choices", () => {
+    let plan = launch();
+    plan = withSlotRealism(plan, etsy("hero"), "composed");
+    plan = withSlotRealism(plan, etsy("lifestyle"), "composed");
+    const all = withProjectRealism(plan, etsy("hero"), "composed");
+    expect(slotOf(all, "etsy.hero")).not.toHaveProperty("realism");
+    expect(slotOf(all, "etsy.lifestyle")).toMatchObject({
+      realism: "composed",
+    });
+    expect(realismOf(all, "etsy.in-use")).toBe("composed");
+    // Turned back, the frame with a choice of its own keeps it.
+    const back = withProjectRealism(all, etsy("in-use"), "generated");
+    expect(realismOf(back, "etsy.hero")).toBe("generated");
+    expect(realismOf(back, "etsy.lifestyle")).toBe("composed");
+  });
+
+  it("a frame with no dial, or that the plan does not have, is refused", () => {
+    const plan = launch();
+    // A frame that has one is taken.
+    expect(withSlotRealism(plan, etsy("hero"), "composed")).not.toEqual(plan);
+    expect(withProjectRealism(plan, etsy("hero"), "composed")).not.toEqual(
+      plan,
+    );
+    for (const slotKey of ["size", "video", "nope"]) {
+      expect(() => withSlotRealism(plan, etsy(slotKey), "composed")).toThrow();
+      expect(() =>
+        withProjectRealism(plan, etsy(slotKey), "composed"),
+      ).toThrow();
+    }
+    expect(() =>
+      withSlotRealism(
+        plan,
+        { destinationId: "instagram", slotKey: "story" },
+        "composed",
+      ),
+    ).toThrow();
+  });
+
+  it("a replan keeps each frame's realism", () => {
+    const plan = withSlotRealism(
+      withProjectRealism(launch(), etsy("hero"), "composed"),
+      etsy("in-use"),
+      "generated",
+    );
+    const fewer = {
+      ...CUTTING_BOARD,
+      colours: [CUTTING_BOARD.colours[0]],
+      wording: [],
+    };
+    const next = replan(plan, fewer, SEED_SHOT_LISTS);
+    expect(next.changes.length).toBeGreaterThan(0);
+    expect(next.plan).toMatchObject({ realism: "composed" });
+    expect(slotOf(next.plan, "etsy.in-use")).toMatchObject({
+      realism: "generated",
+    });
+    expect(composedCardIds(next.plan)).toEqual(composedCardIds(plan));
+  });
+
+  it("a refused take names the frame and both ways out", () => {
+    expect(composedRefusal("In use")).toBe(
+      '"In use" is set to Composed: make its setting on the board, or set it to Generated.',
+    );
   });
 });

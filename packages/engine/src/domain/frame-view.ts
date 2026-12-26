@@ -1,9 +1,11 @@
 import { colourTextWarning } from "@/domain/colour-text";
 import {
   type CardLike,
+  frameRealism,
   type JobLike,
   type PlanSlot,
   type ProjectPlan,
+  type Realism,
   type SlotState,
   type SlotView,
   slotCardId,
@@ -41,6 +43,9 @@ export interface FrameView {
   approvable: boolean;
   // The take is a test take: low quality, a check of the direction.
   test?: boolean;
+  // How its next take is made (frameRealism), on a frame that has the choice;
+  // it says nothing of the take shown.
+  realism?: Realism;
   // The frame this one re-frames (a version) or repeats (a shared frame).
   versionOf?: string;
   // After a move down its route (Settings → Models): the model its latest
@@ -129,6 +134,7 @@ export function frameViews(
       const look =
         looks && slot.fill === "scene" ? slotLook(plan, slot, looks) : null;
       const output = outputOf(slot, card);
+      const realism = frameRealism(plan, slot);
       return {
         frame,
         destinationId: d.destinationId,
@@ -143,6 +149,7 @@ export function frameViews(
         approvedOutput: slot.approvedOutput ?? null,
         approvable: view.state === "to-review" && !view.test,
         ...(view.test ? { test: true } : {}),
+        ...(realism ? { realism } : {}),
         ...(slot.versionOf ? { versionOf: slot.versionOf } : {}),
         ...(jobs[frame]?.ranOn ? { ranOn: jobs[frame].ranOn } : {}),
         ...(looks && look
@@ -169,6 +176,8 @@ export interface FrameSlot {
   slot: PlanSlot;
   card?: CardLike;
   view: SlotView;
+  // How its next take is made; null for a frame with no such choice.
+  realism: Realism | null;
 }
 
 export function frameSlots(
@@ -180,14 +189,28 @@ export function frameSlots(
     d.slots.map((slot) => {
       const cardId = slotCardId(d.destinationId, slot.key);
       const card = cards[cardId];
-      return { cardId, slot, card, view: slotState(slot, card, jobs[cardId]) };
+      return {
+        cardId,
+        slot,
+        card,
+        view: slotState(slot, card, jobs[cardId]),
+        realism: frameRealism(plan, slot),
+      };
     }),
   );
 }
 
+// Whether a scene waits for its first take: a card exists, nothing is queued
+// or running for it, and it has no take yet (a failed one counts).
+const waits = (s: FrameSlot): boolean =>
+  s.slot.fill === "scene" &&
+  s.card !== undefined &&
+  s.view.state === "queued" &&
+  !s.view.inBatch;
+
 // The scene frames a batch would generate (the board's Generate, the quote of
-// an agent's): a card exists, nothing is queued or running for it, and it has
-// no take yet (a failed one counts). A video is generated from its own slot,
+// an agent's): those that wait and that the model draws. A composed one is made
+// on its own frame (waitingComposed). A video is generated from its own slot,
 // never in the scene batch; a version waits until the scene it re-frames is
 // approved.
 export function waitingFrames(slots: readonly FrameSlot[]): string[] {
@@ -195,12 +218,17 @@ export function waitingFrames(slots: readonly FrameSlot[]): string[] {
   return slots
     .filter(
       (s) =>
-        s.slot.fill === "scene" &&
-        s.card &&
-        s.view.state === "queued" &&
-        !s.view.inBatch &&
+        waits(s) &&
+        s.realism !== "composed" &&
         (!s.slot.versionOf ||
           Boolean(byId.get(s.slot.versionOf)?.approvedOutput)),
     )
+    .map((s) => s.cardId);
+}
+
+// The composed frames that wait too, which a batch leaves out.
+export function waitingComposed(slots: readonly FrameSlot[]): string[] {
+  return slots
+    .filter((s) => waits(s) && s.realism === "composed")
     .map((s) => s.cardId);
 }

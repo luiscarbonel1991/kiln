@@ -99,6 +99,13 @@ export async function frameOf(
   return found;
 }
 
+// What to do with a scene once it is changed: a composed one has no take a
+// tool can quote or generate.
+const nextTake = (view: FrameView, reads: string) =>
+  view.realism === "composed"
+    ? `The change is kept. ${view.frame} is set to Composed: the maker makes its setting on the board.`
+    : `The next take of ${view.frame} reads ${reads}: quote it, then generate.`;
+
 export const listProjects = defineTool({
   name: "list_projects",
   title: "List projects",
@@ -115,7 +122,7 @@ export const getFrames = defineTool({
   name: "get_frames",
   title: "Get a project's frames",
   description:
-    "Each frame of a project as the board shows it: its state (queued, generating, to-review, approved, exact, ...), the take an approval approves (output), the approved one, whether it failed and why, Kiln's check of a scene's take (its text and letterforms against the reference: passed, failed with what, or unchecked with why; scale is the size the scene asked for, never measured; seen is what a text model saw when it looked at the take for anything impossible, when the maker has that look on: it can miss a flaw or flag a fine take, so look yourself), and, after a fallback, the model it ran on. Exact frames are drawn from the product at delivery and cost nothing.",
+    "Each frame of a project as the board shows it: its state (queued, generating, to-review, approved, exact, ...), the take an approval approves (output), the approved one, whether it failed and why, Kiln's check of a scene's take (its text and letterforms against the reference: passed, failed with what, or unchecked with why; scale is the size the scene asked for, never measured; seen is what a text model saw when it looked at the take for anything impossible, when the maker has that look on: it can miss a flaw or flag a fine take, so look yourself), and, after a fallback, the model it ran on. realism, on a scene that has the choice, is how its next take is made: generated (the model draws the product: quote it, then generate) or composed (the maker's own photo laid on a generated setting: the maker makes it on the board, and no tool can). Exact frames are drawn from the product at delivery and cost nothing.",
   input: z.object({ project: ProjectId }),
   hints: { readOnly: true },
   run: async ({ project }, { maker }) => {
@@ -195,7 +202,7 @@ export const rejectFrame = defineTool({
   name: "reject_frame",
   title: "Reject a frame's take, with a reason",
   description:
-    "Say what is off about a scene's take, as the board's reason chips do: each reason moves one of the scene's knobs (top: the camera looks more from above; small: closer; busy: fewer props; dark: studio light; harsh: softer shadows), and an approval of that take is withdrawn. Nothing is generated: the next take reads the change once you quote and generate it.",
+    "Say what is off about a scene's take, as the board's reason chips do: each reason moves one of the scene's knobs (top: the camera looks more from above; small: closer; busy: fewer props; dark: studio light; harsh: softer shadows), and an approval of that take is withdrawn. Nothing is generated: the next take reads the change once you quote and generate it, or, on a frame set to Composed, once the maker makes its setting on the board.",
   input: FrameRef.extend({
     take: Take,
     reason: ReasonKey.describe(
@@ -262,7 +269,7 @@ export const rejectFrame = defineTool({
               : (stops[move.stop]?.label ?? move.stop),
         },
         unapproved,
-        next: `The next take of ${frame} reads the change: quote it, then generate.`,
+        next: nextTake(view, "the change"),
       },
     };
   },
@@ -367,11 +374,11 @@ export const tuneFrame = defineTool({
   name: "tune_frame",
   title: "Tune a scene",
   description:
-    "Set a scene's knobs (setting, camera, distance, light, shadow, props), its place, and its colour and style, as the frame's own controls on the board do: free, nothing is generated. Each knob takes one of its stops, or \"default\"; a knob the scene does not offer is refused. A place (\"on a walnut desk\") puts the scene there; null returns it to the product's places. A colour or style key (list_products; \"original\" is the product's own drawing) shows the scene in that look, Kiln drawing it from the design file; null returns it to the project's. The answer is the scene's knobs after the change, and its look; a look's textWarning says the product's text contradicts that colour (tell the maker: the product needs that colour's own name, material or things to avoid). The next take reads it once you quote it and generate. A scene in the queue, or whose take is approved, is not tuned.",
+    "Set a scene's knobs (setting, camera, distance, light, shadow, props), its place, and its colour and style, as the frame's own controls on the board do: free, nothing is generated. Each knob takes one of its stops, or \"default\"; a knob the scene does not offer is refused. A place (\"on a walnut desk\") puts the scene there; null returns it to the product's places. A colour or style key (list_products; \"original\" is the product's own drawing) shows the scene in that look, Kiln drawing it from the design file; null returns it to the project's. The answer is the scene's knobs after the change, and its look; a look's textWarning says the product's text contradicts that colour (tell the maker: the product needs that colour's own name, material or things to avoid). The next take reads it once you quote it and generate; a frame set to Composed is made by the maker on the board instead. A scene in the queue, or whose take is approved, is not tuned.",
   input: FrameRef.extend(SceneChange.shape),
   hints: { idempotent: true },
   run: async ({ project, frame, ...change }, { maker }) => {
-    await sceneOf(maker, project, frame, change);
+    const view = await sceneOf(maker, project, frame, change);
     const ref = refOf(frame);
     const tuned = await changeScene(maker, project, ref, change).catch(
       (error) => {
@@ -392,7 +399,7 @@ export const tuneFrame = defineTool({
               tuned.product,
             )
           : {}),
-        next: `The next take of ${frame} reads this: quote it, then generate.`,
+        next: nextTake(view, "this"),
       },
     };
   },

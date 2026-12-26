@@ -81,6 +81,14 @@ describe("the cut-out panel", () => {
     expect(panel).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 
+  it("a link can land on it, clear of the page's header", () => {
+    const holder = [code(PANEL), code(EDITOR)].find((source) =>
+      source.includes('id="cutout"'),
+    );
+    const tag = holder?.match(/<[A-Za-z]+\b[^>]*\bid="cutout"[^>]*>/)?.[0];
+    expect(tag).toMatch(/\bscroll-mt-/);
+  });
+
   it("it asks through the action and polls its own route, never the database", () => {
     const panel = code(PANEL);
     expect(panel).toMatch(/cutOutPhotoAction\(/);

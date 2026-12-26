@@ -51,7 +51,7 @@ import {
   renderTextTemplate,
   textLayerColours,
 } from "@/domain/exact";
-import { waitingFrames } from "@/domain/frame-view";
+import { waitingComposed, waitingFrames } from "@/domain/frame-view";
 import { destinationImageSize } from "@/domain/image-size";
 import { checkListing, listingDraft } from "@/domain/listing";
 import { etsyListingId } from "@/domain/live-listing";
@@ -60,8 +60,10 @@ import { isMockCopy, mockFrames, mockWords } from "@/domain/mock-take";
 import { NO_TAKE_ROUTES, type TakeRoutes } from "@/domain/model-routing";
 import {
   addVideoSlot,
+  frameRealism,
   type PlanSlot,
   type ProjectPlan,
+  type Realism,
   replan,
   type SlotView,
   skippedFrames,
@@ -86,6 +88,7 @@ import type { JobView } from "@/domain/queue";
 import { threeQuarterFor } from "@/domain/scene-reference";
 import { VIDEO_MOTIONS } from "@/domain/video";
 import { isRenderableUrl, isVideoUrl } from "@/lib/asset-url";
+import { composedPanel } from "@/lib/composed-step";
 import { frameCostLine, money } from "@/lib/frame-cost";
 import { type Making, makingOf } from "@/lib/making";
 import { planChangeLines } from "@/lib/plan-changes";
@@ -93,6 +96,7 @@ import { plateHref } from "@/lib/plate-href";
 import { plural } from "@/lib/plural";
 import { projectTypeLabel } from "@/lib/project-types";
 import { providerBlock } from "@/lib/provider-block";
+import { realismDial } from "@/lib/realism-words";
 import { CATALOG } from "@/lib/recipes";
 import { dayLabel, resultsView } from "@/lib/results-view";
 import { type SceneQuote, sceneOffer, takeable } from "@/lib/scene-offer";
@@ -112,6 +116,8 @@ export interface BoardSlot {
   view: SlotView;
   // Its state as if switched on: a slot switched off keeps that caption.
   onView: SlotView;
+  // How its next take is made (frameRealism): a composed frame waits apart.
+  realism: Realism | null;
 }
 
 // Each destination's slots with their card, latest job and board state.
@@ -132,6 +138,7 @@ export function boardRows(
         card,
         view: slotState(slot, card, jobs[cardId]),
         onView: slotState({ ...slot, off: false }, card, jobs[cardId]),
+        realism: frameRealism(board.plan, slot),
       };
     }),
   }));
@@ -142,10 +149,14 @@ export function waitingCardIds(rows: ReturnType<typeof boardRows>): string[] {
   return waitingFrames(rows.flatMap((r) => r.slots));
 }
 
-// The scenes that can be asked for now, waiting or to review (sceneQuotes).
+// The scenes that can be asked for now, waiting or to review (sceneQuotes);
+// a composed one has no take the model draws, and its setting is priced apart
+// (settingQuotes).
 export function takeableCardIds(rows: ReturnType<typeof boardRows>): string[] {
   return rows.flatMap((r) =>
-    r.slots.filter((s) => takeable(s.slot, s.view)).map((s) => s.cardId),
+    r.slots
+      .filter((s) => takeable(s.slot, s.view) && s.realism !== "composed")
+      .map((s) => s.cardId),
   );
 }
 
@@ -189,6 +200,7 @@ export function ProjectBoard({
   settings = {},
   quotes = {},
   fits = () => true,
+  cutouts = true,
   place,
   chatOpen = false,
 }: {
@@ -212,6 +224,8 @@ export function ProjectBoard({
   // here, on the server, so only the answer reaches a member.
   quotes?: Record<string, SceneQuote>;
   fits?: (maxMicros: number) => boolean;
+  // This Kiln cuts photos out (cutoutsOn).
+  cutouts?: boolean;
   mode: "live" | "mock";
   brand: BrandKit | null;
   // Each provider's health (free to read): the pickers mark a provider with
@@ -351,12 +365,14 @@ export function ProjectBoard({
       const results =
         destination.kind === "sale" ? resultsView(plan, today) : null;
 
-      const frames = slots.map(({ slot, cardId, card, view }, i) => {
+      const frames = slots.map(({ slot, cardId, card, view, realism }, i) => {
         // The size its destination asks the next take at (2K for Etsy), as
-        // the queue will.
-        const size = card
-          ? destinationImageSize(card.model.aspect, destination)
-          : undefined;
+        // the queue will; a composed frame's setting is always asked at 2K.
+        const size = !card
+          ? undefined
+          : realism === "composed"
+            ? "2k"
+            : destinationImageSize(card.model.aspect, destination);
         const video =
           slot.fill === "video"
             ? videoSettings(plan, slot, destination.video, card?.model)
@@ -377,6 +393,23 @@ export function ProjectBoard({
         // (drawn from the spec) or a placeholder.
         const take = shownTake(slot, card);
         const making = makingOf(view, jobs[cardId]);
+        const setting = settings[cardId] ?? null;
+        // A composed frame is made in steps, not by a take of the model's.
+        const steps =
+          realism === "composed"
+            ? composedPanel({
+                reference: board.master !== null,
+                inBatch: making !== null,
+                photo: product.source.kind === "photo",
+                cutouts,
+                setting,
+                hasTake: take !== undefined,
+                view,
+                blocked,
+                fits,
+                ask,
+              })
+            : null;
         // A mock run's stand-in says so wherever the frame shows it.
         const mock =
           !making &&
@@ -494,19 +527,35 @@ export function ProjectBoard({
                   product,
                 ),
                 look: tuneLook(product, board.plan, slot),
-                prompt: prompts[cardId] ?? null,
+                // A composed frame's take is mounted: this is never sent.
+                prompt:
+                  realism === "composed" ? null : (prompts[cardId] ?? null),
                 check: checks[cardId] ?? null,
               })}
-              offer={sceneOffer({
+              offer={
+                steps
+                  ? null
+                  : sceneOffer({
+                      slot,
+                      card,
+                      view,
+                      quote: quotes[cardId],
+                      blocked,
+                      waits: waits !== null,
+                      fits,
+                      ask,
+                    })
+              }
+              realism={realismDial({
+                plan: board.plan,
                 slot,
-                card,
+                photo: product.source.kind === "photo",
+                cutouts,
                 view,
-                quote: quotes[cardId],
-                blocked,
-                waits: waits !== null,
-                fits,
-                ask,
+                setting: setting?.state ?? null,
+                made: composed[cardId] ? "composed" : "generated",
               })}
+              step={steps?.footer ?? null}
               waitsFor={waits}
               hasReference={board.master !== null}
               look={frameLookOf(slot)}
@@ -517,7 +566,7 @@ export function ProjectBoard({
               model={card ? (card.model as ModelValue) : null}
               frame={card ? { aspect: card.model.aspect, size } : undefined}
               notes={notes}
-              setting={settings[cardId] ?? null}
+              setting={steps ? steps.setting : setting}
               mark={
                 earlier.includes(cardId)
                   ? "earlier version of the product"
@@ -810,6 +859,7 @@ export function ProjectBoard({
               limit={limit}
               mode={mode}
               staleProduct={drift?.stale === true}
+              composed={waitingComposed(rows.flatMap((r) => r.slots)).length}
             />
           ) : null
         }

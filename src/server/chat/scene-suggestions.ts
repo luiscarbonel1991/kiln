@@ -180,7 +180,9 @@ async function onProject(
     ? await offersOf(maker, project, [...priced.keys()], (frame) => {
         const at = slots.get(frame);
         const card = cards.find((c) => c.id === frame);
-        return at ? { slot: at.slot, view: at.view, card } : null;
+        return at
+          ? { slot: at.slot, realism: at.realism, view: at.view, card }
+          : null;
       })
     : {};
   return views.map((s) => [
@@ -200,7 +202,10 @@ async function offersOf(
   frames: string[],
   at: (
     frame: string,
-  ) => Pick<Parameters<typeof sceneOffer>[0], "slot" | "view" | "card"> | null,
+  ) => Pick<
+    Parameters<typeof sceneOffer>[0],
+    "slot" | "realism" | "view" | "card"
+  > | null,
 ): Promise<Record<string, SceneOffer | null>> {
   if (frames.length === 0) return {};
   const mode = providerMode();

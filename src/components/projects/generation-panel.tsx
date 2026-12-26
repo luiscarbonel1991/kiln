@@ -81,6 +81,7 @@ export function GenerationPanel({
   limit,
   mode,
   staleProduct = false,
+  composed = 0,
 }: {
   projectId: string;
   cardIds: string[];
@@ -91,6 +92,9 @@ export function GenerationPanel({
   // The product changed since the project was built: these scenes would show
   // the earlier version. Said, never blocked (Luis, 2026-10-08).
   staleProduct?: boolean;
+  // Frames set to Composed that wait for their first take (waitingComposed):
+  // each is made on its own, so the batch says it leaves them out.
+  composed?: number;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -198,7 +202,10 @@ export function GenerationPanel({
       {estimate && estimate.count > 0 ? (
         <Button
           data-testid="generate-open"
-          onClick={() => setConfirming(true)}
+          onClick={() => {
+            setError(null);
+            setConfirming(true);
+          }}
           className="h-10 flex-auto rounded-pill px-4 font-semibold text-[0.85rem] shadow-button studio:flex-none"
         >
           <span>
@@ -271,6 +278,16 @@ export function GenerationPanel({
               </li>
             ))}
           </ul>
+          {composed > 0 ? (
+            <p
+              data-testid="generate-composed"
+              className="font-sans text-[0.8rem] leading-snug text-on-surface-mid"
+            >
+              {composed === 1
+                ? "1 frame set to Composed is not in this batch: it is made on its own frame."
+                : `${composed} frames set to Composed are not in this batch: each is made on its own frame.`}
+            </p>
+          ) : null}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 font-sans text-sm">
             <dt className="text-on-surface-mid">
               {estimate.models.length === 1 ? "Model" : "Models"}
@@ -375,7 +392,11 @@ export function GenerationPanel({
               This batch would go over the monthly cap.
             </p>
           ) : null}
-          <p role="alert" className="font-sans text-[0.8rem] text-fail">
+          <p
+            key="alert"
+            role="alert"
+            className="font-sans text-[0.8rem] text-fail"
+          >
             {error}
           </p>
           <div className="flex justify-end gap-2">
@@ -397,6 +418,31 @@ export function GenerationPanel({
               Generate {estimate.count}
             </Button>
           </div>
+        </ConfirmDialog>
+      ) : confirming && error ? (
+        // The refusal left nothing to generate once the board caught up: the
+        // same dialog stays, its alert by its key, to say why.
+        <ConfirmDialog
+          open
+          onOpenChange={setConfirming}
+          testId="generate-confirm"
+          title="Nothing to generate now"
+        >
+          <p
+            key="alert"
+            role="alert"
+            className="font-sans text-[0.8rem] text-fail"
+          >
+            {error}
+          </p>
+          <Button
+            variant="outline"
+            className="self-end"
+            data-testid="generate-confirm-close"
+            onClick={() => setConfirming(false)}
+          >
+            Close
+          </Button>
         </ConfirmDialog>
       ) : null}
     </>

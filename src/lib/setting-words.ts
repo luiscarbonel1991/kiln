@@ -5,6 +5,7 @@
 
 import type { JobStatus } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
+import type { CutoutView } from "@/lib/cutout-words";
 import type { MountView } from "@/lib/mount-words";
 
 export type SettingState =
@@ -46,7 +47,8 @@ export const SETTING_BUTTON: Record<SettingState, string> = {
   failed: "Setting · failed",
 };
 
-const SAID: Partial<Record<SettingState, string>> = {
+export const SETTING_FAILED = "The setting failed.";
+export const SETTING_SAID: Partial<Record<SettingState, string>> = {
   queued: "In the queue. You can leave this page.",
   running: "Making the setting…",
   retrying: "The first try failed; Kiln is trying once more.",
@@ -71,6 +73,9 @@ const LANDED: SettingState[] = [
   "unchecked",
 ];
 const WAITING: SettingState[] = ["queued", "running", "retrying"];
+// Whether a setting is on its way: nothing more can be asked of it yet.
+export const settingOnItsWay = (state: SettingState): boolean =>
+  WAITING.includes(state);
 
 // The frame's setting from its latest job, with a frame's attempt rule
 // (slotState), and the marker of a finished one.
@@ -101,6 +106,12 @@ type Corners = {
   bl: [number, number];
 };
 
+// The product photo's cut-out, as a frame reads it.
+export interface FrameCutout {
+  state: CutoutView["state"];
+  reason: string | null;
+}
+
 // Everything the browser receives about a frame's setting.
 export interface FrameSettingView {
   state: SettingState;
@@ -115,6 +126,13 @@ export interface FrameSettingView {
   price: { typical: number; max: number } | null;
   // The make button's words; null when none is offered.
   make: string | null;
+  // What a new setting is warned of before it is paid for, from the frame as
+  // it is now: its camera looks down, or its model makes 1K. The lines may
+  // already say it, of the setting that landed.
+  ahead?: string[];
+  // On a composed frame, why no setting is sold now (composedPanel); null
+  // when one is.
+  held?: { lines: string[]; failed: boolean } | null;
   replaces: boolean;
   lookAgain: boolean;
   // Where the owner adds or replaces the blocked provider's key; null for a
@@ -126,6 +144,15 @@ export interface FrameSettingView {
   // The frame's take, at the size it was composed at, while the section is
   // mounted: the panel shows it in place of the setting.
   mountedTake?: FrameSettingView["image"];
+  // What a composed frame's next step is worked out from (composedStep),
+  // added by the board's reader: codes and a size, never a row. The cut-out
+  // of the product's photo, null while nothing on the board needs it read;
+  // why the found marker cannot take the photo; the failure in the reader's
+  // words; the product's size.
+  cutout?: FrameCutout | null;
+  refusal?: "angle" | "shape" | "size" | null;
+  failure?: string | null;
+  size?: string;
 }
 
 export function settingPanel(input: {
@@ -144,10 +171,11 @@ export function settingPanel(input: {
   owner?: boolean;
   price: { typical: number; max: number } | null;
   // A product made from a photo, which a mount lays on the setting: whether
-  // the setting would be seen from above, and whether its model makes it at
-  // 1K.
+  // the setting the panel tells of is seen from above, whether a new one
+  // would be, and whether its model makes it at 1K.
   photo?: boolean;
   cameraAbove?: boolean;
+  nextAbove?: boolean;
   oneK?: boolean;
 }): FrameSettingView {
   const { state, marker, url, price } = input;
@@ -156,32 +184,33 @@ export function settingPanel(input: {
   const said: string[] = [];
   if (state === "failed") {
     // Two sentences: the reader's own failure sentence is not joined on.
-    said.push("The setting failed.");
+    said.push(SETTING_FAILED);
     if (input.failure) said.push(input.failure);
-  } else if (SAID[state]) {
-    said.push(SAID[state]);
+  } else if (SETTING_SAID[state]) {
+    said.push(SETTING_SAID[state]);
   }
   // A frame whose provider cannot take a paid call is offered no button.
-  const blocked = WAITING.includes(state) ? null : input.blocked;
+  const blocked = settingOnItsWay(state) ? null : input.blocked;
   if (blocked) said.push(blocked);
   const make =
-    WAITING.includes(state) || blocked || !price
+    settingOnItsWay(state) || blocked || !price
       ? null
       : landed
         ? "Make another setting"
         : "Make the setting";
   const replaces = landed && make !== null;
-  const ahead =
-    input.photo && (state === "none" || LANDED.includes(state))
-      ? [
-          ...(input.cameraAbove ? [CAMERA_ABOVE] : []),
-          ...(input.oneK ? [ONE_K] : []),
-        ]
+  const cautions = (above?: boolean) =>
+    input.photo
+      ? [...(above ? [CAMERA_ABOVE] : []), ...(input.oneK ? [ONE_K] : [])]
+      : [];
+  const seen =
+    state === "none" || LANDED.includes(state)
+      ? cautions(input.cameraAbove)
       : [];
   return {
     state,
     button: SETTING_BUTTON[state],
-    lines: [SETTING_INTRO, ...said, ...ahead, ...(replaces ? [REPLACES] : [])],
+    lines: [SETTING_INTRO, ...said, ...seen, ...(replaces ? [REPLACES] : [])],
     sizeLine: [`marker ${input.size}`, "facing the camera", input.place]
       .filter(Boolean)
       .join(" · "),
@@ -199,6 +228,7 @@ export function settingPanel(input: {
     outline: found ? found.corners : null,
     price,
     make,
+    ahead: settingOnItsWay(state) ? [] : cautions(input.nextAbove),
     replaces,
     lookAgain: state === "unchecked" && landed,
     providers: blocked && input.owner ? PROVIDERS_HREF : null,

@@ -1,4 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
+import {
+  closeSettingStudio,
+  plannedProject,
+  settingProduct,
+} from "@/server/__tests__/fixtures/setting-project";
+import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
 
 // A project's frames as the API reads them, and an approval that names the
 // take it checked (the throwaway Postgres: see project-repository.db.test.ts).
@@ -136,6 +143,75 @@ describe.skipIf(!enabled)("project frames (database)", async () => {
     expect((await framedProjects(maker)).map((p) => p.id)).toContain(id);
     expect(await projectFrames(maker, "no-such-project")).toBeNull();
     expect(await waitingProjectFrames(maker, "no-such-project")).toBeNull();
+  });
+});
+
+// The dial as an agent and the HTTP API read it, on every frame that has one.
+describe.skipIf(!enabled)("a frame's realism (database)", async () => {
+  const fx = await import("@/server/__tests__/fixtures/studio-keys");
+  const { projectFrames, waitingProjectFrames } = await import(
+    "@/server/project-frames"
+  );
+  const stamp = Date.now();
+  let studio: Studio;
+  beforeAll(async () => {
+    studio = await fx.openStudio(`frames-realism-${stamp}`);
+  });
+  afterAll(async () => {
+    await closeSettingStudio(studio);
+  });
+
+  it("a frame says whether it is composed or generated", async () => {
+    const product = await settingProduct(studio, `FR-DIAL-${stamp}`);
+    const id = await plannedProject(studio, product);
+    await saveRealism(id, {
+      project: "composed",
+      frames: { "etsy.in-use": "generated" },
+    });
+    const DIAL = {
+      "etsy.hero": "composed",
+      "etsy.in-use": "generated",
+      "etsy.lifestyle": "composed",
+      // Not set in a place, so the project's default does not reach them.
+      "etsy.detail": "generated",
+      "etsy.gift": "generated",
+      "instagram.hook": "composed",
+    };
+    // The owner, a member and an agent's token read the same.
+    for (const reader of [
+      studio.as(studio.ana),
+      studio.as(studio.bob),
+      studio.as(),
+    ]) {
+      const read = await projectFrames(reader, id);
+      expect(
+        Object.fromEntries(
+          (read?.frames ?? [])
+            .filter((f) => "realism" in f)
+            .map((f) => [f.frame, f.realism]),
+        ),
+      ).toEqual(DIAL);
+      expect(read?.frames.length).toBeGreaterThan(Object.keys(DIAL).length);
+      expect(await waitingProjectFrames(reader, id)).toMatchObject({
+        waiting: ["etsy.in-use", "etsy.detail", "etsy.gift"],
+        composed: ["etsy.hero", "etsy.lifestyle", "instagram.hook"],
+      });
+    }
+  });
+
+  it("another studio reads none of it", async () => {
+    const other = await fx.openStudio(`frames-realism-b-${stamp}`);
+    try {
+      const id = await plannedProject(
+        studio,
+        await settingProduct(studio, `FR-DIAL-B-${stamp}`),
+      );
+      await saveRealism(id, { project: "composed" });
+      expect(await projectFrames(other.as(other.ana), id)).toBeNull();
+      expect(await waitingProjectFrames(other.as(other.ana), id)).toBeNull();
+    } finally {
+      await closeSettingStudio(other);
+    }
   });
 });
 

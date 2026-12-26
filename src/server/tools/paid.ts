@@ -75,6 +75,9 @@ interface Priced {
   typicalMicros: number;
   maxMicros: number;
   lines: Record<string, unknown>[];
+  // The waiting frames it leaves out, set to Composed: answered, never part of
+  // the input the paid tool runs.
+  composed?: string[];
 }
 
 async function priceGenerate(
@@ -93,6 +96,11 @@ async function priceGenerate(
     );
   }
   const asked = frames ?? state.waiting;
+  if (!frames && asked.length === 0 && state.composed.length > 0) {
+    throw new ToolRefusal(
+      "Every scene that waits is set to Composed: the maker makes those on the board.",
+    );
+  }
   if (asked.length === 0) {
     throw new ToolRefusal(
       "Nothing waits to be generated: every scene has a take, is in the queue, or waits for the scene it re-frames. Name frames to take again.",
@@ -124,6 +132,9 @@ async function priceGenerate(
         ? { look: look.label }
         : {}),
     })),
+    ...(!frames && state.composed.length > 0
+      ? { composed: state.composed }
+      : {}),
   };
 }
 
@@ -306,7 +317,7 @@ async function priceOf(
 export const quote = defineTool({
   name: "quote",
   title: "Quote a paid task",
-  description: `Price a paid task before it runs, for free: the models it runs on (and may fall back to), what it typically costs and the most it can cost, and whether it fits the month's cap (fitsCap): the owner and access tokens also read what is left (capLeftUsd), a member of the studio reads instead whom to ask (ask) about the cap. Answers a quote id that generate, draw, write_listing or review_product take; it runs exactly what was quoted, once, within ${QUOTE_MINUTES} minutes, and only for a token the maker lets spend (canSpend says whether this one may).`,
+  description: `Price a paid task before it runs, for free: the models it runs on (and may fall back to), what it typically costs and the most it can cost, and whether it fits the month's cap (fitsCap): the owner and access tokens also read what is left (capLeftUsd), a member of the studio reads instead whom to ask (ask) about the cap. Answers a quote id that generate, draw, write_listing or review_product take; it runs exactly what was quoted, once, within ${QUOTE_MINUTES} minutes, and only for a token the maker lets spend (canSpend says whether this one may). Frames set to Composed are not generated: left out when no frames are named, they are listed in composed, and the maker makes each on the board.`,
   input: QuoteInput,
   // It stores the quote and nothing the maker sees: free, and safe to ask.
   hints: { readOnly: true },
@@ -334,6 +345,7 @@ export const quote = defineTool({
         typicalUsd: usd(priced.typicalMicros),
         atMostUsd: usd(priced.maxMicros),
         lines: priced.lines,
+        ...(priced.composed ? { composed: priced.composed } : {}),
         // A member never reads the studio's amounts (Luis, 2026-11-17).
         ...(readsStudioAmounts(maker)
           ? { capLeftUsd: left === null ? null : usd(left) }

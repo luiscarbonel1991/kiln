@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
 import {
   closeSettingStudio,
   type MARKER_ASK,
@@ -126,6 +127,122 @@ describe.skipIf(!enabled)(
         ...slot,
         shownMaxMicros,
       });
+
+    describe("the prices of a project's composed frames", () => {
+      // The final route of the studio: both models, the second one dearer.
+      const routed = async (models: unknown[]) => {
+        const { proposeRoutes } = await import("@/domain/model-routing");
+        const { getMakerModels, saveMakerRoutes } = await import(
+          "@/server/maker-repository"
+        );
+        const routes = proposeRoutes(await getMakerModels(asked(a)), {
+          openai: true,
+          google: true,
+        });
+        await saveMakerRoutes(asked(a), {
+          ...routes,
+          final: { models, fallback: true } as typeof routes.final,
+        });
+      };
+      const NANO = { provider: "google", model: "gemini-nano-banana-2.1" };
+      const GPT = {
+        provider: "openai",
+        model: "gpt-image-2",
+        quality: "medium",
+      };
+      const FRAMES = [
+        "etsy.hero",
+        "etsy.in-use",
+        "etsy.lifestyle",
+        "instagram.hook",
+      ];
+      const refsOf = (frames: string[]) =>
+        frames.map((frame) => {
+          const [destinationId, slotKey] = frame.split(".");
+          return { destinationId, slotKey };
+        });
+      const setModel = (projectId: string, cardId: string, model: object) =>
+        db.card.update({
+          where: { projectId_cardId: { projectId, cardId } },
+          data: { model },
+        });
+
+      it("every composed frame's price equals what the queue reserves", async () => {
+        const { projectId } = await fresh();
+        await saveRealism(projectId, { project: "composed" });
+        // One frame on a cheap model that may move to a dearer one: its most
+        // is the dearer one's.
+        await routed([NANO, GPT]);
+        try {
+          await setModel(projectId, "etsy.in-use", { ...NANO, aspect: "4:5" });
+          const loaded = await projects.loadProjectBoard(asked(a), projectId);
+          const quotes = await queue.settingQuotes(
+            asked(a),
+            loaded,
+            refsOf(FRAMES),
+          );
+          expect(Object.keys(quotes).sort()).toEqual([...FRAMES].sort());
+          for (const ref of refsOf(FRAMES)) {
+            const frame = `${ref.destinationId}.${ref.slotKey}`;
+            const priced = await queue.estimateSetting(asked(a), {
+              projectId,
+              ...ref,
+            });
+            expect(quotes[frame], frame).toEqual({
+              typicalMicros: priced.typicalMicros,
+              maxMicros: priced.maxMicros,
+            });
+            // Sent as the most it may cost, it is taken and reserved.
+            const { batchId } = await make(a, projectId, ref, priced.maxMicros);
+            expect(
+              await db.generationJob.findFirstOrThrow({ where: { batchId } }),
+            ).toMatchObject({
+              cardId: `setting:${frame}`,
+              estimateMicros: priced.maxMicros,
+            });
+          }
+          const inUse = quotes["etsy.in-use"] as {
+            typicalMicros: number;
+            maxMicros: number;
+          };
+          expect(inUse).toEqual({ typicalMicros: 60_600, maxMicros: 91_200 });
+        } finally {
+          await db.maker.update({
+            where: { id: a.makerId },
+            data: { models: {} },
+          });
+        }
+        // Asked for none, it reads none.
+        expect(
+          await queue.settingQuotes(
+            asked(a),
+            await projects.loadProjectBoard(asked(a), projectId),
+            [],
+          ),
+        ).toEqual({});
+      });
+
+      it("a model with no price or retired is refused in the quote", async () => {
+        const { projectId } = await fresh();
+        await saveRealism(projectId, { project: "composed" });
+        await setModel(projectId, "etsy.hero", {
+          provider: "openai",
+          model: "gpt-image-9",
+          aspect: "1:1",
+        });
+        const quotes = await queue.settingQuotes(
+          asked(a),
+          await projects.loadProjectBoard(asked(a), projectId),
+          refsOf(["etsy.hero", "etsy.in-use"]),
+        );
+        expect(quotes["etsy.hero"]).toEqual({ refusal: expect.any(String) });
+        // The others are still priced.
+        expect(quotes["etsy.in-use"]).toMatchObject({
+          maxMicros: expect.any(Number),
+        });
+        expect(await jobsOf(projectId)).toEqual([]);
+      });
+    });
 
     describe("the marker column", () => {
       it("a job keeps a marker record as written, and a job without one reads null", async () => {

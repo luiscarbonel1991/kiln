@@ -14,6 +14,8 @@ import { type PhotoRead, useProject } from "@/store/project";
 import { useGenerationSync } from "@/store/use-generation-sync";
 import { useProjectPersistence } from "@/store/use-project-persistence";
 
+const NO_CARDS: string[] = [];
+
 // The studio. With `projectId` it is the advanced view of a planned project
 // (opened from a board slot): bound to that project, never a fresh session.
 export function StudioShell({
@@ -23,6 +25,7 @@ export function StudioShell({
   focusCardId,
   makerModels,
   takeRoutes = NO_TAKE_ROUTES,
+  composedCards = NO_CARDS,
   photoRead,
 }: {
   fresh?: boolean;
@@ -33,6 +36,8 @@ export function StudioShell({
   makerModels: MakerModels;
   // A planned project's routes: its cards' takes are priced along them.
   takeRoutes?: TakeRoutes;
+  // A planned project's cards whose frame is set to Composed.
+  composedCards?: string[];
   // What reading an uploaded photo costs at most, at the route's effort.
   photoRead: PhotoRead;
 }) {
@@ -40,6 +45,11 @@ export function StudioShell({
   useEffect(() => setMakerModels(makerModels), [makerModels, setMakerModels]);
   const setTakeRoutes = useProject((s) => s.setTakeRoutes);
   useEffect(() => setTakeRoutes(takeRoutes), [takeRoutes, setTakeRoutes]);
+  const setComposedCards = useProject((s) => s.setComposedCards);
+  useEffect(
+    () => setComposedCards(composedCards),
+    [composedCards, setComposedCards],
+  );
   const setPhotoRead = useProject((s) => s.setPhotoRead);
   useEffect(() => setPhotoRead(photoRead), [photoRead, setPhotoRead]);
   const phase = useProject((s) => s.phase);

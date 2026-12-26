@@ -206,6 +206,34 @@ describe("the setting's control, as drawn", () => {
     }
   });
 
+  it("the paid button says what the next setting is warned of, and no sentence twice", () => {
+    const CAMERA =
+      "Seen from above, your front photo may not sit right in this setting; set the camera to eye level.";
+    const ONE_K =
+      "This model makes the setting at 1K; your product will be sharper on a 2K model.";
+    const times = (markup: string, words: string) =>
+      markup.split(words).length - 1;
+    const ahead = [CAMERA, ONE_K];
+    const failed = view({ state: "failed", ahead });
+    // A landed one already says the 1K line of its own.
+    const landed = { ...FOUND, lines: [...FOUND.lines, ONE_K], ahead };
+    for (const setting of [failed, landed]) {
+      const markup = draw(setting);
+      expect(times(markup, CAMERA)).toBe(1);
+      expect(times(markup, ONE_K)).toBe(1);
+      expect(elementOf(markup, "setting-etsy-hero-status")).not.toContain(
+        CAMERA,
+      );
+      expect(markup.indexOf(CAMERA)).toBeLessThan(
+        markup.indexOf('data-testid="setting-etsy-hero-make"'),
+      );
+    }
+    // With no button, there is no spend to warn of.
+    expect(times(draw({ ...failed, make: null }), CAMERA)).toBe(0);
+    const held = { lines: ["Cut it out first."], failed: false };
+    expect(times(draw({ ...failed, held }), CAMERA)).toBe(0);
+  });
+
   it("a refusal is announced as an alert", async () => {
     page.answer = {
       error: "The setting for this frame is already in the queue.",
@@ -345,6 +373,18 @@ describe("the setting's control, as drawn", () => {
     // As Tune prices a take: "≈ $0.19–0.27".
     expect(make.replace(/<!-- -->/g, "")).toContain("≈ $0.19–0.27");
     expect(draw(view({ make: null }))).not.toContain("setting-etsy-hero-make");
+  });
+
+  it("a price whose two ends round alike is said once", () => {
+    const priced = (typical: number, max: number) =>
+      elementOf(
+        draw(view({ price: { typical, max } })),
+        "setting-etsy-hero-make",
+      )
+        .replace(/<!-- -->/g, "")
+        .replace(/<[^>]+>/g, "");
+    expect(priced(0.191, 0.194)).toMatch(/≈ \$0\.19$/);
+    expect(priced(0.004, 0.004)).toMatch(/≈ \$0\.004$/);
   });
 
   it("the file holds no raw hex colour", () => {

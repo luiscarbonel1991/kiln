@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
 import type { KilnMessage } from "@/server/chat/messages";
 
 const mode = vi.hoisted(() => ({ mock: false }));
@@ -158,6 +159,31 @@ describe.skipIf(!enabled)("a suggestion for a scene (database)", async () => {
       said(id, [{ id: "u2", role: "user", parts: [] }]),
     );
     expect(later.c1).toMatchObject({ state: "in-place", offer: null });
+  });
+
+  it("a composed frame's idea can be applied, with no take", async () => {
+    const id = await start();
+    const composed =
+      '"Marketplace hero" is set to Composed: make its setting on the board, or set it to Generated.';
+    await saveRealism(id, { frames: { "etsy.hero": "composed" } });
+    expect(await standing(id)).toMatchObject({ state: "open", offer: null });
+    expect(
+      await applySceneChangeAction({ projectId: id, ...hero, ...change }),
+    ).toBeUndefined();
+    // The dial is the reason, with no key in reach and with the mock alike.
+    for (const mock of [false, true]) {
+      mode.mock = mock;
+      const now = await standing(id);
+      expect(now).toMatchObject({ state: "in-place" });
+      expect(now.offer).toMatchObject({
+        next: null,
+        refusal: composed,
+        providers: false,
+      });
+    }
+    // Set back to Generated, its take is offered again.
+    await saveRealism(id, { frames: { "etsy.hero": null } });
+    expect((await standing(id)).offer?.next?.max).toBeGreaterThan(0);
   });
 
   it("knows when the scene's last take was made with it", async () => {

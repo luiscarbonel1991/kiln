@@ -360,7 +360,7 @@ with `-H 0.0.0.0` there and set `KILN_URL` to the address people open.
 | `DELETE /api/products/:id/colours/:key/swatch` | none | the same, with `swatchUrl: null` |
 | `GET /api/results` | none | every followed listing (`projectId`, `destinationId`, `listingUrl`, `liveOn`): the reads `due` today, each with its `window`, the `next` one, the `reads` taken, the `comparison` in words and the frames `changed` |
 | `GET /api/projects` | none | the projects that have frames (`id`, `name`, `type`, `phase`, `updatedAt`), newest first |
-| `GET /api/projects/:id/frames` | none | each frame as the board shows it: `frame` (`etsy.hero`), `label`, `fill`, `aspect`, `state`, `failed` and `error`, `output` (the take an approval approves), `approvedOutput`, `approvable`, `versionOf`, `ranOn` when its latest take moved down its route, and a scene's `look` (`colour`, `style`, `name`) for a product in more than one. 404 unknown project or one with no frames |
+| `GET /api/projects/:id/frames` | none | each frame as the board shows it: `frame` (`etsy.hero`), `label`, `fill`, `aspect`, `state`, `failed` and `error`, `output` (the take an approval approves), `approvedOutput`, `approvable`, `versionOf`, `ranOn` when its latest take moved down its route, a scene's `realism` (`composed` or `generated`: how its next take is made) and its `look` (`colour`, `style`, `name`) for a product in more than one. 404 unknown project or one with no frames |
 | `PUT /api/projects/:id/frames/:destinationId/:slotKey/approval` | optionally `{ "output": "<url>" }`, the take you checked | the `frame` after its approval. 404 unknown project or frame, 409 a newer take landed since the one you checked, 422 a frame that takes no approval (an exact frame, the maker's photo, a shared frame, no finished take) |
 | `DELETE /api/projects/:id/frames/:destinationId/:slotKey/approval` | none | the `frame`, its approval withdrawn |
 | `PUT /api/projects/:id/results/:destinationId/:read` | `{ visits, views, favourites, orders, revenue, searchVisits }` (any of them), optionally `from`, `to`, `source`, `readOn` | the read kept (`:read` is `before`, `day14` or `day30`; its window and today by default, source "API"). 400 not JSON, 404 unknown project, destination or read, 422 a read Kiln cannot keep |
@@ -474,7 +474,7 @@ message to `/api/mcp` with `KILN_URL` and `KILN_TOKEN`:
 |---|---|
 | Products | `list_products`, `import_products` (a product package), `review_product` (paid) |
 | Projects | `plan_project` (the frames it would start with and the look it shows; nothing saved), `create_project` (free, in a colour and style), `add_reference` (the product's photo as base64, for a product Kiln cannot draw for free), `deliver` (a destination's zip; publishing stays the maker's) |
-| The board | `list_projects`, `get_frames`, `view_frame` (the take as an image), `approve_frame`, `unapprove_frame`, `reject_frame` (a reason: top, small, busy, dark, harsh, which moves a knob as the board's chips do), `tune_frame` (any of a scene's knobs, its place, and its colour and style, as Tune does; free), `switch_frame` (a frame off or back on; free), `make_stills_video` (a video frame's free stills in motion) |
+| The board | `list_projects`, `get_frames` (each scene's `realism` too), `view_frame` (the take as an image), `approve_frame`, `unapprove_frame`, `reject_frame` (a reason: top, small, busy, dark, harsh, which moves a knob as the board's chips do), `tune_frame` (any of a scene's knobs, its place, and its colour and style, as Tune does; free), `switch_frame` (a frame off or back on; free), `make_stills_video` (a video frame's free stills in motion) |
 | Designs | `list_designs`, `get_design` (each drawing's state, line art and vector, and the link where the maker makes a vector into a product), `view_design` (a drawing's line art, or its vector rendered), `vectorize` (free: outline or centerline, detail fine, balanced or clean; kept as the drawing's vector) |
 | Paid work | `quote`, then `generate`, `draw` (a design's line art, through the queue), `write_listing` or `review_product` with its id |
 | Selling | `get_listing` (the listing's fields, who wrote each, its problems and tag ideas), `edit_listing` (free; a field the maker wrote only with `overwriteMakerText`, after asking), `save_brief`, `list_results`, `save_read`, `best_sellers`, `watched_shops`, `find_shops`, `shop_favourites` (Etsy's API, read-only), `list_drafts`, `get_draft` (the shop's drafts, read-only) |
@@ -485,6 +485,10 @@ message to `/api/mcp` with `KILN_URL` and `KILN_TOKEN`:
   when it expires (30 minutes) and whether this token may spend. The paid tool takes
   only the quote's id and runs what was quoted, once; if the estimate rose since, it
   refuses ("quote again"). The cap rules every attempt, as on the board.
+- **A frame set to Composed is the maker's.** Its take is their own photo laid on a
+  generated setting, made on the board; no tool makes one or changes the choice. `quote`
+  leaves those frames out and lists them in `composed`; naming one refuses, and so does
+  `generate` when the frame was set to Composed after its quote.
 - **A token spends only when the maker lets it**: Settings → Access tokens, May spend
   (off by default). Without it, `quote` answers and the paid tool refuses. The MCP
   client asks its person before each call; tell them the quote first.
@@ -977,6 +981,15 @@ Kiln refuses: `missing` (no marker), `two` (a second magenta shape) or `edge`
 ```bash
 KILN_MOCK_MARKER=two pnpm dev:mock
 ```
+
+*Realism.* Each scene's panel starts with how its next take is made: **Generated**, drawn
+by the model, or **Composed**, the maker's own photo mounted on a setting. Turning it is
+free and leaves the take on show alone. Composed needs a frame set in a place, a product
+made from a photo and cut-outs on; every project starts on Generated, and "Use on every
+frame" sets the project's own. A composed frame's panel leads one step at a time: cut the
+photo out (free), make the setting (paid), mount the photo (free), approve. The queue
+refuses a drawn take of it, so the batch leaves it out and says how many it left. Its
+model picker prices each model at 2K, as a setting is asked for.
 
 ## Optional modules
 

@@ -26,6 +26,7 @@ import {
   parseSettingCardId,
   type SlotRef,
   settingRefusal,
+  takeRefusal,
 } from "@/domain/plan";
 import type { CardSpend } from "@/domain/project-cost";
 import { readTakeCheck, type TakeCheck } from "@/domain/qc";
@@ -278,6 +279,13 @@ export async function enqueueBatch(input: {
           "not-in-plan",
           "Only the scenes switched on in the plan can be generated.",
         );
+      }
+      // The estimate read the plan before this lock: a dial turned since, a
+      // page left open or an old quote is caught here, and nothing of the
+      // batch is queued.
+      for (const j of frames) {
+        const refusal = takeRefusal(plan.data, j.cardId);
+        if (refusal) throw new QueueRefusal("not-in-plan", refusal);
       }
     }
     const busy = new Set(
@@ -972,9 +980,11 @@ export async function projectGenerationState(
       provider: string | null;
       route: unknown;
       test: boolean | null;
+      outputUrl: string | null;
     }[]
   >`
     SELECT DISTINCT ON ("cardId") "cardId", "status", "attempt", "error", "route",
+           "outputUrl",
            "request" #>> '{model,provider}' AS "provider",
            ("request" ->> 'test') = 'true' AS "test"
     FROM "GenerationJob"
@@ -994,6 +1004,40 @@ export async function projectGenerationState(
     where: { projectId, project: { makerId: maker.id } },
     select: { cardId: true, status: true, outputs: true, vectorUrl: true },
   });
+  // Another picture stands where a job's own would (one mounted on the
+  // frame): what is said of the job's picture is not true of it. A job that
+  // left none is compared with the frame's mounts instead.
+  const shown = new Map(
+    cards.map((c) => [
+      c.cardId,
+      Array.isArray(c.outputs) ? c.outputs[0] : undefined,
+    ]),
+  );
+  const ended = latest.flatMap((j) => {
+    const output = shown.get(j.cardId);
+    return !ACTIVE_JOB_STATUSES.includes(j.status) &&
+      j.status !== "done" &&
+      typeof output === "string" &&
+      ranOn(readJobRoute(j.route))
+      ? [output]
+      : [];
+  });
+  const mounts =
+    ended.length === 0
+      ? []
+      : await db.productMount.findMany({
+          where: { makerId: maker.id, projectId, outputUrl: { in: ended } },
+          select: { outputUrl: true },
+        });
+  const replaced = (j: (typeof latest)[number]) => {
+    const output = shown.get(j.cardId);
+    if (output === undefined) return false;
+    if (j.status === "done") return output !== j.outputUrl;
+    return (
+      !ACTIVE_JOB_STATUSES.includes(j.status) &&
+      mounts.some((m) => m.outputUrl === output)
+    );
+  };
   const waiting = await db.generationJob.findMany({
     where: {
       projectId,
@@ -1033,9 +1077,11 @@ export async function projectGenerationState(
           ...(j.error && j.status === "failed"
             ? { error: failure(j.error, j.provider) }
             : {}),
-          ...withRanOn(j.route),
+          ...(replaced(j) ? {} : withRanOn(j.route)),
           // Its take is a test take (low quality, never approved).
-          ...(j.test && j.status === "done" ? { test: true } : {}),
+          ...(j.test && j.status === "done" && !replaced(j)
+            ? { test: true }
+            : {}),
         },
       ]),
     ),

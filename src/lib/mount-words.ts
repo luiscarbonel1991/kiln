@@ -6,6 +6,7 @@
 
 import {
   COVERING_FILL_BELOW,
+  FIRST_CHOICES,
   type MountChoices,
   type MountFront,
   type MountLight,
@@ -17,10 +18,13 @@ import type { SettingState } from "@/lib/setting-words";
 export const MOUNT_TITLE = "Your product on it";
 export const MOUNT_INTRO =
   "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.";
+// The same at a composed frame's foot, where nothing yet says a setting landed.
+export const MOUNT_READY =
+  "Your setting is ready. Kiln lays your own photo on it at its real size, matches the light and adds a contact shadow. Free.";
 export const MOUNT_START = "Mount my product";
 export const MOUNTING = "Mounting your product…";
 export const MOUNTED = "Your product is mounted: it is this frame's take now.";
-const REPLACES = "It replaces this frame's take.";
+export const MOUNT_REPLACES = "It replaces this frame's take.";
 const REPLACES_APPROVED =
   "It replaces this frame's approved take; you approve the new one.";
 
@@ -38,6 +42,15 @@ export const MOUNT_SIZE_CHANGED =
   "Your product's size changed since this setting was made; make another setting.";
 export const mountShapeWords = (size: string) =>
   `The marker came out a different shape from your product (${size}), so your product would not fit it. Make another setting.`;
+
+// Why the setting's marker cannot take this photo.
+export function mountRefusalWords(
+  refusal: "angle" | "shape" | "size",
+  size: string,
+): string {
+  if (refusal === "angle") return MOUNT_ANGLE;
+  return refusal === "shape" ? mountShapeWords(size) : MOUNT_SIZE_CHANGED;
+}
 
 function warningWords(warning: MountWarning, size: string): string {
   switch (warning) {
@@ -76,6 +89,20 @@ export interface MountView {
   // In hundredths, whole numbers: a step never drifts off the 0.01 grid.
   nudge: { dx: number; dy: number; size: number };
   warnings: string[];
+}
+
+// What a mount is asked for with: the section's own choices, or the one that
+// changes. The nudge is sent in the marker's units.
+export function mountRequest(
+  view: Pick<MountView, "nudge" | "front" | "light"> | null,
+  change: Partial<Pick<MountView, "nudge" | "front" | "light">> = {},
+): MountChoices {
+  const { dx, dy, size } = change.nudge ?? view?.nudge ?? FIRST_CHOICES.nudge;
+  return {
+    nudge: { dx: dx / 100, dy: dy / 100, size: size / 100 },
+    front: change.front ?? view?.front ?? FIRST_CHOICES.front,
+    light: change.light ?? view?.light ?? FIRST_CHOICES.light,
+  };
 }
 
 export function mountSection(input: {
@@ -159,13 +186,7 @@ export function mountSection(input: {
     return {
       ...view,
       state: "refused",
-      lines: [
-        input.refusal === "angle"
-          ? MOUNT_ANGLE
-          : input.refusal === "shape"
-            ? mountShapeWords(input.size)
-            : MOUNT_SIZE_CHANGED,
-      ],
+      lines: [mountRefusalWords(input.refusal, input.size)],
     };
   }
   if (input.frameBusy) {
@@ -194,7 +215,7 @@ export function mountSection(input: {
       input.take === "approved"
         ? REPLACES_APPROVED
         : input.take === "take"
-          ? REPLACES
+          ? MOUNT_REPLACES
           : null,
   };
 }

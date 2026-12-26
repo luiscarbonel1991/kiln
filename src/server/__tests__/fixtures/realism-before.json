@@ -1,0 +1,633 @@
+{
+  "plan": {
+    "destinations": [
+      {
+        "destinationId": "etsy",
+        "shotListId": "etsy-listing",
+        "slots": [
+          {
+            "key": "hero",
+            "label": "Marketplace hero",
+            "purpose": "Win the click: the product clear at a glance, on a plain backdrop or in its place.",
+            "aspect": "1:1",
+            "fill": "scene",
+            "composition": "the product centered at a slight three-quarter angle",
+            "knobs": {
+              "setting": "sweep",
+              "camera": "any",
+              "distance": "close",
+              "light": "studio",
+              "shadow": "soft"
+            }
+          },
+          {
+            "key": "in-use",
+            "label": "In-use mockup",
+            "purpose": "Show it where the customer actually uses it, product still the hero.",
+            "aspect": "4:5",
+            "fill": "scene",
+            "scene": "in use at {use}, doing its job",
+            "composition": "the product sharp and unmistakably the hero",
+            "knobs": {
+              "camera": "eye",
+              "distance": "medium",
+              "light": "window",
+              "shadow": "any",
+              "props": "few"
+            },
+            "role": "in-use"
+          },
+          {
+            "key": "size",
+            "label": "Size & spec",
+            "purpose": "The real dimensions, material and finish, drawn to scale from the spec.",
+            "aspect": "1:1",
+            "fill": "exact",
+            "exact": "size-spec"
+          },
+          {
+            "key": "scale",
+            "label": "Scale & size",
+            "purpose": "Drawn to scale beside an everyday object, so buyers know exactly what they get.",
+            "aspect": "1:1",
+            "fill": "exact",
+            "exact": "scale"
+          },
+          {
+            "key": "lifestyle",
+            "label": "Lifestyle scene",
+            "purpose": "Place it in an aspirational styled setting that sells the feeling.",
+            "aspect": "4:5",
+            "fill": "scene",
+            "scene": "an aspirational, lived-in setting at {use} that sells the feeling",
+            "composition": "the product the clear focal point",
+            "knobs": {
+              "camera": "any",
+              "distance": "wide",
+              "light": "warm",
+              "shadow": "any",
+              "props": "styled"
+            }
+          },
+          {
+            "key": "detail",
+            "label": "Material detail",
+            "purpose": "Macro on texture and finish to prove craft and justify the price.",
+            "aspect": "4:5",
+            "fill": "scene",
+            "scene": "a macro close-up of the material and its finish, nothing else in the frame",
+            "composition": "a tight macro crop on the finish, {surface}, shallow depth of field; any words on the product whole inside the frame with a margin around them, never cut at the frame's edge",
+            "lighting": "raking side light that reveals the texture",
+            "role": "detail"
+          },
+          {
+            "key": "gift",
+            "label": "Packaging / gift",
+            "purpose": "Show it gift-ready to trigger Etsy gift-buying.",
+            "aspect": "4:5",
+            "fill": "scene",
+            "scene": "gift-ready: the product with gift packaging (a box, tissue paper, a ribbon or a gift tag) on a simple surface",
+            "composition": "the product and its packaging arranged together, the product in front and unmistakable",
+            "knobs": {
+              "camera": "any",
+              "distance": "any",
+              "light": "window"
+            }
+          },
+          {
+            "key": "video",
+            "label": "Listing video",
+            "purpose": "Bring an approved scene to life: the listing's video, 5-15 s, the product exactly as photographed.",
+            "aspect": "9:16",
+            "fill": "video"
+          }
+        ]
+      },
+      {
+        "destinationId": "instagram",
+        "shotListId": "instagram-carousel",
+        "slots": [
+          {
+            "key": "hook",
+            "label": "Hook",
+            "purpose": "Stop the scroll in the first second; the headline sits on it.",
+            "aspect": "4:5",
+            "fill": "scene",
+            "textTemplate": "{product.hook}",
+            "scene": "the product at {use}, styled and inviting, its whole face and design in clear view: any object of the scene sits beside it, never on top of it or covering it",
+            "composition": "the product centered low in the frame and seen from above at a slight angle, clean calm space across the top for a short headline",
+            "lighting": "warm, soft light"
+          },
+          {
+            "key": "in-place",
+            "label": "Product in place",
+            "purpose": "Show it where it lives, product still the hero.",
+            "aspect": "4:5",
+            "fill": "shared",
+            "versionOf": "etsy.in-use",
+            "role": "in-use"
+          },
+          {
+            "key": "detail",
+            "label": "Detail",
+            "purpose": "A close look at the finish that proves the craft.",
+            "aspect": "4:5",
+            "fill": "shared",
+            "versionOf": "etsy.detail",
+            "role": "detail"
+          },
+          {
+            "key": "cta",
+            "label": "Call to action",
+            "purpose": "Point to the shop.",
+            "aspect": "4:5",
+            "fill": "exact",
+            "exact": "text-card",
+            "textTemplate": "{product.cta}"
+          },
+          {
+            "key": "story",
+            "label": "Story",
+            "purpose": "The hook as a full-screen story, its headline below the top bar.",
+            "aspect": "9:16",
+            "fill": "scene",
+            "textTemplate": "{product.hook}",
+            "versionOf": "instagram.hook",
+            "standalone": true
+          },
+          {
+            "key": "post",
+            "label": "Square post",
+            "purpose": "The product in place as a single square post for the feed.",
+            "aspect": "1:1",
+            "fill": "scene",
+            "versionOf": "etsy.in-use",
+            "standalone": true
+          }
+        ]
+      }
+    ]
+  },
+  "waiting": [
+    "etsy.hero",
+    "etsy.in-use",
+    "etsy.lifestyle",
+    "etsy.detail",
+    "etsy.gift",
+    "instagram.hook"
+  ],
+  "batch": {
+    "cards": [
+      {
+        "cardId": "etsy.hero",
+        "request": {
+          "kind": "image",
+          "masterAssetUrl": "https://stub.local/plaque.png",
+          "prompt": "Professional e-commerce product photograph — \"Marketplace hero\". Take the EXACT product from the reference image — identical shape, engraving, text, label, finish and color — and place it in a completely NEW scene. Replace the original background, surface and setting ENTIRELY; keep ONLY the product unchanged. Product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the master image; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Scene: a clean seamless sweep in a soft neutral tone, no props. Composition: the product centered at a slight three-quarter angle, framed close, filling most of the frame. Lighting: soft, even studio light, a soft contact shadow. Mood: clean and true to the product. Color palette: #E3C9A0. Photorealistic, sharp, high detail. No text, captions, watermarks or graphic overlays. Props and background carry no logos, brand marks or readable lettering; the product's own wording stays exactly as in the reference.",
+          "imageInputs": [],
+          "negative": "text overlay, watermark, raised lettering, shadows under the lettering",
+          "model": {
+            "provider": "openai",
+            "model": "gpt-image-2",
+            "aspect": "1:1",
+            "guidance": 7.5,
+            "strength": 0.65,
+            "quality": "medium",
+            "size": "2k"
+          },
+          "look": {
+            "provider": "openai",
+            "model": "gpt-6.1-sol"
+          }
+        },
+        "typicalMicros": 123000,
+        "maxMicros": 148000,
+        "next": []
+      },
+      {
+        "cardId": "etsy.in-use",
+        "request": {
+          "kind": "image",
+          "masterAssetUrl": "https://stub.local/plaque.png",
+          "prompt": "Professional e-commerce product photograph — \"In-use mockup\". Take the EXACT product from the reference image — identical shape, engraving, text, label, finish and color — and place it in a completely NEW scene. Replace the original background, surface and setting ENTIRELY; keep ONLY the product unchanged. Product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the master image; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Scene: in use at beside a front door, doing its job, one or two everyday objects that belong there, beside it and never in front of it. Composition: eye level or slightly above, the product sharp and unmistakably the hero, a medium shot, its surroundings readable; the product true to its real size: 5 x 3 in, about 1/7 as wide as the door; never enlarged beyond its real size: frame closer to it instead, so its text and design still read; its light face set against a darker background, so it stands out; everything around it plain and unbranded. Lighting: natural window light. Mood: clean and true to the product. Color palette: #E3C9A0. Photorealistic, sharp, high detail. No text, captions, watermarks or graphic overlays. Props and background carry no logos, brand marks or readable lettering; the product's own wording stays exactly as in the reference.",
+          "imageInputs": [],
+          "negative": "text overlay, watermark, raised lettering, shadows under the lettering",
+          "model": {
+            "provider": "openai",
+            "model": "gpt-image-2",
+            "aspect": "4:5",
+            "guidance": 7.5,
+            "strength": 0.65,
+            "quality": "medium",
+            "size": "2k"
+          },
+          "look": {
+            "provider": "openai",
+            "model": "gpt-6.1-sol"
+          }
+        },
+        "typicalMicros": 87200,
+        "maxMicros": 112200,
+        "next": []
+      },
+      {
+        "cardId": "etsy.lifestyle",
+        "request": {
+          "kind": "image",
+          "masterAssetUrl": "https://stub.local/plaque.png",
+          "prompt": "Professional e-commerce product photograph — \"Lifestyle scene\". Take the EXACT product from the reference image — identical shape, engraving, text, label, finish and color — and place it in a completely NEW scene. Replace the original background, surface and setting ENTIRELY; keep ONLY the product unchanged. Product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the master image; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Scene: an aspirational, lived-in setting at a home office desk that sells the feeling, styled with a few chosen props, all secondary to the product. Composition: the product the clear focal point, a wider shot with room around it; the product true to its real size (5 x 3 in, about the size of a phone) against every object around it; never enlarged beyond its real size, even in a wider shot, its design still recognizable; its light face set against a darker background, so it stands out; everything around it plain and unbranded. Lighting: warm natural light. Mood: clean and true to the product. Color palette: #E3C9A0. Photorealistic, sharp, high detail. No text, captions, watermarks or graphic overlays. Props and background carry no logos, brand marks or readable lettering; the product's own wording stays exactly as in the reference.",
+          "imageInputs": [],
+          "negative": "text overlay, watermark, raised lettering, shadows under the lettering",
+          "model": {
+            "provider": "openai",
+            "model": "gpt-image-2",
+            "aspect": "4:5",
+            "guidance": 7.5,
+            "strength": 0.65,
+            "quality": "medium",
+            "size": "2k"
+          },
+          "look": {
+            "provider": "openai",
+            "model": "gpt-6.1-sol"
+          }
+        },
+        "typicalMicros": 87200,
+        "maxMicros": 112200,
+        "next": []
+      },
+      {
+        "cardId": "etsy.detail",
+        "request": {
+          "kind": "image",
+          "masterAssetUrl": "https://stub.local/plaque.png",
+          "prompt": "Professional e-commerce product photograph — \"Material detail\". Take the EXACT product from the reference image — identical shape, engraving, text, label, finish and color — and place it in a completely NEW scene. Replace the original background, surface and setting ENTIRELY; keep ONLY the product unchanged. Product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the master image; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Scene: a macro close-up of the material and its finish, nothing else in the frame. Composition: a tight macro crop on the finish, seen nearly straight on, the engraving flush with the face, its textured cut surface catching the light, shallow depth of field; any words on the product whole inside the frame with a margin around them, never cut at the frame's edge. Lighting: raking side light that reveals the texture. Mood: clean and true to the product. Color palette: #E3C9A0. Photorealistic, sharp, high detail. No text, captions, watermarks or graphic overlays. Props and background carry no logos, brand marks or readable lettering; the product's own wording stays exactly as in the reference.",
+          "imageInputs": [],
+          "negative": "text overlay, watermark, raised lettering, shadows under the lettering",
+          "model": {
+            "provider": "openai",
+            "model": "gpt-image-2",
+            "aspect": "4:5",
+            "guidance": 7.5,
+            "strength": 0.65,
+            "quality": "medium",
+            "size": "2k"
+          },
+          "look": {
+            "provider": "openai",
+            "model": "gpt-6.1-sol"
+          }
+        },
+        "typicalMicros": 87200,
+        "maxMicros": 112200,
+        "next": []
+      },
+      {
+        "cardId": "etsy.gift",
+        "request": {
+          "kind": "image",
+          "masterAssetUrl": "https://stub.local/plaque.png",
+          "prompt": "Professional e-commerce product photograph — \"Packaging / gift\". Take the EXACT product from the reference image — identical shape, engraving, text, label, finish and color — and place it in a completely NEW scene. Replace the original background, surface and setting ENTIRELY; keep ONLY the product unchanged. Product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the master image; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Scene: gift-ready: the product with gift packaging (a box, tissue paper, a ribbon or a gift tag) on a simple surface. Composition: the product and its packaging arranged together, the product in front and unmistakable. Lighting: natural window light. Mood: clean and true to the product. Color palette: #E3C9A0. Photorealistic, sharp, high detail. No text, captions, watermarks or graphic overlays. Props and background carry no logos, brand marks or readable lettering; the product's own wording stays exactly as in the reference.",
+          "imageInputs": [],
+          "negative": "text overlay, watermark, raised lettering, shadows under the lettering",
+          "model": {
+            "provider": "openai",
+            "model": "gpt-image-2",
+            "aspect": "4:5",
+            "guidance": 7.5,
+            "strength": 0.65,
+            "quality": "medium",
+            "size": "2k"
+          },
+          "look": {
+            "provider": "openai",
+            "model": "gpt-6.1-sol"
+          }
+        },
+        "typicalMicros": 87200,
+        "maxMicros": 112200,
+        "next": []
+      },
+      {
+        "cardId": "instagram.hook",
+        "request": {
+          "kind": "image",
+          "masterAssetUrl": "https://stub.local/plaque.png",
+          "prompt": "Professional e-commerce product photograph — \"Hook\". Take the EXACT product from the reference image — identical shape, engraving, text, label, finish and color — and place it in a completely NEW scene. Replace the original background, surface and setting ENTIRELY; keep ONLY the product unchanged. Product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the master image; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Scene: the product at beside a front door, styled and inviting, its whole face and design in clear view: any object of the scene sits beside it, never on top of it or covering it. Composition: the product centered low in the frame and seen from above at a slight angle, clean calm space across the top for a short headline; the product true to its real size: 5 x 3 in, about 1/7 as wide as the door; never enlarged beyond its real size: frame closer to it instead, so its text and design still read; its light face set against a darker background, so it stands out; everything around it plain and unbranded. Lighting: warm, soft light. Mood: clean and true to the product. Color palette: #E3C9A0. Photorealistic, sharp, high detail. No text, captions, watermarks or graphic overlays. Props and background carry no logos, brand marks or readable lettering; the product's own wording stays exactly as in the reference.",
+          "imageInputs": [],
+          "negative": "clutter, busy background, raised lettering, shadows under the lettering",
+          "model": {
+            "provider": "openai",
+            "model": "gpt-image-2",
+            "aspect": "4:5",
+            "guidance": 7.5,
+            "strength": 0.65,
+            "quality": "medium",
+            "size": "1k"
+          },
+          "look": {
+            "provider": "openai",
+            "model": "gpt-6.1-sol"
+          }
+        },
+        "typicalMicros": 61300,
+        "maxMicros": 86300,
+        "next": []
+      }
+    ],
+    "models": [
+      {
+        "provider": "openai",
+        "model": "gpt-image-2",
+        "label": "GPT Image 2",
+        "quality": "medium",
+        "resolution": "2K",
+        "count": 5
+      },
+      {
+        "provider": "openai",
+        "model": "gpt-image-2",
+        "label": "GPT Image 2",
+        "quality": "medium",
+        "resolution": null,
+        "count": 1
+      }
+    ],
+    "model": "openai gpt-image-2 medium 2K ×5, openai gpt-image-2 medium ×1",
+    "fallbacks": [],
+    "look": {
+      "label": "GPT-6.1 Sol",
+      "count": 6
+    }
+  },
+  "quotes": {
+    "etsy.hero": {
+      "typicalMicros": 123000,
+      "maxMicros": 148000
+    },
+    "etsy.in-use": {
+      "typicalMicros": 87200,
+      "maxMicros": 112200
+    },
+    "etsy.lifestyle": {
+      "typicalMicros": 87200,
+      "maxMicros": 112200
+    },
+    "etsy.detail": {
+      "typicalMicros": 87200,
+      "maxMicros": 112200
+    },
+    "etsy.gift": {
+      "typicalMicros": 87200,
+      "maxMicros": 112200
+    },
+    "instagram.hook": {
+      "typicalMicros": 61300,
+      "maxMicros": 86300
+    }
+  },
+  "test": [
+    {
+      "cardId": "etsy.hero",
+      "request": {
+        "kind": "image",
+        "masterAssetUrl": "https://stub.local/plaque.png",
+        "prompt": "Professional e-commerce product photograph — \"Marketplace hero\". Take the EXACT product from the reference image — identical shape, engraving, text, label, finish and color — and place it in a completely NEW scene. Replace the original background, surface and setting ENTIRELY; keep ONLY the product unchanged. Product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the master image; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Scene: a clean seamless sweep in a soft neutral tone, no props. Composition: the product centered at a slight three-quarter angle, framed close, filling most of the frame. Lighting: soft, even studio light, a soft contact shadow. Mood: clean and true to the product. Color palette: #E3C9A0. Photorealistic, sharp, high detail. No text, captions, watermarks or graphic overlays. Props and background carry no logos, brand marks or readable lettering; the product's own wording stays exactly as in the reference.",
+        "imageInputs": [],
+        "negative": "text overlay, watermark, raised lettering, shadows under the lettering",
+        "model": {
+          "provider": "openai",
+          "model": "gpt-image-2",
+          "aspect": "1:1",
+          "guidance": 7.5,
+          "strength": 0.65,
+          "quality": "low",
+          "size": "1k"
+        },
+        "test": true
+      },
+      "typicalMicros": 16000,
+      "maxMicros": 26000,
+      "next": []
+    }
+  ],
+  "settings": [
+    {
+      "cardId": "setting:etsy.hero",
+      "request": {
+        "kind": "setting",
+        "prompt": "A real photograph of a place, with nothing placed in it but one marker: a clean seamless sweep in a soft neutral tone, no props. Composition: the product centered at a slight three-quarter angle, framed close, filling most of the frame. Lighting: soft, even studio light, a soft contact shadow. Nothing else in the scene is magenta or pink. Photorealistic, natural, sharp.",
+        "negative": "text, letters, numbers, logos, labels, watermarks, people, hands, any other magenta or pink object",
+        "model": {
+          "provider": "openai",
+          "model": "gpt-image-2",
+          "aspect": "1:1",
+          "guidance": 7.5,
+          "strength": 0.65,
+          "quality": "medium",
+          "size": "2k"
+        },
+        "marker": {
+          "colour": "#ff00ff",
+          "colourName": "magenta",
+          "size": {
+            "w": 5,
+            "h": 3,
+            "d": 0.25,
+            "unit": "in"
+          },
+          "shape": "rounded rectangle plaque",
+          "view": "front",
+          "camera": "any",
+          "distance": "close",
+          "place": null
+        }
+      },
+      "typicalMicros": 117000,
+      "maxMicros": 127000,
+      "next": []
+    },
+    {
+      "cardId": "setting:etsy.in-use",
+      "request": {
+        "kind": "setting",
+        "prompt": "A real photograph of a place, with nothing placed in it but one marker: in use at beside a front door, doing its job, one or two everyday objects that belong there, beside it and never in front of it. Composition: eye level or slightly above, the product sharp and unmistakably the hero, a medium shot, its surroundings readable; one plain, blank, flat rounded rectangle plaque piece in solid matte magenta, 5 x 3 in, 1/4 in thick, set or mounted where the product goes and facing the camera squarely, completely blank: no text, no symbol, no screws; its size about 1/7 as wide as the door; everything around it plain and unbranded. Lighting: natural window light. Nothing else in the scene is magenta or pink. Photorealistic, natural, sharp.",
+        "negative": "text, letters, numbers, logos, labels, watermarks, people, hands, any other magenta or pink object",
+        "model": {
+          "provider": "openai",
+          "model": "gpt-image-2",
+          "aspect": "4:5",
+          "guidance": 7.5,
+          "strength": 0.65,
+          "quality": "medium",
+          "size": "2k"
+        },
+        "marker": {
+          "colour": "#ff00ff",
+          "colourName": "magenta",
+          "size": {
+            "w": 5,
+            "h": 3,
+            "d": 0.25,
+            "unit": "in"
+          },
+          "shape": "rounded rectangle plaque",
+          "view": "front",
+          "camera": "eye",
+          "distance": "medium",
+          "place": "beside a front door"
+        }
+      },
+      "typicalMicros": 81200,
+      "maxMicros": 91200,
+      "next": []
+    },
+    {
+      "cardId": "setting:etsy.lifestyle",
+      "request": {
+        "kind": "setting",
+        "prompt": "A real photograph of a place, with nothing placed in it but one marker: an aspirational, lived-in setting at a home office desk that sells the feeling, styled with a few chosen props, all secondary to the product. Composition: the product the clear focal point, a wider shot with room around it; one plain, blank, flat rounded rectangle plaque piece in solid matte magenta, 5 x 3 in, 1/4 in thick, set or mounted where the product goes and facing the camera squarely, completely blank: no text, no symbol, no screws; its size (about the size of a phone) against every object around it; everything around it plain and unbranded. Lighting: warm natural light. Nothing else in the scene is magenta or pink. Photorealistic, natural, sharp.",
+        "negative": "text, letters, numbers, logos, labels, watermarks, people, hands, any other magenta or pink object",
+        "model": {
+          "provider": "openai",
+          "model": "gpt-image-2",
+          "aspect": "4:5",
+          "guidance": 7.5,
+          "strength": 0.65,
+          "quality": "medium",
+          "size": "2k"
+        },
+        "marker": {
+          "colour": "#ff00ff",
+          "colourName": "magenta",
+          "size": {
+            "w": 5,
+            "h": 3,
+            "d": 0.25,
+            "unit": "in"
+          },
+          "shape": "rounded rectangle plaque",
+          "view": "front",
+          "camera": "any",
+          "distance": "wide",
+          "place": "a home office desk"
+        }
+      },
+      "typicalMicros": 81200,
+      "maxMicros": 91200,
+      "next": []
+    },
+    {
+      "cardId": "setting:instagram.hook",
+      "request": {
+        "kind": "setting",
+        "prompt": "A real photograph of a place, with nothing placed in it but one marker: the product at beside a front door, styled and inviting, its whole face and design in clear view: any object of the scene sits beside it, never on top of it or covering it. Composition: the product centered low in the frame and seen from above at a slight angle, clean calm space across the top for a short headline; one plain, blank, flat rounded rectangle plaque piece in solid matte magenta, 5 x 3 in, 1/4 in thick, set or mounted where the product goes and facing the camera squarely, completely blank: no text, no symbol, no screws; its size about 1/7 as wide as the door; everything around it plain and unbranded. Lighting: warm, soft light. Nothing else in the scene is magenta or pink. Photorealistic, natural, sharp.",
+        "negative": "text, letters, numbers, logos, labels, watermarks, people, hands, any other magenta or pink object",
+        "model": {
+          "provider": "openai",
+          "model": "gpt-image-2",
+          "aspect": "4:5",
+          "guidance": 7.5,
+          "strength": 0.65,
+          "quality": "medium",
+          "size": "2k"
+        },
+        "marker": {
+          "colour": "#ff00ff",
+          "colourName": "magenta",
+          "size": {
+            "w": 5,
+            "h": 3,
+            "d": 0.25,
+            "unit": "in"
+          },
+          "shape": "rounded rectangle plaque",
+          "view": "front",
+          "camera": null,
+          "distance": null,
+          "place": "beside a front door"
+        }
+      },
+      "typicalMicros": 81200,
+      "maxMicros": 91200,
+      "next": []
+    }
+  ],
+  "fromApproved": [
+    {
+      "cardId": "etsy.video",
+      "request": {
+        "kind": "video",
+        "startFrameUrl": "https://stub.local/cards/etsy-hero.png",
+        "prompt": "Product video: animate the start frame, a photograph of the product. The product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the start frame; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. The scene stays the start frame's: a clean seamless sweep in a soft neutral tone, no props. Keep the product exactly as in the start frame: its shape, proportions, every letter of its wording, its colours and finish. It does not move, bend, flicker or morph; only the camera and the light move. Everything around the product keeps its place, shape and markings; nothing new appears. Add no text, captions, logos, people or new objects. Never: raised lettering, shadows under the lettering. Photorealistic, steady, natural motion",
+        "motion": "a static camera; soft natural light slowly shifting across the scene",
+        "durationSec": 8,
+        "negative": "raised lettering, shadows under the lettering, text, captions, logos, watermarks, people, hands, speech, music",
+        "model": {
+          "provider": "google",
+          "model": "gemini-omni-1.2-flash",
+          "aspect": "9:16",
+          "guidance": 7.5,
+          "strength": 0.65,
+          "quality": "medium",
+          "resolution": "720p"
+        }
+      },
+      "typicalMicros": 566000,
+      "maxMicros": 566000,
+      "next": []
+    },
+    {
+      "cardId": "instagram.story",
+      "request": {
+        "kind": "image",
+        "masterAssetUrl": "https://stub.local/cards/instagram-hook.png",
+        "prompt": "Re-frame this photograph for a taller 9:16 frame: the same photograph, recomposed. The product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the photograph; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Keep the product exactly as it is in the photograph: its shape, proportions, every letter of its wording, its colours and finish, and keep it whole in the frame. Keep the same place, light, props and styling; extend the scene naturally where the new frame needs more room. Never crop into the product. Leave calm, clean space across the upper third, below the top edge, for a short headline. Add no text, captions, logos, people or new objects. Never: raised lettering, shadows under the lettering.",
+        "imageInputs": [],
+        "negative": "raised lettering, shadows under the lettering, text, captions, logos, watermarks, people, cropped product",
+        "model": {
+          "provider": "openai",
+          "model": "gpt-image-2",
+          "aspect": "9:16",
+          "guidance": 7.5,
+          "strength": 0.65,
+          "quality": "medium",
+          "size": "1k"
+        },
+        "look": {
+          "provider": "openai",
+          "model": "gpt-6.1-sol"
+        }
+      },
+      "typicalMicros": 53000,
+      "maxMicros": 78000,
+      "next": []
+    },
+    {
+      "cardId": "instagram.post",
+      "request": {
+        "kind": "image",
+        "masterAssetUrl": "https://stub.local/cards/etsy-in-use.png",
+        "prompt": "Re-frame this photograph for a square 1:1 frame: the same photograph, recomposed. The product: Hallway plaque: a 5 x 3 in rounded rectangle plaque in birch plywood; keep every letter, mark and proportion exactly as in the photograph; add nothing to the product itself (no other text, no logos, no people, no extra objects on the product); birch plywood, engraved detail cut into the face and flush with it, a slightly textured engraved surface, no relief above the face. Keep the product exactly as it is in the photograph: its shape, proportions, every letter of its wording, its colours and finish, and keep it whole in the frame. Keep the same place, light, props and styling; extend the scene naturally where the new frame needs more room. Never crop into the product. Add no text, captions, logos, people or new objects. Never: raised lettering, shadows under the lettering.",
+        "imageInputs": [],
+        "negative": "raised lettering, shadows under the lettering, text, captions, logos, watermarks, people, cropped product",
+        "model": {
+          "provider": "openai",
+          "model": "gpt-image-2",
+          "aspect": "1:1",
+          "guidance": 7.5,
+          "strength": 0.65,
+          "quality": "medium",
+          "size": "1k"
+        },
+        "look": {
+          "provider": "openai",
+          "model": "gpt-6.1-sol"
+        }
+      },
+      "typicalMicros": 69000,
+      "maxMicros": 94000,
+      "next": []
+    }
+  ]
+}

@@ -12,7 +12,7 @@ import { type SlotRef, settingRefusal, slotCardId } from "@/domain/plan";
 import { type Dimensions, Unit } from "@/domain/product";
 import { ACTIVE_JOB_STATUSES } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
-import { CUTOUTS_OFF } from "@/lib/cutout-words";
+import { CUT_OUT_FIRST, CUTOUTS_OFF } from "@/lib/cutout-words";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import {
   MOUNT_ANGLE,
@@ -194,9 +194,7 @@ async function mount(
   }
   const cutout = current.row;
   if (cutout?.status !== "done" || !cutout.maskUrl) {
-    throw new MountRefusal(
-      "Cut out your product's photo first, on its page; it is free.",
-    );
+    throw new MountRefusal(CUT_OUT_FIRST);
   }
   const cardId = slotCardId(ref.destinationId, ref.slotKey);
   const active = await db.generationJob.count({
