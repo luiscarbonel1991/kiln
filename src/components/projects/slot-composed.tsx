@@ -33,9 +33,8 @@ const RUNS = {
 } as const;
 
 // A Composed frame's next step, at the foot of its panel: what it is and the
-// one button for it. It stays in the page for as long as the frame is
-// Composed, whatever the step, so each sentence the board refreshes into is
-// announced.
+// one button for it. It is in the page, empty, on every frame that can be set
+// to Composed, so its first sentence is announced like each one after.
 export function SlotComposed({
   projectId,
   destinationId,
@@ -47,6 +46,7 @@ export function SlotComposed({
   projectId: string;
   destinationId: string;
   slotKey: string;
+  // NO_STEP while the frame is Generated.
   footer: ComposedFooter;
   productHref: string;
   // The setting's mount section, whose choices the mount is sent with.
@@ -60,6 +60,7 @@ export function SlotComposed({
   const frame = { projectId, destinationId, slotKey };
   const busy = pending || doing;
   const { action, price } = footer;
+  const empty = footer.lines.length === 0;
   const run = action && action !== "product" ? RUNS[action] : null;
 
   const ask = () => {
@@ -91,8 +92,12 @@ export function SlotComposed({
     });
   };
 
+  // A refusal goes with the step it was of: turned to Generated and back, the
+  // frame starts again.
+  if (empty && error) setError(null);
   return (
-    <div className="flex flex-col gap-2">
+    // Empty, it takes no room: its margin gives back the foot's gap.
+    <div className={cn("flex flex-col", empty ? "-mb-2" : "gap-2")}>
       <div
         ref={statusRef}
         tabIndex={-1}
@@ -159,7 +164,7 @@ export function SlotComposed({
         data-testid={`${id}-alert`}
         className={cn(NOTE, "text-fail")}
       >
-        {error}
+        {empty ? null : error}
       </p>
     </div>
   );

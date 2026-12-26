@@ -159,6 +159,16 @@ export interface ComposedFooter extends ComposedStep {
   providers: boolean;
 }
 
+// The foot of a frame that is not composed.
+export const NO_STEP: ComposedFooter = {
+  lines: [],
+  action: null,
+  approve: false,
+  price: null,
+  refusal: null,
+  providers: false,
+};
+
 // The step with what it takes to pay for it: a paid one that cannot run keeps
 // its sentence, says why and loses its button; a free one asks for nothing.
 export function composedFooter(

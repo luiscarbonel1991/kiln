@@ -76,7 +76,7 @@ vi.mock("@/components/ui/button", async (original) => {
 });
 
 type Props = Parameters<typeof SlotComposed>[0];
-type Footer = Props["footer"];
+type Footer = NonNullable<Props["footer"]>;
 const ID = "composed-etsy-hero";
 const FRAME = {
   projectId: "project-1",
@@ -382,5 +382,16 @@ describe("a composed frame's step, clicked", () => {
       page.clicks[`${ID}-${id}`]?.();
       expect(tagOf(draw(shown), `${ID}-${id}`), id).toMatch(/disabled=""/);
     }
+  });
+
+  it("a refusal goes with a turn of the dial, and does not come back with it", async () => {
+    page.answer = { error: "The estimate changed since it was shown." };
+    draw(MAKE);
+    page.clicks[`${ID}-make`]?.();
+    await settled();
+    expect(said(draw(MAKE), `${ID}-alert`)).toContain("estimate changed");
+    // Generated: no step at the foot. Then Composed again.
+    expect(said(draw(footer()), `${ID}-alert`)).toBe("");
+    expect(said(draw(MAKE), `${ID}-alert`)).toBe("");
   });
 });

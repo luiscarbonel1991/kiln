@@ -371,6 +371,27 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       .map((m) => m[1])
       .filter((id) => id !== "status" && id !== "alert");
 
+  // Every live region, with what it says, in the page's order.
+  const liveRegions = (markup: string) => {
+    const open: { name: string; region: { tag: string; text: string } }[] = [];
+    const regions: { tag: string; text: string }[] = [];
+    for (const [tag, close, name, words] of markup.matchAll(
+      /<(\/?)([a-z][a-z0-9]*)\b[^>]*>|([^<]+)/gi,
+    )) {
+      if (words !== undefined) {
+        for (const { region } of open) region.text += words;
+      } else if (close) {
+        while (open.length > 0 && open.pop()?.name !== name) {}
+      } else if (!/^(img|input|br|hr)$/.test(name)) {
+        const region = { tag, text: "" };
+        open.push({ name, region });
+        if (/aria-live="polite"/.test(tag)) regions.push(region);
+      }
+    }
+    return regions;
+  };
+  const HIDDEN =
+    /class="[^"]*(?<![\w-])(hidden|empty:hidden|invisible)(?![\w-])/;
   const NEXT_TAKE = "This is for the next take.";
   const COMPOSED_TAKE = { composed: { "etsy.hero": "GPT Image 2" } };
   const DRAWN = [
@@ -442,6 +463,40 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     expect(footer).toContain(
       "Set this frame to Generated, or add a photo on the product's page.",
     );
+  });
+
+  it("the step a frame turns to lands in a region that was there before", () => {
+    for (const realism of ["generated", null] as const) {
+      const { footer } = hero({ realism });
+      const region = liveRegions(footer).find((r) =>
+        r.tag.includes('data-testid="composed-etsy-hero-status"'),
+      );
+      expect(region?.text, String(realism)).toBe("");
+      expect(region?.tag).not.toMatch(HIDDEN);
+      // And nothing else of the step.
+      expect(step(footer)).toEqual([]);
+    }
+    const turned = liveRegions(hero().footer).find((r) =>
+      r.tag.includes('data-testid="composed-etsy-hero-status"'),
+    );
+    expect(turned?.text).toContain(
+      "Kiln makes the empty scene first. Laying your photo on it after is free.",
+    );
+  });
+
+  it("what a test take is changes inside a region that was there before", () => {
+    for (const [realism, words] of [
+      ["composed", "It cannot be approved."],
+      [null, "Make the full take to approve it."],
+    ] as const) {
+      const before = liveRegions(hero({ realism, take: TAKE }).panel);
+      const after = liveRegions(hero({ realism, ...TESTED }).panel);
+      const region = after.find((r) => r.text.includes(words));
+      if (!region) throw new Error(`in no live region: ${words}`);
+      expect(region.tag).not.toMatch(HIDDEN);
+      expect(after).toHaveLength(before.length);
+      expect(before[after.indexOf(region)].text).not.toContain("A test take");
+    }
   });
 
   it("the choice is for the next take only when the one on show was made the other way", () => {

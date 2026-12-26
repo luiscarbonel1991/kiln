@@ -26,7 +26,7 @@ import type { Route } from "@/domain/model-routing";
 import type { PlanSlot, SlotView, VideoSettings } from "@/domain/plan";
 import type { TakeCheck } from "@/domain/qc";
 import { askHref } from "@/lib/ask-frame";
-import type { ComposedFooter } from "@/lib/composed-step";
+import { type ComposedFooter, NO_STEP } from "@/lib/composed-step";
 import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import type { RealismDial } from "@/lib/realism-words";
 import type { SceneOffer } from "@/lib/scene-offer";
@@ -299,6 +299,7 @@ export function SlotPanel({
     (scene || slot.fill === "video") && taken && !view.test ? (
       <ApproveButton {...ids} approved={view.state !== "to-review"} />
     ) : null;
+  const testTake = view.state === "to-review" && view.test === true;
   const first = view.state === "queued";
   const take = offer?.next ? (
     <TakeButton
@@ -374,16 +375,22 @@ export function SlotPanel({
                 Failed: {view.error}
               </p>
             ) : null}
-            {view.state === "to-review" && view.test ? (
-              <p
-                data-testid={`slot-test-${cardId}`}
-                className={cn(NOTE, "text-prov-brand")}
-              >
-                A test take, at low quality.{" "}
-                {step
-                  ? "It cannot be approved."
-                  : "Make the full take to approve it."}
-              </p>
+            {scene ? (
+              // Mounted before the line, and through a turn of the dial; its
+              // margin gives back the gap while it is empty.
+              <div aria-live="polite" className={testTake ? "" : "-mb-3.5"}>
+                {testTake ? (
+                  <p
+                    data-testid={`slot-test-${cardId}`}
+                    className={cn(NOTE, "text-prov-brand")}
+                  >
+                    A test take, at low quality.{" "}
+                    {step
+                      ? "It cannot be approved."
+                      : "Make the full take to approve it."}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
             {facts.length > 0 ? (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-field bg-surface-soft px-3 py-2.5 font-mono text-[0.68rem] leading-snug">
@@ -429,16 +436,14 @@ export function SlotPanel({
           <div className="flex justify-center">{toggle}</div>
         ) : (
           <>
-            {step ? (
-              <>
-                {decide ? <div className="flex">{decide}</div> : null}
-                <SlotComposed
-                  {...ids}
-                  footer={step}
-                  productHref={`/products/${productId}`}
-                  mount={setting?.mount ?? null}
-                />
-              </>
+            {step && decide ? <div className="flex">{decide}</div> : null}
+            {realism || step ? (
+              <SlotComposed
+                {...ids}
+                footer={step ?? NO_STEP}
+                productHref={`/products/${productId}`}
+                mount={setting?.mount ?? null}
+              />
             ) : null}
             {(scene || slot.fill === "video") && !hasReference ? (
               <div className="flex flex-col gap-2">

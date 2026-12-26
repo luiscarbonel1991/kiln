@@ -209,7 +209,9 @@ describe("the Realism row on the board", { timeout: 30_000 }, () => {
       expect(panel).toContain(
         `data-testid="slot-${frame.replace(".", "-")}-generate"`,
       );
-      expect(panel).not.toMatch(/data-testid="composed-/);
+      expect(panel).not.toMatch(
+        /data-testid="composed-[a-z-]+-(make|look|mount|adjust|product|providers)"/,
+      );
     }
   });
 
