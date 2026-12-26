@@ -73,7 +73,7 @@ const COMPOSED =
 const GENERATED =
   "The model draws your product. Small details can differ from the real one.";
 const PLACE =
-  "Composed needs a frame set in a place; the model draws this one.";
+  "Composed is only for frames that show your product in a place; the model draws this one.";
 const PHOTO = "Composed needs a product made from a photo; this one has none.";
 const CUTOUTS =
   "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";

@@ -25,7 +25,7 @@ const MEANS: Record<Realism, string> = {
 const NEXT_TAKE = "This is for the next take.";
 
 const NO_PLACE =
-  "Composed needs a frame set in a place; the model draws this one.";
+  "Composed is only for frames that show your product in a place; the model draws this one.";
 export const NO_PHOTO =
   "Composed needs a product made from a photo; this one has none.";
 

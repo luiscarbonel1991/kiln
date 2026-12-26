@@ -58,7 +58,7 @@ describe("setFrameRealismAction", () => {
 
   it("a refusal comes back as its words, never an error page", async () => {
     for (const words of [
-      "Composed needs a frame set in a place; the model draws this one.",
+      "Composed is only for frames that show your product in a place; the model draws this one.",
       "Composed needs a product made from a photo; this one has none.",
       "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.",
       "Switch this frame on first.",

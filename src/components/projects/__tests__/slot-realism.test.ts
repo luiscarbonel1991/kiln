@@ -167,7 +167,7 @@ describe("the Realism row, as drawn", () => {
 
   it("a choice that cannot be picked is disabled, with why under it", () => {
     for (const line of [
-      "Composed needs a frame set in a place; the model draws this one.",
+      "Composed is only for frames that show your product in a place; the model draws this one.",
       "Composed needs a product made from a photo; this one has none.",
       "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.",
     ]) {

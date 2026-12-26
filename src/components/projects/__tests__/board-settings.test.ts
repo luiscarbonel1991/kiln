@@ -232,7 +232,7 @@ describe("the Realism row on the board", { timeout: 30_000 }, () => {
       ).toBe(!place);
       if (!place) {
         expect(panel).toContain(
-          "Composed needs a frame set in a place; the model draws this one.",
+          "Composed is only for frames that show your product in a place; the model draws this one.",
         );
         expect(panel).not.toContain("Only this frame");
       }
