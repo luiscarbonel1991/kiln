@@ -72,7 +72,8 @@ export function SlotRealism({
             data-testid={`${id}-status`}
             className="flex flex-col gap-1 outline-none"
           >
-            {[dial.line, dial.next, dial.own, everyone].map((line) =>
+            <p id={`${id}-why`}>{dial.line}</p>
+            {[dial.next, dial.own, everyone].map((line) =>
               line ? <p key={line}>{line}</p> : null,
             )}
           </div>
@@ -84,7 +85,10 @@ export function SlotRealism({
               data-testid={`${id}-everywhere`}
               aria-disabled={pending}
               onClick={() => turn(dial.value, true)}
-              className={cn("rounded-pill", pending && "opacity-60")}
+              className={cn(
+                "rounded-pill text-foreground",
+                pending && "opacity-60",
+              )}
             >
               Use on every frame
             </Button>
@@ -112,12 +116,17 @@ export function SlotRealism({
             key={choice}
             value={choice}
             disabled={choice === "composed" && !dial.composable}
+            aria-describedby={
+              choice === "composed" && !dial.composable
+                ? `${id}-why`
+                : undefined
+            }
             data-testid={`${id}-${choice}`}
             className={cn(
-              "rounded-field px-2.5 py-1.5 font-sans text-[0.75rem] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+              "rounded-field border px-2.5 py-1.5 font-sans text-[0.75rem] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
               dial.value === choice
-                ? "bg-primary text-primary-foreground"
-                : "bg-secondary text-foreground hover:bg-surface-soft",
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-secondary text-foreground hover:bg-surface-soft",
             )}
           >
             {REALISM_LABEL[choice]}

@@ -182,6 +182,37 @@ describe("the Realism row, as drawn", () => {
     expect(tagOf(stuck, `${ID}-generated`)).not.toMatch(/disabled=""/);
   });
 
+  it("the choice that cannot be picked is described by its reason", () => {
+    const line =
+      "Composed is only for frames that show your product in a place; the model draws this one.";
+    const markup = draw({ ...GENERATED, composable: false, line });
+    const id = tagOf(markup, `${ID}-composed`).match(
+      /aria-describedby="([^"]+)"/,
+    )?.[1];
+    expect(id).toBeTruthy();
+    const from = markup.search(new RegExp(`<[a-z]+\\b[^>]*\\sid="${id}"`));
+    expect(from).toBeGreaterThan(-1);
+    const described = markup.slice(from).match(/^<([a-z]+)\b[^>]*>/);
+    const until = markup.indexOf(`</${described?.[1]}>`, from);
+    expect(markup.slice(from, until)).toContain(line);
+  });
+
+  it("both choices read as buttons, the one that is on by its border too", () => {
+    const classes = (tag: string) =>
+      (tag.match(/class="([^"]*)"/)?.[1] ?? "").split(/\s+/);
+    for (const dial of [GENERATED, COMPOSED]) {
+      const markup = draw(dial);
+      for (const key of ["composed", "generated"] as const) {
+        const given = classes(tagOf(markup, `${ID}-${key}`));
+        expect(given, key).toContain("border");
+        expect(given.includes("border-primary"), key).toBe(dial.value === key);
+      }
+    }
+    expect(classes(tagOf(draw(APART), `${ID}-everywhere`))).toContain(
+      "text-foreground",
+    );
+  });
+
   it("says when the choice is for the next take", () => {
     const line = "This is for the next take.";
     expect(draw({ ...COMPOSED, next: line })).toContain(line);
