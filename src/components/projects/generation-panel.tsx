@@ -81,6 +81,7 @@ export function GenerationPanel({
   limit,
   mode,
   staleProduct = false,
+  composed = 0,
 }: {
   projectId: string;
   cardIds: string[];
@@ -91,6 +92,9 @@ export function GenerationPanel({
   // The product changed since the project was built: these scenes would show
   // the earlier version. Said, never blocked (Luis, 2026-10-08).
   staleProduct?: boolean;
+  // Frames set to Composed that wait for their first take (waitingComposed):
+  // each is made on its own, so the batch says it leaves them out.
+  composed?: number;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -271,6 +275,16 @@ export function GenerationPanel({
               </li>
             ))}
           </ul>
+          {composed > 0 ? (
+            <p
+              data-testid="generate-composed"
+              className="font-sans text-[0.8rem] leading-snug text-on-surface-mid"
+            >
+              {composed === 1
+                ? "1 frame set to Composed is not in this batch: it is made on its own frame."
+                : `${composed} frames set to Composed are not in this batch: each is made on its own frame.`}
+            </p>
+          ) : null}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 font-sans text-sm">
             <dt className="text-on-surface-mid">
               {estimate.models.length === 1 ? "Model" : "Models"}

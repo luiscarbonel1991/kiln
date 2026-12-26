@@ -1,8 +1,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchEstimate } from "@/components/projects/generation-panel";
-import { ProjectBoard } from "@/components/projects/project-board";
+import {
+  boardRows,
+  ProjectBoard,
+  takeableCardIds,
+  waitingCardIds,
+} from "@/components/projects/project-board";
 import type { MasterAsset } from "@/domain/master-asset";
 import { planProject } from "@/domain/plan";
 import { Product } from "@/domain/product";
@@ -17,6 +22,28 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/projects/p-1",
   useSearchParams: () => new URLSearchParams(),
 }));
+
+// A dialog is a portal, which a static render leaves out: a test that reads
+// one has it drawn in place, by its test id.
+const dialogs = vi.hoisted(() => ({ inline: false }));
+vi.mock("@/components/ui/confirm-dialog", async () => {
+  const { createElement: h } = await import("react");
+  type Props = { testId: string; title: unknown; children: unknown };
+  return {
+    ConfirmDialog: ({ testId, title, children }: Props) =>
+      dialogs.inline
+        ? h(
+            "dialog",
+            { "data-testid": testId },
+            title as string,
+            children as string,
+          )
+        : null,
+  };
+});
+beforeEach(() => {
+  dialogs.inline = false;
+});
 
 const product = Product.parse({
   id: "pkg:PL-01",
@@ -221,6 +248,118 @@ describe("the project's page as a studio", () => {
   it("asking Kiln about a frame keeps that frame beside the chat", () => {
     expect(panel(draw(), "etsy-hero")).toContain(
       "?destination=etsy&amp;frame=hero&amp;chat=1&amp;ask=etsy.hero",
+    );
+  });
+});
+
+describe("a batch with frames set to Composed", () => {
+  type Realism = "composed" | "generated";
+  // The project's plan with the frames named set to Composed, or all of them.
+  const composedPlan = (frames: string[], project?: Realism) => ({
+    ...plan,
+    ...(project ? { realism: project } : {}),
+    destinations: plan.destinations.map((d) => ({
+      ...d,
+      slots: d.slots.map((s) =>
+        frames.includes(`${d.destinationId}.${s.key}`)
+          ? { ...s, realism: "composed" as const }
+          : s,
+      ),
+    })),
+  });
+  const board = {
+    id: "p-1",
+    name: "Hallway piece launch",
+    type: "launch" as const,
+    plan,
+    master,
+    cards,
+  };
+  const confirmation = (over: Record<string, unknown>) => {
+    dialogs.inline = true;
+    const markup = draw(over);
+    const at = markup.indexOf('data-testid="generate-confirm"');
+    return at < 0 ? null : markup.slice(at, markup.indexOf("</dialog>", at));
+  };
+  const ONE =
+    "1 frame set to Composed is not in this batch: it is made on its own frame.";
+  const TWO =
+    "2 frames set to Composed are not in this batch: each is made on its own frame.";
+  const LEFT_OUT = /set to Composed (is|are) not in this batch/;
+
+  it("the confirmation counts the composed frames left out", () => {
+    const one = confirmation({
+      board: { ...board, plan: composedPlan(["etsy.lifestyle"]) },
+    });
+    expect(one).toContain(ONE);
+    const two = confirmation({
+      board: {
+        ...board,
+        plan: composedPlan(["etsy.lifestyle", "instagram.hook"]),
+      },
+    });
+    expect(two).toContain(TWO);
+    // A frame that has a take already is not one the batch would make.
+    const taken = confirmation({
+      board: {
+        ...board,
+        plan: composedPlan(["etsy.in-use", "etsy.lifestyle"]),
+      },
+    });
+    expect(taken).toContain(ONE);
+    // Said the same to a member.
+    const member = confirmation({
+      board: { ...board, plan: composedPlan(["etsy.lifestyle"]) },
+      limit: { whose: "member", ask: "Ana" },
+    });
+    expect(member).toContain(ONE);
+    const none = confirmation({ board });
+    expect(none).not.toBeNull();
+    expect(none).not.toMatch(LEFT_OUT);
+  });
+
+  it("the scenes a batch asks for leave the composed ones out", () => {
+    const composed = boardRows(
+      { ...board, plan: composedPlan(["etsy.hero"], undefined) },
+      {},
+    );
+    const before = boardRows(board, {});
+    expect(waitingCardIds(before)).toContain("etsy.hero");
+    expect(waitingCardIds(composed)).toEqual(
+      waitingCardIds(before).filter((id) => id !== "etsy.hero"),
+    );
+    // Nor is a drawn take of theirs priced.
+    expect(takeableCardIds(before)).toContain("etsy.hero");
+    expect(takeableCardIds(composed)).toEqual(
+      takeableCardIds(before).filter((id) => id !== "etsy.hero"),
+    );
+  });
+
+  it("with only composed frames waiting there is no batch to confirm", () => {
+    const only = {
+      ...board,
+      plan: {
+        ...composedPlan([], "composed"),
+        destinations: plan.destinations.map((d) => ({
+          ...d,
+          slots: d.slots.map((s) =>
+            s.fill === "scene" && ["detail", "gift"].includes(s.key)
+              ? { ...s, off: true }
+              : s,
+          ),
+        })),
+      },
+    };
+    // The page asks for no estimate then: nothing waits for a batch.
+    expect(waitingCardIds(boardRows(only, {}))).toEqual([]);
+    dialogs.inline = true;
+    const markup = draw({ board: only, estimate: null });
+    expect(markup).not.toContain('data-testid="generate-open"');
+    expect(markup).not.toContain('data-testid="generate-confirm"');
+    expect(markup).not.toMatch(LEFT_OUT);
+    // Each frame's own panel leads.
+    expect(panel(markup, "etsy-hero")).toMatch(
+      /data-testid="composed-etsy-hero-[a-z]+"/,
     );
   });
 });

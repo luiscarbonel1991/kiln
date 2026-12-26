@@ -51,7 +51,7 @@ import {
   renderTextTemplate,
   textLayerColours,
 } from "@/domain/exact";
-import { waitingFrames } from "@/domain/frame-view";
+import { waitingComposed, waitingFrames } from "@/domain/frame-view";
 import { destinationImageSize } from "@/domain/image-size";
 import { checkListing, listingDraft } from "@/domain/listing";
 import { etsyListingId } from "@/domain/live-listing";
@@ -845,6 +845,7 @@ export function ProjectBoard({
               limit={limit}
               mode={mode}
               staleProduct={drift?.stale === true}
+              composed={waitingComposed(rows.flatMap((r) => r.slots)).length}
             />
           ) : null
         }
