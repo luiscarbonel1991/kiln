@@ -529,6 +529,7 @@ describe("the panel, state by reader", () => {
     expect(Object.keys(view).sort()).toEqual(
       [
         "state",
+        "ahead",
         "button",
         "lines",
         "sizeLine",
@@ -562,7 +563,12 @@ describe("before spending, for a product made from a photo", () => {
   // the new fields ride along with the old ones.
   const photoPanel = (
     state: SettingState,
-    facts: { photo: boolean; cameraAbove: boolean; oneK: boolean },
+    facts: {
+      photo: boolean;
+      cameraAbove: boolean;
+      nextAbove?: boolean;
+      oneK: boolean;
+    },
     over: Partial<Parameters<typeof settingPanel>[0]> = {},
   ) => {
     const input = {
@@ -629,6 +635,43 @@ describe("before spending, for a product made from a photo", () => {
       expect(waiting.lines).not.toContain(CAMERA);
       expect(waiting.lines).not.toContain(ONE_K);
     }
+  });
+
+  it("what a new setting is warned of is the frame's camera and model now, in every state that offers one", () => {
+    const { ahead, make } = photoPanel("none", {
+      photo: true,
+      cameraAbove: true,
+      nextAbove: true,
+      oneK: true,
+    });
+    expect(make).not.toBeNull();
+    expect(ahead).toEqual([CAMERA, ONE_K]);
+    for (const state of [...LANDED_STATES, "failed", "canceled"] as const) {
+      // Asked from above, and the camera turned to eye level since.
+      const turned = photoPanel(state, {
+        photo: true,
+        cameraAbove: true,
+        nextAbove: false,
+        oneK: false,
+      });
+      expect(turned.ahead, state).toEqual([]);
+      // The other way round: what is said of the landed one does not change.
+      const above = photoPanel(state, {
+        photo: true,
+        cameraAbove: false,
+        nextAbove: true,
+        oneK: true,
+      });
+      expect(above.make, state).not.toBeNull();
+      expect(above.ahead, state).toEqual([CAMERA, ONE_K]);
+      expect(above.lines, state).not.toContain(CAMERA);
+    }
+    for (const state of ["queued", "running", "retrying"] as const) {
+      const facts = { photo: true, cameraAbove: true, nextAbove: true };
+      expect(photoPanel(state, { ...facts, oneK: true }).ahead).toEqual([]);
+    }
+    const drawn = { photo: false, cameraAbove: true, nextAbove: true };
+    expect(photoPanel("failed", { ...drawn, oneK: true }).ahead).toEqual([]);
   });
 
   it("a product not from a photo adds neither", () => {

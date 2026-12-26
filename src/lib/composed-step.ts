@@ -56,6 +56,8 @@ export interface ComposedStep {
   adjust?: boolean;
   // What the mount on show warns of.
   warnings?: string[];
+  // What a new setting is warned of before it is paid for.
+  ahead?: string[];
 }
 
 export interface ComposedState {
@@ -78,8 +80,9 @@ export interface ComposedState {
   // A take is on show.
   take: boolean;
   view: SlotView;
-  // The mount's warnings.
+  // The mount's warnings, and the setting's before a spend.
   warnings?: string[];
+  ahead?: string[];
 }
 
 type Next = Omit<ComposedStep, "approve">;
@@ -152,6 +155,9 @@ function settingStep(s: ComposedState): Next {
   }
 }
 
+const paid = (action: ComposedAction | null) =>
+  action === "make" || action === "again";
+
 // The first that applies: what is missing or on its way, then the cut-out,
 // then the setting and the mount.
 function nextStep(s: ComposedState): Next {
@@ -169,13 +175,15 @@ export function composedStep(s: ComposedState): ComposedStep {
   if (s.view.state === "approved" || s.view.state === "delivered") {
     return { lines: [], action: null, approve: false };
   }
+  const next = nextStep(s);
   return {
-    ...nextStep(s),
+    ...next,
     approve: s.view.state === "to-review" && !s.view.test,
+    ...(paid(next.action) ? { ahead: s.ahead } : {}),
   };
 }
 
-export interface ComposedFooter extends ComposedStep {
+export interface ComposedFooter extends Omit<ComposedStep, "ahead"> {
   // The price of a paid step; null for a free one.
   price: { typical: number; max: number } | null;
   refusal: string | null;
@@ -195,16 +203,18 @@ export const NO_STEP: ComposedFooter = {
 // The step with what it takes to pay for it: a paid one that cannot run keeps
 // its sentence, says why and loses its button; a free one asks for nothing.
 export function composedFooter(
-  step: ComposedStep,
+  { ahead = [], ...step }: ComposedStep,
   pay: PayOffer,
 ): ComposedFooter {
   const free = { price: null, refusal: null, providers: false };
-  if (step.action !== "make" && step.action !== "again") {
-    return { ...step, ...free };
-  }
-  return "refusal" in pay
-    ? { ...step, ...free, ...pay, action: null }
-    : { ...step, ...free, price: pay.price };
+  if (!paid(step.action)) return { ...step, ...free };
+  if ("refusal" in pay) return { ...step, ...free, ...pay, action: null };
+  return {
+    ...step,
+    ...free,
+    price: pay.price,
+    warnings: [...(step.warnings ?? []), ...ahead],
+  };
 }
 
 // A composed frame's panel, from what the board knows of it: its footer, and
@@ -254,6 +264,7 @@ export function composedPanel(input: {
     take: hasTake,
     view,
     warnings: setting?.mount?.warnings,
+    ahead: setting?.ahead,
   });
   const sold = cutout.state === "done" && "price" in pay;
   return {

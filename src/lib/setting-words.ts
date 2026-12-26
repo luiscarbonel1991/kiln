@@ -126,6 +126,10 @@ export interface FrameSettingView {
   price: { typical: number; max: number } | null;
   // The make button's words; null when none is offered.
   make: string | null;
+  // What a new setting is warned of before it is paid for, from the frame as
+  // it is now: its camera looks down, or its model makes 1K. The lines may
+  // already say it, of the setting that landed.
+  ahead?: string[];
   // On a composed frame, no setting is sold yet (composedPanel): its footer
   // says what comes first.
   held?: boolean;
@@ -167,10 +171,11 @@ export function settingPanel(input: {
   owner?: boolean;
   price: { typical: number; max: number } | null;
   // A product made from a photo, which a mount lays on the setting: whether
-  // the setting would be seen from above, and whether its model makes it at
-  // 1K.
+  // the setting the panel tells of is seen from above, whether a new one
+  // would be, and whether its model makes it at 1K.
   photo?: boolean;
   cameraAbove?: boolean;
+  nextAbove?: boolean;
   oneK?: boolean;
 }): FrameSettingView {
   const { state, marker, url, price } = input;
@@ -194,17 +199,18 @@ export function settingPanel(input: {
         ? "Make another setting"
         : "Make the setting";
   const replaces = landed && make !== null;
-  const ahead =
-    input.photo && (state === "none" || LANDED.includes(state))
-      ? [
-          ...(input.cameraAbove ? [CAMERA_ABOVE] : []),
-          ...(input.oneK ? [ONE_K] : []),
-        ]
+  const cautions = (above?: boolean) =>
+    input.photo
+      ? [...(above ? [CAMERA_ABOVE] : []), ...(input.oneK ? [ONE_K] : [])]
+      : [];
+  const seen =
+    state === "none" || LANDED.includes(state)
+      ? cautions(input.cameraAbove)
       : [];
   return {
     state,
     button: SETTING_BUTTON[state],
-    lines: [SETTING_INTRO, ...said, ...ahead, ...(replaces ? [REPLACES] : [])],
+    lines: [SETTING_INTRO, ...said, ...seen, ...(replaces ? [REPLACES] : [])],
     sizeLine: [`marker ${input.size}`, "facing the camera", input.place]
       .filter(Boolean)
       .join(" · "),
@@ -222,6 +228,7 @@ export function settingPanel(input: {
     outline: found ? found.corners : null,
     price,
     make,
+    ahead: settingOnItsWay(state) ? [] : cautions(input.nextAbove),
     replaces,
     lookAgain: state === "unchecked" && landed,
     providers: blocked && input.owner ? PROVIDERS_HREF : null,

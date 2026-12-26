@@ -135,15 +135,12 @@ export async function frameSettings(
             )
           : readableFailure(job.error)
         : null;
-    // What the setting is asked to look like before one is made, and what
-    // the landed one was asked.
-    const camera =
-      state === "none"
-        ? slot?.knobs
-          ? effectiveKnobs(slot.knobs, slot.tuned, undefined, slot.learned)
-              .stops.camera
-          : undefined
-        : marker?.asked.camera;
+    // The camera a new setting would be asked for, and the landed one's.
+    const next = slot?.knobs
+      ? effectiveKnobs(slot.knobs, slot.tuned, undefined, slot.learned).stops
+          .camera
+      : undefined;
+    const camera = state === "none" ? next : marker?.asked.camera;
     const oneK =
       sizeOn(
         { ...card.model, size: "2k" },
@@ -180,6 +177,7 @@ export async function frameSettings(
           ),
       photo,
       cameraAbove: camera ? ABOVE.has(camera) : false,
+      nextAbove: next ? ABOVE.has(next) : false,
       oneK,
     });
     const refusal =

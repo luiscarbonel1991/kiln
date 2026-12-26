@@ -197,6 +197,7 @@ export function SettingPanel({
   const refused =
     setting.state === "failed" ||
     (setting.state === "none" && setting.make === null);
+  const ahead = setting.ahead?.filter((line) => !setting.lines.includes(line));
   // The mount's own button leads while it offers one, or its steps.
   const mountLeads = Boolean(setting.mount?.start || setting.mount?.steps);
   // Once mounted, the frame's take stands in for the setting, unoutlined:
@@ -233,7 +234,9 @@ export function SettingPanel({
               key={line}
               className={cn(
                 NOTE,
-                refused ? "text-fail" : "text-foreground",
+                refused && !setting.ahead?.includes(line)
+                  ? "text-fail"
+                  : "text-foreground",
                 "[overflow-wrap:anywhere]",
               )}
             >
@@ -358,29 +361,39 @@ export function SettingPanel({
         />
       ) : null}
       {setting.make && setting.price && !setting.held ? (
-        <div className="flex items-center justify-end gap-3 border-border-soft border-t pt-3">
-          {replaces ? (
-            <span className={cn(NOTE, "mr-auto text-on-surface-mid")}>
-              {replaces}
-            </span>
-          ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant={mountLeads ? "outline" : "default"}
-            data-testid={`${id}-make`}
-            disabled={busy}
-            onClick={make}
-          >
-            {doing === "make" ? (
-              "Queuing…"
-            ) : (
-              <>
-                {setting.make}
-                <PriceRange price={setting.price} className="text-[0.625rem]" />
-              </>
-            )}
-          </Button>
+        <div className="flex flex-col gap-2 border-border-soft border-t pt-3">
+          {ahead?.map((line) => (
+            <p key={line} className={cn(NOTE, "text-prov-brand")}>
+              {line}
+            </p>
+          ))}
+          <div className="flex items-center justify-end gap-3">
+            {replaces ? (
+              <span className={cn(NOTE, "mr-auto text-on-surface-mid")}>
+                {replaces}
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant={mountLeads ? "outline" : "default"}
+              data-testid={`${id}-make`}
+              disabled={busy}
+              onClick={make}
+            >
+              {doing === "make" ? (
+                "Queuing…"
+              ) : (
+                <>
+                  {setting.make}
+                  <PriceRange
+                    price={setting.price}
+                    className="text-[0.625rem]"
+                  />
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       ) : null}
       <p

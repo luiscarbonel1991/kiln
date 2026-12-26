@@ -184,6 +184,10 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     blocked?: string | null;
     owner?: boolean;
     failure?: string | null;
+    // The setting's own cautions, and the mount's.
+    cameraAbove?: boolean;
+    nextAbove?: boolean;
+    oneK?: boolean;
     warnings?: MountWarning[];
     photo?: boolean;
   }) => {
@@ -202,6 +206,9 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       owner: over.owner ?? true,
       price: over.price === undefined ? PRICE : over.price,
       photo,
+      cameraAbove: over.cameraAbove,
+      nextAbove: over.nextAbove,
+      oneK: over.oneK,
     });
     return {
       ...view,
@@ -532,6 +539,47 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       expect(region.tag).not.toMatch(HIDDEN);
       expect(after).toHaveLength(before.length);
       expect(before[after.indexOf(region)].text).not.toContain("A test take");
+    }
+  });
+
+  it("before a setting is paid for, the footer says what may be wrong with it", () => {
+    const CAMERA =
+      "Seen from above, your front photo may not sit right in this setting; set the camera to eye level.";
+    const ONE_K =
+      "This model makes the setting at 1K; your product will be sharper on a 2K model.";
+    const cautions = { nextAbove: true, oneK: true };
+    for (const setting of [
+      cautions,
+      { ...cautions, state: "missing" as const },
+      { ...cautions, state: "failed" as const },
+      { ...cautions, state: "canceled" as const },
+      {
+        ...cautions,
+        state: "found" as const,
+        mounted: true,
+        take: "take" as const,
+      },
+    ]) {
+      const { footer } = hero({
+        setting,
+        ...("mounted" in setting ? { take: MOUNTED } : {}),
+      });
+      expect(has(footer, "composed-etsy-hero-make")).toBe(true);
+      expect(footer).toContain(CAMERA);
+      expect(footer).toContain(ONE_K);
+    }
+    // Not when it has nothing to say (the camera was turned since the setting
+    // was asked for), nor beside a step that makes none.
+    for (const setting of [
+      {},
+      { cameraAbove: true, state: "missing" as const },
+      { ...cautions, state: "found" as const },
+      { ...cautions, state: "unchecked" as const },
+      { ...cautions, cutout: "none" as const },
+    ]) {
+      const { footer } = hero({ setting });
+      expect(footer).not.toContain(CAMERA);
+      expect(footer).not.toContain(ONE_K);
     }
   });
 

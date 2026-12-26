@@ -536,6 +536,21 @@ describe.skipIf(!enabled)(
       const hero = settings["etsy.hero"];
       expect(hero.state).toBe("found");
       expect(hero.lines).toContain(CAMERA);
+      // A new setting is warned of the frame as it is now: the hero's camera
+      // is at eye level, the others' look down.
+      expect(hero.ahead).toEqual([]);
+      expect(inUse.ahead).toEqual([CAMERA, ONE_K]);
+      expect(lifestyle.ahead).toEqual([CAMERA, ONE_K]);
+      // One that failed is asked for again with the same warnings.
+      await settingJob(a, {
+        mode: MODE,
+        projectId: project,
+        cardId: "setting:etsy.lifestyle",
+        status: "failed",
+      });
+      const failed = (await settingsOf(a, a.ana, project))["etsy.lifestyle"];
+      expect(failed.state).toBe("failed");
+      expect(failed.ahead).toEqual([CAMERA, ONE_K]);
     });
 
     it("a newer setting that lands after a mount starts from zero: the button, what it replaces, no steps", async () => {
