@@ -12,6 +12,7 @@ import {
   createDraftFromProject,
   type DraftMade,
   DraftRefusal,
+  MockRefusal,
   type ReadBack,
   removeDraftPhoto,
   sendMissingPhotos,
@@ -39,6 +40,7 @@ const CreateInput = z.object({
   destinationId: z.string().min(1),
   settings: DraftSettings,
   requestKey: z.string().uuid(),
+  mocks: z.array(z.string().min(1)).max(100).optional(),
 });
 
 export const createDraftAction = makerAction(
@@ -56,6 +58,7 @@ export const createDraftAction = makerAction(
       refresh();
       return { made };
     } catch (error) {
+      if (error instanceof MockRefusal) refresh();
       return { error: said(error) };
     }
   },

@@ -75,11 +75,17 @@ export function draftApprovalLines(name: string, input: unknown): string[] {
     const text = Array.isArray(v) ? v.join(", ") : String(v);
     return text.length > 80 ? `${text.slice(0, 79)}…` : text;
   };
+  const mocks =
+    Array.isArray(i.mocks) && i.mocks.length > 0
+      ? [`With mock takes, not generated: ${i.mocks.join(", ")}`]
+      : [];
+  if (name === "deliver") return mocks;
   if (name === "make_draft") {
     return [
       `A new draft in your Etsy shop from project ${said(i.project)}: its listing text, approved photos and price.`,
       ...(i.category !== undefined ? [`Category ${said(i.category)}`] : []),
       ...(i.quantity !== undefined ? [`Quantity ${said(i.quantity)}`] : []),
+      ...mocks,
       "It stays a draft: you publish it in Etsy.",
     ];
   }

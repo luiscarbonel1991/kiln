@@ -233,6 +233,79 @@ describe.skipIf(!hasMagick)("buildDelivery", { timeout: 30_000 }, () => {
     );
   });
 
+  it("says which files are mocks, and never that all was drawn or the maker's", async () => {
+    const STILLS = "https://storage.test/mock-cards/stills/listing.mp4";
+    const result = await buildDelivery(
+      input({
+        plan: {
+          ...plan,
+          slots: plan.slots.map((s) =>
+            s.key === "video"
+              ? {
+                  ...s,
+                  approvedOutput: STILLS,
+                  video: { stills: true, seconds: 10 },
+                }
+              : s,
+          ),
+        },
+        cardOf: (key: string) =>
+          ({
+            "in-use": { status: "done" as const, outputs: [IN_USE] },
+            hero: { status: "done" as const, outputs: [HERO] },
+            video: { status: "done" as const, outputs: [STILLS] },
+          })[key],
+        fetchOutput: async (url: string) =>
+          url === STILLS
+            ? new TextEncoder().encode("mp4 bytes")
+            : png("1024x1024"),
+        sourceOf: (url: string) =>
+          url === HERO
+            ? {
+                prompt: "a hero",
+                model: "mock",
+                mock: true,
+                costMicros: 0,
+                generatedAt: null,
+              }
+            : url === IN_USE
+              ? {
+                  prompt: "a table",
+                  model: "mock",
+                  mock: true,
+                  costMicros: 0,
+                  generatedAt: null,
+                  composed: { segmenter: "none", composer: "kiln" },
+                }
+              : undefined,
+        cost: {
+          destinationId: "etsy",
+          spentMicros: 0,
+          takes: 0,
+          approved: 0,
+          perApprovedMicros: null,
+          frames: [],
+        },
+      }),
+    );
+    const folder = "botanical-coaster-launch-etsy";
+    const files = unzipSync(result.zip);
+    const readme = strFromU8(files[`${folder}/README.txt`]);
+    expect(readme).toContain("Hero (mock take, not generated)");
+    expect(readme).toContain("In use (mock take, not generated)");
+    expect(readme).toContain(
+      "stills in motion, made by Kiln (free) with mock scenes",
+    );
+    expect(readme).not.toContain("approved scene");
+    expect(readme).toContain("Photo work: nothing paid. A mock take");
+    const manifest = JSON.parse(strFromU8(files[`${folder}/manifest.json`]));
+    for (const slot of ["hero", "in-use", "video"]) {
+      expect(
+        manifest.files.find((f: { slot: string }) => f.slot === slot).source,
+      ).toMatchObject({ mock: true });
+    }
+  });
+
   it("names a stills-in-motion video as Kiln's own, free", async () => {
     const STILLS = "https://storage.test/stills/listing.mp4";
     const result = await buildDelivery(

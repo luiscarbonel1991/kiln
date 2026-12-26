@@ -36,6 +36,12 @@ export function PanelButton({
           align={align}
           sideOffset={8}
           collisionPadding={16}
+          // A control in the panel that led elsewhere moved the focus there:
+          // it is not taken back to the button.
+          onCloseAutoFocus={(event) => {
+            const at = document.activeElement;
+            if (at && at !== document.body) event.preventDefault();
+          }}
           className={cn(
             "z-50 flex max-h-(--radix-popover-content-available-height) w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-4 overflow-y-auto rounded-card bg-card p-5 shadow-card ring-1 ring-border",
           )}
@@ -45,4 +51,9 @@ export function PanelButton({
       </Popover.Portal>
     </Popover.Root>
   );
+}
+
+// Closes the panel it sits in when its control is pressed.
+export function PanelClose({ children }: { children: ReactNode }) {
+  return <Popover.Close asChild>{children}</Popover.Close>;
 }

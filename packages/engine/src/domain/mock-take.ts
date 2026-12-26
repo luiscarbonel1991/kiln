@@ -1,3 +1,4 @@
+import { type ProjectPlan, versionSource } from "./plan";
 import { isStillsVideo } from "./video";
 
 // A take made by a mock run (KILN_PROVIDERS=mock) is a stand-in, mostly a copy
@@ -36,3 +37,53 @@ export function mockWords(url: string): {
       }
     : { mark: MOCK_MARK, line: MOCK_LINE, said: "a mock, not generated" };
 }
+
+// A frame a delivery would carry whose take a mock run made.
+export interface MockFrame {
+  key: string;
+  label: string;
+  // Where it can be taken again: the frame itself, or the scene that a shared
+  // one repeats.
+  at: { destinationId: string; slotKey: string };
+}
+
+// The destination's frames switched on whose approved take is a mock: by the job that made
+// it (`mocks`, mockTakes) or by the folder it is stored in.
+export function mockFrames(
+  plan: ProjectPlan,
+  destinationId: string,
+  mocks: string[],
+): MockFrame[] {
+  const slots =
+    plan.destinations.find((d) => d.destinationId === destinationId)?.slots ??
+    [];
+  return slots.flatMap((slot) => {
+    const take = slot.approvedOutput;
+    if (slot.off || !take || slot.fill === "exact" || slot.fill === "photo") {
+      return [];
+    }
+    if (!mocks.includes(take) && !isMockCopy(take)) return [];
+    const source = slot.fill === "shared" ? versionSource(plan, slot) : null;
+    const stills = isMockCopy(take) && isStillsVideo(take);
+    return [
+      {
+        key: slot.key,
+        label: stills ? `${slot.label} (mock scenes)` : slot.label,
+        at: {
+          destinationId: source?.destinationId ?? destinationId,
+          slotKey: source?.slot.key ?? slot.key,
+        },
+      },
+    ];
+  });
+}
+
+// The ones the maker was not shown before sending: `seen` holds the keys of
+// those they were.
+export const unseenMocks = (
+  frames: MockFrame[],
+  seen: string[] | undefined,
+): MockFrame[] => frames.filter((f) => !seen?.includes(f.key));
+
+export const mockList = (frames: MockFrame[]): string =>
+  `Mock takes, not generated: ${frames.map((f) => f.label).join(", ")}.`;

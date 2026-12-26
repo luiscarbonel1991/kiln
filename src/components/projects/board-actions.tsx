@@ -8,11 +8,18 @@ import {
   setSlotOffAction,
 } from "@/app/actions/board";
 import { deliverAction } from "@/app/actions/deliver";
+import {
+  exportLabel,
+  MOCK_FRAME_LINK,
+  MockFrames,
+} from "@/components/projects/mock-frames";
+import { GoToFrame } from "@/components/projects/project-studio";
 import { ACTION } from "@/components/projects/studio-action";
 import { Button } from "@/components/ui/button";
 import { FilePick } from "@/components/ui/file-pick";
 import { ArrowLeftIcon, ArrowRightIcon, Spinner } from "@/components/ui/icons";
-import { PanelButton } from "@/components/ui/panel-button";
+import { PanelButton, PanelClose } from "@/components/ui/panel-button";
+import type { MockFrame } from "@/domain/mock-take";
 import { downloadAsset } from "@/lib/download";
 import { plural } from "@/lib/plural";
 import { cn } from "@/lib/utils";
@@ -150,6 +157,7 @@ export function ExportPanel({
   destinationId,
   destinationName,
   blocker,
+  mocks,
   delivered,
   summary,
   children,
@@ -158,6 +166,8 @@ export function ExportPanel({
   destinationId: string;
   destinationName: string;
   blocker: string | null;
+  // The frames in it a mock run made: named here, and sent as named.
+  mocks: MockFrame[];
   delivered: boolean;
   // Above the button: how its frames stand.
   summary: ReactNode;
@@ -169,7 +179,11 @@ export function ExportPanel({
   const deliver = () =>
     startTransition(async () => {
       setMessage(null);
-      const result = await deliverAction({ projectId, destinationId });
+      const result = await deliverAction({
+        projectId,
+        destinationId,
+        mocks: mocks.map((m) => m.key),
+      });
       if ("error" in result) {
         setFailed(true);
         setMessage(result.error);
@@ -200,9 +214,25 @@ export function ExportPanel({
         }
       >
         {summary}
+        <MockFrames
+          testId={`export-${destinationId}-mocks`}
+          mocks={mocks}
+          item={(mock) => (
+            <PanelClose>
+              <GoToFrame
+                destinationId={mock.at.destinationId}
+                slotKey={mock.at.slotKey}
+                testId={`export-${destinationId}-mock-${mock.key}`}
+                className={MOCK_FRAME_LINK}
+              >
+                {mock.label}
+              </GoToFrame>
+            </PanelClose>
+          )}
+        />
         <div className="flex flex-col gap-1.5">
           <Button
-            variant={delivered ? "outline" : "default"}
+            variant={delivered || mocks.length > 0 ? "outline" : "default"}
             size="lg"
             className="rounded-pill font-semibold"
             data-testid={`deliver-${destinationId}`}
@@ -212,9 +242,7 @@ export function ExportPanel({
             {pending ? <Spinner /> : null}
             {pending
               ? "Exporting…"
-              : delivered
-                ? `Export ${destinationName} again (.zip)`
-                : `Export ${destinationName} (.zip)`}
+              : exportLabel(destinationName, delivered, mocks.length)}
           </Button>
           <p
             className={cn(

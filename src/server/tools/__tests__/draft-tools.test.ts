@@ -8,6 +8,7 @@ const s = vi.hoisted(() => ({
   created: [] as unknown[],
   updated: [] as unknown[],
   blockers: [] as string[],
+  mocks: [] as { key: string; label: string }[],
 }));
 vi.mock("@/server/etsy-drafts", async (original) => {
   const real = await original<typeof import("@/server/etsy-drafts")>();
@@ -46,6 +47,7 @@ vi.mock("@/server/etsy-drafts", async (original) => {
       },
       fields: s.blockers.length ? null : { title: "Oak board" },
       blockers: s.blockers,
+      mocks: s.mocks,
       notSent: ["The video: upload it in Etsy's editor."],
       requestKey: "6f1c1d56-31a8-4a52-9d34-7a3c6f4b2f10",
     }),
@@ -95,6 +97,7 @@ afterEach(() => {
   s.created.length = 0;
   s.updated.length = 0;
   s.blockers = [];
+  s.mocks = [];
 });
 
 describe("the draft tools", () => {
@@ -139,8 +142,22 @@ describe("the draft tools", () => {
         settings: expect.objectContaining({ taxonomyId: 1063, quantity: 10 }),
         requestKey: "6f1c1d56-31a8-4a52-9d34-7a3c6f4b2f10",
         by: "Chat",
+        mocks: [],
       },
     ]);
+  });
+
+  it("makes no draft with a mock take the maker was not told of", async () => {
+    s.mocks = [{ key: "hero", label: "Hero" }];
+    const ask = (more = {}) =>
+      call("make_draft", { project: "p1", destination: "etsy", ...more });
+    expect(await ask()).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('mocks: ["hero"]'),
+    });
+    expect(s.created).toEqual([]);
+    expect(await ask({ mocks: ["hero"] })).toMatchObject({ ok: true });
+    expect(s.created).toEqual([expect.objectContaining({ mocks: ["hero"] })]);
   });
 
   it("refuses a draft the listing kit holds back, with its reasons", async () => {

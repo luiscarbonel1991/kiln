@@ -5,8 +5,12 @@ import {
   MOCK_LINE,
   MOCK_MARK,
   MOCK_STILLS_FOLDER,
+  mockFrames,
+  mockList,
   mockWords,
+  unseenMocks,
 } from "@/domain/mock-take";
+import { PlanSlot, type ProjectPlan } from "@/domain/plan";
 import { isStillsVideo } from "@/domain/video";
 
 describe("a mock run's copy, by its address", () => {
@@ -40,5 +44,79 @@ describe("a mock run's copy, by its address", () => {
       line: MOCK_LINE,
       said: "a mock, not generated",
     });
+  });
+});
+
+describe("the frames of a delivery that are mocks", () => {
+  const url = (name: string) => `https://stub.local/cards/${name}.png`;
+  const slots = [
+    { key: "hero", label: "Hero", approvedOutput: url("mock") },
+    { key: "use", label: "In use", approvedOutput: url("real") },
+    { key: "gift", label: "Gift", approvedOutput: url("mock"), off: true },
+    {
+      key: "again",
+      label: "Again",
+      fill: "shared",
+      versionOf: "instagram.hero",
+      approvedOutput: url("mock"),
+    },
+    { key: "scale", label: "Scale", fill: "exact", exact: "scale" },
+    { key: "own", label: "Yours", fill: "photo", photo: url("mock") },
+    {
+      key: "video",
+      label: "Listing video",
+      fill: "video",
+      approvedOutput: "https://stub.local/mock-cards/stills/a.mp4",
+    },
+  ].map((s) => PlanSlot.parse({ purpose: "p", aspect: "1:1", ...s }));
+  const plan = {
+    destinations: [
+      { destinationId: "etsy", slots },
+      {
+        destinationId: "instagram",
+        slots: [
+          PlanSlot.parse({
+            key: "hero",
+            label: "Hero",
+            purpose: "p",
+            aspect: "1:1",
+            approvedOutput: url("mock"),
+          }),
+        ],
+      },
+    ],
+  } as unknown as ProjectPlan;
+  const found = mockFrames(plan, "etsy", [url("mock")]);
+
+  const at = (destinationId: string, slotKey: string) => ({
+    destinationId,
+    slotKey,
+  });
+
+  it("are the approved ones switched on, by the job or by the folder", () => {
+    expect(found).toEqual([
+      { key: "hero", label: "Hero", at: at("etsy", "hero") },
+      // A shared frame is taken again where the scene it repeats is.
+      { key: "again", label: "Again", at: at("instagram", "hero") },
+      {
+        key: "video",
+        label: "Listing video (mock scenes)",
+        at: at("etsy", "video"),
+      },
+    ]);
+  });
+
+  it("are unseen until the maker was shown each one", () => {
+    expect(unseenMocks(found, undefined)).toEqual(found);
+    expect(unseenMocks(found, ["hero", "again"]).map((f) => f.key)).toEqual([
+      "video",
+    ]);
+    expect(unseenMocks(found, ["hero", "again", "video"])).toEqual([]);
+  });
+
+  it("are named in one sentence", () => {
+    expect(mockList(found.slice(0, 2))).toBe(
+      "Mock takes, not generated: Hero, Again.",
+    );
   });
 });
