@@ -182,16 +182,18 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     price?: { typical: number; max: number } | null;
     blocked?: string | null;
     owner?: boolean;
+    failure?: string | null;
     photo?: boolean;
   }) => {
     const { state = "none", mounted = false, photo = true } = over;
     const cutout = over.cutout ?? "done";
+    const failure = over.failure ?? null;
     const reason = cutout === "failed" ? "timeout" : null;
     const view = settingPanel({
       state,
       marker: state === "found" ? marker : null,
       url: state === "found" ? SETTING : null,
-      failure: null,
+      failure,
       blocked: over.blocked ?? null,
       size: "5 x 3 x 0.25 in",
       place: null,
@@ -202,6 +204,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     return {
       ...view,
       cutout: photo ? { state: cutout, reason } : null,
+      failure,
       mount: mountSection({
         photo,
         setting: state,
@@ -378,6 +381,13 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     if (!tag) throw new Error(`no ${testId}`);
     return tag;
   };
+  // The classes of the paragraph these words are in.
+  const toneOf = (markup: string, words: string) => {
+    const at = markup.indexOf(words);
+    if (at < 0) throw new Error(`not said: ${words}`);
+    const open = markup.slice(markup.lastIndexOf("<p", at), at);
+    return (open.match(/class="([^"]*)"/)?.[1] ?? "").split(/\s+/);
+  };
   // Every live region, with what it says, in the page's order.
   const liveRegions = (markup: string) => {
     const open: { name: string; region: { tag: string; text: string } }[] = [];
@@ -521,6 +531,30 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       expect(after).toHaveLength(before.length);
       expect(before[after.indexOf(region)].text).not.toContain("A test take");
     }
+  });
+
+  it("a failure reads as one", () => {
+    const failed = hero({
+      setting: { state: "failed", failure: "OpenAI answered 503." },
+    }).footer;
+    expect(toneOf(failed, "The setting failed.")).toContain("text-fail");
+    expect(toneOf(failed, "OpenAI answered 503.")).toContain("text-fail");
+    expect(
+      toneOf(
+        hero({ setting: { cutout: "failed" } }).footer,
+        "Kiln could not cut out your product's photo: it took longer than two minutes.",
+      ),
+    ).toContain("text-fail");
+    // What only asks for a step does not.
+    expect(
+      toneOf(hero().footer, "Kiln makes the empty scene first."),
+    ).not.toContain("text-fail");
+    expect(
+      toneOf(
+        hero({ setting: { cutout: "none" } }).footer,
+        "Cut out your product's photo first",
+      ),
+    ).not.toContain("text-fail");
   });
 
   it("the choice is for the next take only when the one on show was made the other way", () => {

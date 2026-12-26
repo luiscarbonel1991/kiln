@@ -47,6 +47,8 @@ export interface ComposedStep {
   action: ComposedAction | null;
   // The take on show can be approved, beside the step.
   approve: boolean;
+  // The lines say something failed.
+  failed?: boolean;
   // The step waits on the photo's cut-out, a place of its own on the
   // product's page.
   cutout?: boolean;
@@ -106,6 +108,7 @@ function cutoutStep(s: ComposedState): Next | null {
           `Kiln could not cut out your product's photo: ${boardFailureWords(reason)}`,
         ),
         cutout: true,
+        failed: true,
       };
     case "done":
       return null;
@@ -132,7 +135,10 @@ function settingStep(s: ComposedState): Next {
     case "unchecked":
       return say("look", said);
     case "failed":
-      return say("make", SETTING_FAILED, ...(s.failure ? [s.failure] : []));
+      return {
+        ...say("make", SETTING_FAILED, ...(s.failure ? [s.failure] : [])),
+        failed: true,
+      };
     default:
       return say("make", START);
   }

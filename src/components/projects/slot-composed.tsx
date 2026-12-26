@@ -106,7 +106,13 @@ export function SlotComposed({
         className="flex flex-col gap-1 outline-none"
       >
         {footer.lines.map((line) => (
-          <p key={line} className={cn(NOTE, "text-on-surface-mid")}>
+          <p
+            key={line}
+            className={cn(
+              NOTE,
+              footer.failed ? "text-fail" : "text-on-surface-mid",
+            )}
+          >
             {line}
           </p>
         ))}
