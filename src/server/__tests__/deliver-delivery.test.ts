@@ -421,6 +421,49 @@ describe.skipIf(!hasMagick)("buildDelivery", { timeout: 30_000 }, () => {
     });
   });
 
+  it("the README and the manifest say the same of a take whatever its frame's dial", async () => {
+    const COMPOSED = {
+      prompt: "A real photograph of a place.",
+      provider: "openai" as const,
+      model: "gpt-image-2",
+      label: "GPT Image 2",
+      costMicros: 61_000,
+      generatedAt: "2026-12-13T11:00:00.000Z",
+    };
+    // One take Kiln composed, and one a model drew.
+    const sourceOf = (url: string) =>
+      url === HERO
+        ? {
+            ...COMPOSED,
+            composed: {
+              segmenter: "birefnet-lite@de15b22",
+              composer: "mount-1",
+            },
+          }
+        : url === IN_USE
+          ? COMPOSED
+          : undefined;
+    const written = async (realism?: "composed" | "generated") => {
+      const turned = {
+        ...plan,
+        slots: plan.slots.map((s) => (realism ? { ...s, realism } : s)),
+      };
+      const { zip } = await buildDelivery(input({ plan: turned, sourceOf }));
+      const files = unzipSync(zip);
+      const folder = "botanical-coaster-launch-etsy";
+      return {
+        readme: strFromU8(files[`${folder}/README.txt`]),
+        sources: JSON.parse(
+          strFromU8(files[`${folder}/manifest.json`]),
+        ).files.map((f: { source?: unknown }) => f.source),
+      };
+    };
+    const before = await written();
+    expect(before.readme.match(/composed by Kiln/g)).toHaveLength(1);
+    expect(await written("composed")).toEqual(before);
+    expect(await written("generated")).toEqual(before);
+  });
+
   it("says what Kiln's check read in each approved scene", async () => {
     const result = await buildDelivery(
       input({
