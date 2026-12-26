@@ -331,7 +331,7 @@ describe.skipIf(!enabled)(
         });
         const before = await repo.budget(a.makerId);
         let asked: Promise<unknown> = Promise.resolve();
-        let waited = "";
+        const onProject = /FROM "Project"[\s\S]*FOR UPDATE/;
         await db.$transaction(
           async (tx) => {
             // The dial holds the project's row, its change not yet committed.
@@ -348,22 +348,26 @@ describe.skipIf(!enabled)(
               (error: unknown) => ({ error }),
             );
             // Until the queue is seen waiting on this very transaction: never
-            // a fixed time, so a slow machine proves the same.
+            // a fixed time, so a slow machine proves the same. The activity can
+            // still show the statement before the one that waits: read again.
             const deadline = Date.now() + 15_000;
-            while (!waited) {
-              if (Date.now() > deadline) {
-                throw new Error("the queue never waited for the project's row");
-              }
-              const [blocked] = await db.$queryRaw<{ query: string }[]>`
+            let seen = "nothing";
+            for (;;) {
+              const blocked = await db.$queryRaw<{ query: string }[]>`
               SELECT "query" FROM pg_stat_activity
               WHERE ${pid}::int = ANY(pg_blocking_pids("pid"))`;
-              if (blocked) waited = blocked.query;
-              else await new Promise((resolve) => setTimeout(resolve, 10));
+              if (blocked.some((b) => onProject.test(b.query))) break;
+              if (blocked.length > 0) seen = blocked[0].query;
+              if (Date.now() > deadline) {
+                throw new Error(
+                  `the queue was never seen waiting for the project's row; last seen waiting: ${seen}`,
+                );
+              }
+              await new Promise((resolve) => setTimeout(resolve, 10));
             }
           },
           { timeout: 20_000 },
         );
-        expect(waited).toMatch(/FROM "Project"[\s\S]*FOR UPDATE/);
         expect(await asked).toMatchObject({
           error: { reason: "not-in-plan", message: HERO },
         });
