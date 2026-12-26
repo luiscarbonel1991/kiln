@@ -1,9 +1,11 @@
 import { StudioShell } from "@/components/studio/studio-shell";
+import { composedCardIds } from "@/domain/plan";
 import { enabledModules } from "@/modules/enabled";
 import { ModulesProvider } from "@/modules/modules-context";
 import { makerPage } from "@/server/guarded";
 import type { CurrentMaker } from "@/server/maker-repository";
 import { getMakerModels } from "@/server/maker-repository";
+import { loadProjectBoard } from "@/server/project-repository";
 import { takeRoutes } from "@/server/take-routes";
 import { photoRead } from "@/server/text-calls";
 
@@ -22,6 +24,7 @@ export default makerPage(async function ProjectEditorPage(
 ) {
   const { id } = await params;
   const { card } = await searchParams;
+  const plan = (await loadProjectBoard(maker, id))?.board.plan;
   return (
     <ModulesProvider modules={enabledModules()}>
       <StudioShell
@@ -29,6 +32,7 @@ export default makerPage(async function ProjectEditorPage(
         focusCardId={typeof card === "string" ? card : undefined}
         makerModels={await getMakerModels(maker)}
         takeRoutes={await takeRoutes(maker)}
+        composedCards={plan ? composedCardIds(plan) : []}
         photoRead={await photoRead(maker)}
       />
     </ModulesProvider>

@@ -18,7 +18,7 @@ import { isMockCopy, mockWords } from "@/domain/mock-take";
 import { isActiveJob } from "@/domain/queue";
 import { SEED_BRAND } from "@/domain/seed";
 import type { BaseUnderstanding } from "@/domain/understanding";
-import { askHref } from "@/lib/ask-frame";
+import { askHref, frameHref } from "@/lib/ask-frame";
 import {
   cardEstimate,
   estimateHint,
@@ -66,6 +66,7 @@ export function GenerationCard({
   const applyVector = useProject((s) => s.applyVector);
   const job = useProject((s) => s.jobs[card.id]);
   const projectId = useProject((s) => s.projectId);
+  const composed = useProject((s) => s.composedCards.includes(card.id));
   const take = card.outputs[0];
   const mock = useProject((s) => s.mocks.includes(take)) || isMockCopy(take);
   const [open, setOpen] = useState(false);
@@ -282,6 +283,11 @@ export function GenerationCard({
         disabledReason={
           projectMode && card.type === "video"
             ? "The video is made on the board, from an approved scene."
+            : undefined
+        }
+        composedHref={
+          projectMode && projectId && composed
+            ? frameHref(projectId, card.id, { chat: false })
             : undefined
         }
         testId={`card-${card.id}`}

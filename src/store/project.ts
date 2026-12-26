@@ -82,6 +82,10 @@ interface ProjectState {
   // The routes a planned project's take is priced along (Settings → Models).
   takeRoutes: TakeRoutes;
   setTakeRoutes: (routes: TakeRoutes) => void;
+  // A planned project's cards whose frame is set to Composed: their takes are
+  // made on the board.
+  composedCards: string[];
+  setComposedCards: (cardIds: string[]) => void;
   photoRead: PhotoRead;
   setPhotoRead: (read: PhotoRead) => void;
   setMaster: (master: MasterAsset) => void;
@@ -132,6 +136,8 @@ export const useProject = create<ProjectState>((set, get) => ({
   setMakerModels: (makerModels) => set({ makerModels }),
   takeRoutes: NO_TAKE_ROUTES,
   setTakeRoutes: (takeRoutes) => set({ takeRoutes }),
+  composedCards: [],
+  setComposedCards: (composedCards) => set({ composedCards }),
   photoRead: {
     label: modelLabel(DEFAULT_MAKER_MODELS.text),
     usd: textEstimate(DEFAULT_MAKER_MODELS.text, TEXT_CALL_BUDGETS.vision),
