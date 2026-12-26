@@ -202,7 +202,10 @@ export function GenerationPanel({
       {estimate && estimate.count > 0 ? (
         <Button
           data-testid="generate-open"
-          onClick={() => setConfirming(true)}
+          onClick={() => {
+            setError(null);
+            setConfirming(true);
+          }}
           className="h-10 flex-auto rounded-pill px-4 font-semibold text-[0.85rem] shadow-button studio:flex-none"
         >
           <span>
@@ -389,7 +392,11 @@ export function GenerationPanel({
               This batch would go over the monthly cap.
             </p>
           ) : null}
-          <p role="alert" className="font-sans text-[0.8rem] text-fail">
+          <p
+            key="alert"
+            role="alert"
+            className="font-sans text-[0.8rem] text-fail"
+          >
             {error}
           </p>
           <div className="flex justify-end gap-2">
@@ -411,6 +418,31 @@ export function GenerationPanel({
               Generate {estimate.count}
             </Button>
           </div>
+        </ConfirmDialog>
+      ) : confirming && error ? (
+        // The refusal left nothing to generate once the board caught up: the
+        // same dialog stays, its alert by its key, to say why.
+        <ConfirmDialog
+          open
+          onOpenChange={setConfirming}
+          testId="generate-confirm"
+          title="Nothing to generate now"
+        >
+          <p
+            key="alert"
+            role="alert"
+            className="font-sans text-[0.8rem] text-fail"
+          >
+            {error}
+          </p>
+          <Button
+            variant="outline"
+            className="self-end"
+            data-testid="generate-confirm-close"
+            onClick={() => setConfirming(false)}
+          >
+            Close
+          </Button>
         </ConfirmDialog>
       ) : null}
     </>
