@@ -360,7 +360,7 @@ export function ProjectBoard({
       const results =
         destination.kind === "sale" ? resultsView(plan, today) : null;
 
-      const frames = slots.map(({ slot, cardId, card, view }, i) => {
+      const frames = slots.map(({ slot, cardId, card, view, realism }, i) => {
         // The size its destination asks the next take at (2K for Etsy), as
         // the queue will.
         const size = card
@@ -508,6 +508,7 @@ export function ProjectBoard({
               })}
               offer={sceneOffer({
                 slot,
+                realism,
                 card,
                 view,
                 quote: quotes[cardId],

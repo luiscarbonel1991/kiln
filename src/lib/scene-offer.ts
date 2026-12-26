@@ -1,6 +1,11 @@
 import type { Card } from "@/domain/card";
 import { fromMicros, toMicros } from "@/domain/generation-cost";
-import type { PlanSlot, SlotView } from "@/domain/plan";
+import {
+  composedRefusal,
+  type PlanSlot,
+  type Realism,
+  type SlotView,
+} from "@/domain/plan";
 import { overLimitLine } from "@/lib/month-limit-words";
 import { testTakePrice } from "@/lib/slot-tune";
 
@@ -34,6 +39,9 @@ export const takeable = (slot: PlanSlot, view: SlotView): boolean =>
 // queue would take now, else the reason. Null when nothing can be asked of it.
 export function sceneOffer(input: {
   slot: PlanSlot;
+  // How its next take is made (frameRealism): the model draws none of a
+  // composed one.
+  realism?: Realism | null;
   card: Card | undefined;
   view: SlotView;
   quote: SceneQuote | undefined;
@@ -49,6 +57,10 @@ export function sceneOffer(input: {
   const { slot, card, view, quote, blocked, fits, ask } = input;
   if (!card || !takeable(slot, view) || input.waits) return null;
   const none = { next: null, test: null, providers: false };
+  // Before its provider's reason: a key would not bring the take back.
+  if (input.realism === "composed") {
+    return { ...none, refusal: composedRefusal(slot.label) };
+  }
   if (blocked) {
     return { ...none, refusal: blocked, providers: ask === null };
   }

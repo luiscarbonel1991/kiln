@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { ProjectPlan } from "@/domain/plan";
 
 // approve_frame, unapprove_frame and reject_frame on stubbed repositories
@@ -13,6 +14,7 @@ const state = vi.hoisted(() => ({
   switched: [] as unknown[][],
   noted: [] as unknown[][],
   approvedOutput: null as string | null,
+  realism: undefined as "composed" | "generated" | undefined,
 }));
 
 const frame = (over: Record<string, unknown> = {}) => ({
@@ -26,6 +28,7 @@ const frame = (over: Record<string, unknown> = {}) => ({
   output: "https://x/hero-2.png",
   approvedOutput: state.approvedOutput,
   approvable: true,
+  ...(state.realism ? { realism: state.realism } : {}),
   ...over,
 });
 
@@ -63,6 +66,15 @@ const plan = {
     },
   ],
 } as unknown as ProjectPlan;
+
+// The hero's dial, in its plan and on the frame read from it: a hero set in a
+// place, which one with a dial of its own is.
+function dial(realism: "composed" | "generated" | undefined) {
+  state.realism = realism;
+  const [{ scene: _scene, ...bare }] = plan.destinations[0].slots;
+  const hero = realism ? { ...bare, scene: "{product} on {use}" } : bare;
+  plan.destinations[0].slots = [{ ...hero, realism } as unknown as typeof hero];
+}
 
 vi.mock("@/server/project-repository", async () => {
   const { SlotRefusal } = await import("@/domain/plan");
@@ -154,6 +166,7 @@ afterEach(() => {
   state.switched.length = 0;
   state.noted.length = 0;
   state.approvedOutput = null;
+  dial(undefined);
 });
 
 describe("approve_frame", () => {
@@ -359,6 +372,59 @@ describe("tune_frame", () => {
         knobs: { props: "glitter" },
       }),
     ).toMatchObject({ ok: false });
+  });
+});
+
+describe("a frame set to Composed", () => {
+  const next = async (name: string, args: Record<string, unknown>) => {
+    const answer = await call(name, {
+      project: "p1",
+      frame: "etsy.hero",
+      ...args,
+    });
+    if (!answer.ok) throw new Error(answer.error);
+    return (answer.output.data as { next: string }).next;
+  };
+  const calls: [string, Record<string, unknown>][] = [
+    ["tune_frame", { knobs: { props: "few" } }],
+    ["reject_frame", { take: "https://x/hero-2.png", reason: "busy" }],
+  ];
+
+  it("tuning or rejecting a composed frame sends it to the board", async () => {
+    for (const [name, args] of calls) {
+      dial("composed");
+      const said = await next(name, args);
+      expect(said, name).toContain("etsy.hero");
+      expect(said, name).toMatch(/setting/);
+      expect(said, name).toMatch(/on the board/);
+      expect(said, name).not.toMatch(/quote|generate\b/i);
+      // One the model draws is quoted, then generated, as before.
+      for (const realism of ["generated", undefined] as const) {
+        dial(realism);
+        expect(await next(name, args), name).toMatch(
+          /quote it, then generate\.$/,
+        );
+      }
+    }
+  });
+
+  it("no tool turns the dial", () => {
+    // None is named for it, and none takes it: a frame set to Composed could
+    // only be left unfinished by an agent.
+    expect(TOOLS.length).toBeGreaterThan(10);
+    for (const tool of TOOLS) {
+      expect(tool.name).not.toMatch(/realism|dial|compos/);
+      expect(JSON.stringify(z.toJSONSchema(tool.input)), tool.name).not.toMatch(
+        /"realism"/,
+      );
+    }
+  });
+
+  it("the frames' tool says what realism means", () => {
+    const words = TOOLS.find((t) => t.name === "get_frames")?.description ?? "";
+    expect(words).toMatch(/realism/);
+    expect(words).toMatch(/composed/i);
+    expect(words).toMatch(/generated/i);
   });
 });
 

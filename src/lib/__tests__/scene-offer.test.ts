@@ -134,4 +134,40 @@ describe("what a scene can be asked for", () => {
       refusal: "Pick another model.",
     });
   });
+
+  it("a composed frame is offered no take, and says why even with no key", () => {
+    const words =
+      '"Marketplace hero" is set to Composed: make its setting on the board, or set it to Generated.';
+    const hero = scenes.find((s) => s.id === "etsy.hero");
+    if (!hero) throw new Error("no hero");
+    const said = { next: null, test: null, refusal: words, providers: false };
+    const composed = { realism: "composed" as const };
+    const drawn = { realism: "generated" as const };
+    for (const over of [
+      {},
+      { blocked: "Google has no key." },
+      { blocked: "Google has no key.", ask: "Ana" },
+      { quote: { refusal: "Pick another model." } },
+      { quote: undefined },
+      { fits: () => false },
+      { fits: () => false, ask: "Ana" },
+    ]) {
+      expect(offer({ ...composed, ...over }, hero)).toEqual(said);
+    }
+    // Nothing is said of a frame that could not be asked for anyway.
+    expect(
+      offer(
+        {
+          ...composed,
+          view: { state: "queued", failed: false, inBatch: true },
+        },
+        hero,
+      ),
+    ).toBeNull();
+    // A generated one is offered its take as before.
+    expect(offer({ ...drawn, ask: null }, hero)?.next).toEqual({
+      typical: 0.06,
+      max: 0.09,
+    });
+  });
 });
