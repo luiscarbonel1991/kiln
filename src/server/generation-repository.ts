@@ -26,6 +26,7 @@ import {
   parseSettingCardId,
   type SlotRef,
   settingRefusal,
+  takeRefusal,
 } from "@/domain/plan";
 import type { CardSpend } from "@/domain/project-cost";
 import { readTakeCheck, type TakeCheck } from "@/domain/qc";
@@ -278,6 +279,13 @@ export async function enqueueBatch(input: {
           "not-in-plan",
           "Only the scenes switched on in the plan can be generated.",
         );
+      }
+      // The estimate read the plan before this lock: a dial turned since, a
+      // page left open or an old quote is caught here, and nothing of the
+      // batch is queued.
+      for (const j of frames) {
+        const refusal = takeRefusal(plan.data, j.cardId);
+        if (refusal) throw new QueueRefusal("not-in-plan", refusal);
       }
     }
     const busy = new Set(
