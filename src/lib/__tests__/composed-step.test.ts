@@ -35,8 +35,8 @@ const state = (over: Partial<State> = {}): State => ({
 });
 
 const INTRO = "One generated scene, then your photo goes on it, free.";
-const OFF =
-  "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on. Set this frame to Generated to make it now.";
+// The reason is said once, under the dial; here, the way out alone.
+const OFF = "Set this frame to Generated to make it now.";
 const CUT_FIRST =
   "Cut out your product's photo first, on its page; it is free.";
 const CUTTING =
@@ -75,7 +75,7 @@ const FOOTER: Row[] = [
   [
     "the product is no longer made from a photo",
     state({ photo: false }),
-    "Composed needs a product made from a photo; this one has none. Set this frame to Generated, or add a photo on the product's page.",
+    "Set this frame to Generated, or add a photo on the product's page.",
     "product",
     false,
   ],

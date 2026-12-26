@@ -182,8 +182,10 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     price?: { typical: number; max: number } | null;
     blocked?: string | null;
     owner?: boolean;
+    photo?: boolean;
   }) => {
-    const { state = "none", cutout = "done", mounted = false } = over;
+    const { state = "none", mounted = false, photo = true } = over;
+    const cutout = over.cutout ?? "done";
     const reason = cutout === "failed" ? "timeout" : null;
     const view = settingPanel({
       state,
@@ -195,13 +197,13 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       place: null,
       owner: over.owner ?? true,
       price: over.price === undefined ? PRICE : over.price,
-      photo: true,
+      photo,
     });
     return {
       ...view,
-      cutout: { state: cutout, reason },
+      cutout: photo ? { state: cutout, reason } : null,
       mount: mountSection({
-        photo: true,
+        photo,
         setting: state,
         size: "5 x 3 x 0.25 in",
         productHref: "/products/pkg:PL-01",
@@ -233,6 +235,10 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     capMicros: 10_000_000,
   };
   const TAKE = "https://storage.test/cards/hero.png";
+  const DRAWN_PRODUCT = Product.parse({
+    ...product,
+    source: { kind: "vector", svgUrl: "https://storage.test/piece.svg" },
+  });
   function hero(
     input: {
       realism?: Realism | null;
@@ -421,6 +427,20 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     expect(make).toContain("0.12");
     expect(hero({ setting: { cutout: "none" } }).footer).toContain(
       'href="/products/pkg:PL-01"',
+    );
+  });
+
+  it("a product with no photo is said once, under the dial; the footer keeps the way out", () => {
+    const { panel, footer } = hero(
+      { setting: { photo: false } },
+      { product: DRAWN_PRODUCT },
+    );
+    const reason =
+      "Composed needs a product made from a photo; this one has none.";
+    expect(times(panel, reason)).toBe(1);
+    expect(footer).not.toContain(reason);
+    expect(footer).toContain(
+      "Set this frame to Generated, or add a photo on the product's page.",
     );
   });
 

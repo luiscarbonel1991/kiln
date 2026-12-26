@@ -1,10 +1,6 @@
 import { toMicros } from "@/domain/generation-cost";
 import type { SlotView } from "@/domain/plan";
-import {
-  boardFailureWords,
-  CUT_OUT_FIRST,
-  CUTOUTS_OFF,
-} from "@/lib/cutout-words";
+import { boardFailureWords, CUT_OUT_FIRST } from "@/lib/cutout-words";
 import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import {
   MOUNT_INTRO,
@@ -12,7 +8,6 @@ import {
   MOUNTED,
   mountRefusalWords,
 } from "@/lib/mount-words";
-import { NO_PHOTO } from "@/lib/realism-words";
 import { type PayOffer, payOffer } from "@/lib/scene-offer";
 import {
   type FrameCutout,
@@ -28,6 +23,7 @@ import {
 // frame's state alone and whether a paid one can run from the key, the limit
 // and the price alone, so no state can offer what the server would refuse.
 
+// Why it cannot be composed is said under its dial; here, only the way out.
 const PHOTO_WAYS_OUT =
   "Set this frame to Generated, or add a photo on the product's page.";
 const CUTOUTS_WAY_OUT = "Set this frame to Generated to make it now.";
@@ -84,7 +80,7 @@ const say = (action: ComposedStep["action"], ...lines: string[]): Next => ({
 function cutoutStep({ state, reason }: FrameCutout): Next | null {
   switch (state) {
     case "off":
-      return say(null, CUTOUTS_OFF, CUTOUTS_WAY_OUT);
+      return say(null, CUTOUTS_WAY_OUT);
     case "none":
       return say("product", CUT_OUT_FIRST);
     case "queued":
@@ -131,7 +127,7 @@ function settingStep(s: ComposedState): Next {
 function nextStep(s: ComposedState): Next {
   if (!s.reference) return say(null, NO_REFERENCE);
   if (s.inBatch) return say(null, IN_PROGRESS);
-  if (!s.photo) return say("product", NO_PHOTO, PHOTO_WAYS_OUT);
+  if (!s.photo) return say("product", PHOTO_WAYS_OUT);
   if (settingOnItsWay(s.setting)) {
     return say(null, SETTING_SAID[s.setting] ?? "");
   }

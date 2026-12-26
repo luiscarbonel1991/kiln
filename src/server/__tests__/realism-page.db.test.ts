@@ -520,8 +520,10 @@ describe.skipIf(!enabled)(
       const OFF =
         "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";
       const markup = await pageOf(projectId, { cutoutsOff: true });
-      const { footer, step } = heroOf(markup);
-      expect(footer).toContain(OFF);
+      const { panel, footer, step } = heroOf(markup);
+      // Why, once, under the dial; the way out in the footer.
+      expect(panel.split(OFF)).toHaveLength(2);
+      expect(footer).not.toContain(OFF);
       expect(footer).toContain("Set this frame to Generated to make it now.");
       expect(step).toEqual([]);
       const other = markup.match(
