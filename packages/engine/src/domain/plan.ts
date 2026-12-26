@@ -40,6 +40,12 @@ import {
   videoSecondsFor,
 } from "@/domain/video";
 
+// How a scene's next take is made: composed, the maker's own photo laid on a
+// setting made without the product; or generated, the model drawing the
+// product too.
+export const Realism = z.enum(["composed", "generated"]);
+export type Realism = z.infer<typeof Realism>;
+
 // A project's plan: one storyboard row per destination, one slot per frame of
 // its shot list, snapshotted at Start so the project stays stable when seeds
 // change. Board-owned state (approval, delivery) lives here, never on the
@@ -69,6 +75,9 @@ export const PlanSlot = ShotSlotFields.extend({
   // A scene slot's own colour and style (plan-look.ts), over the project's;
   // read leniently.
   look: Look.optional().catch(undefined),
+  // A scene slot's own realism, over the project's (frameRealism); read
+  // leniently.
+  realism: Realism.optional().catch(undefined),
   // A photo slot's photo: the maker's own image, in Kiln's storage, delivered
   // as it is.
   photo: z.string().min(1).optional(),
@@ -109,6 +118,9 @@ export const ProjectPlan = z.object({
   // The colour and style the project shows, chosen at New project
   // (plan-look.ts); absent, the product's default. Read leniently.
   look: Look.optional().catch(undefined),
+  // How the project's scenes are made (frameRealism); absent, generated. Read
+  // leniently.
+  realism: Realism.optional().catch(undefined),
   // Images Kiln drew for the scenes besides the project's reference: the
   // product seen from a little above, and each look in use
   // (scene-reference.ts). Read leniently.
@@ -542,6 +554,37 @@ export function settingRefusal(plan: ProjectPlan, ref: SlotRef): string | null {
   if (slot.off) return "Switch this frame on to make its setting.";
   return null;
 }
+
+// The project's realism, which its frames follow unless they say otherwise.
+export const projectRealism = (plan: ProjectPlan): Realism =>
+  plan.realism ?? "generated";
+
+// How a frame's next take is made: null for one with nothing to choose (not a
+// scene, a version, or switched off). A scene set in no place cannot have a
+// setting, so the model draws it whatever is asked. The product's kind has no
+// say here: a composed frame whose product loses its photo waits, and never
+// turns into a paid drawn take by itself.
+export function frameRealism(
+  plan: ProjectPlan,
+  slot: PlanSlot,
+): Realism | null {
+  if (slot.fill !== "scene" || slot.versionOf || slot.off) return null;
+  if (!hasSetting(slot)) return "generated";
+  return slot.realism ?? projectRealism(plan);
+}
+
+// The frames set to composed: the queue draws no take of them.
+export function composedCardIds(plan: ProjectPlan): string[] {
+  return plan.destinations.flatMap((d) =>
+    d.slots
+      .filter((s) => frameRealism(plan, s) === "composed")
+      .map((s) => slotCardId(d.destinationId, s.key)),
+  );
+}
+
+// Why a composed frame's drawn take is refused, wherever it is asked for.
+export const composedRefusal = (label: string) =>
+  `"${label}" is set to Composed: make its setting on the board, or set it to Generated.`;
 
 export interface VideoSettings {
   // The slot whose approved scene starts the video (null: none approved yet).
@@ -1094,6 +1137,39 @@ export function withSlotLook(
     }
     return look && (look.colour || look.style) ? { ...slot, look } : slot;
   });
+}
+
+// A slot whose realism can be chosen, without its own choice.
+function withoutRealism({ realism: _old, ...slot }: PlanSlot): PlanSlot {
+  if (slot.fill !== "scene" || slot.versionOf) {
+    throw new Error("only a scene of its own is Composed or Generated");
+  }
+  if (slot.off) throw new Error("Switch this frame on first.");
+  return slot;
+}
+
+// A scene slot's own realism. The project's value is no choice of its own: the
+// slot follows the project again.
+export function withSlotRealism(
+  plan: ProjectPlan,
+  ref: SlotRef,
+  realism: Realism,
+): ProjectPlan {
+  return updateSlot(plan, ref, (slot) =>
+    realism === projectRealism(plan)
+      ? withoutRealism(slot)
+      : { ...withoutRealism(slot), realism },
+  );
+}
+
+// The realism of every slot without one of its own, asked for from a slot,
+// which follows it from then on.
+export function withProjectRealism(
+  plan: ProjectPlan,
+  ref: SlotRef,
+  realism: Realism,
+): ProjectPlan {
+  return { ...updateSlot(plan, ref, withoutRealism), realism };
 }
 
 // A scene slot's own place, or back to the product's places (null). A
