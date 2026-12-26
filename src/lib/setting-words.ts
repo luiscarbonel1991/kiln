@@ -5,6 +5,7 @@
 
 import type { JobStatus } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
+import type { CutoutView } from "@/lib/cutout-words";
 import type { MountView } from "@/lib/mount-words";
 
 export type SettingState =
@@ -101,6 +102,12 @@ type Corners = {
   bl: [number, number];
 };
 
+// The product photo's cut-out, as a frame reads it.
+export interface FrameCutout {
+  state: CutoutView["state"];
+  reason: string | null;
+}
+
 // Everything the browser receives about a frame's setting.
 export interface FrameSettingView {
   state: SettingState;
@@ -126,6 +133,15 @@ export interface FrameSettingView {
   // The frame's take, at the size it was composed at, while the section is
   // mounted: the panel shows it in place of the setting.
   mountedTake?: FrameSettingView["image"];
+  // What a composed frame's next step is worked out from (composedStep),
+  // added by the board's reader: codes and a size, never a row. The cut-out
+  // of the product's photo, null while nothing on the board needs it read;
+  // why the found marker cannot take the photo; the failure in the reader's
+  // words; the product's size.
+  cutout?: FrameCutout | null;
+  refusal?: "angle" | "shape" | "size" | null;
+  failure?: string | null;
+  size?: string;
 }
 
 export function settingPanel(input: {

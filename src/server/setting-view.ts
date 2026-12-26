@@ -1,7 +1,13 @@
 import type { ProviderNote } from "@/components/models/model-choice";
+import { fromMicros } from "@/domain/generation-cost";
 import { sizeOn } from "@/domain/image-size";
 import { type Route, takeEstimate } from "@/domain/model-routing";
-import { settingCardId, settingFrames, slotCardId } from "@/domain/plan";
+import {
+  composedCardIds,
+  settingCardId,
+  settingFrames,
+  slotCardId,
+} from "@/domain/plan";
 import { dimensionsLabel } from "@/domain/product";
 import { readableFailure } from "@/domain/queue";
 import { effectiveKnobs } from "@/domain/scene-knobs";
@@ -10,20 +16,21 @@ import { settingPlace } from "@/domain/setting-request";
 import { type MountView, mountSection } from "@/lib/mount-words";
 import { providerBlock } from "@/lib/provider-block";
 import { failureForReader } from "@/lib/provider-key-words";
+import type { SceneQuote } from "@/lib/scene-offer";
 import {
+  type FrameCutout,
   type FrameSettingView,
   settingPanel,
   settingState,
 } from "@/lib/setting-words";
 import { providerMode } from "@/providers/mode";
-import { currentCutout } from "@/server/cutout-view";
+import { currentCutout, cutoutsOn } from "@/server/cutout-view";
+import { settingQuotes } from "@/server/generation-queue";
 import { busyCards } from "@/server/generation-repository";
 import type { MakerRef } from "@/server/maker-repository";
 import { lastMount, mountRefusal, mountSize } from "@/server/mount-repository";
 import { loadProjectBoard } from "@/server/project-repository";
 import { latestSettingJobs } from "@/server/setting-repository";
-
-type CutoutState = Parameters<typeof mountSection>[0]["cutout"];
 
 // The product photo's cut-out that counts (currentCutout), as the mount
 // section reads it.
@@ -31,7 +38,7 @@ async function cutoutState(
   maker: MakerRef,
   productId: string,
   photoUrl: string,
-): Promise<CutoutState> {
+): Promise<FrameCutout> {
   const current = await currentCutout(maker, productId, photoUrl);
   if (!current) return { state: "off", reason: null };
   const { row } = current;
@@ -49,6 +56,14 @@ function refusalOf(
   const refusal = mountRefusal(marker, size);
   return refusal === "none" ? null : refusal;
 }
+
+const quotedPrice = (quote: SceneQuote | undefined) =>
+  quote && !("refusal" in quote)
+    ? {
+        typical: fromMicros(quote.typicalMicros),
+        max: fromMicros(quote.maxMicros),
+      }
+    : null;
 
 // Camera stops that look down on the product.
 const ABOVE = new Set(["above", "overhead"]);
@@ -76,21 +91,28 @@ export async function frameSettings(
   const photo = product.source.kind === "photo";
   const photoUrl =
     product.source.kind === "photo" ? product.source.assetUrl : null;
-  // Read only when a frame has a found marker to mount on.
+  const refs = settingFrames(plan);
+  const composedIds = new Set(composedCardIds(plan));
+  const composed = refs.filter((r) =>
+    composedIds.has(slotCardId(r.destinationId, r.slotKey)),
+  );
+  // The cut-out is read once for the project, and only when a frame has a
+  // found marker to mount on or is composed, which starts with it. That
+  // cut-outs are off is known without a read.
   const anyFound = [...jobs.values()].some(
     (j) => j.status === "done" && j.landed?.marker?.status === "found",
   );
-  const [cutout, busy] =
-    photoUrl && anyFound
-      ? await Promise.all([
-          cutoutState(maker, product.id, photoUrl),
-          busyCards(maker, projectId),
-        ])
-      : [null, new Set<string>()];
+  const [cutout, busy, quotes] = await Promise.all([
+    photoUrl && (anyFound || composed.length > 0 || !cutoutsOn())
+      ? cutoutState(maker, product.id, photoUrl)
+      : null,
+    photoUrl && anyFound ? busyCards(maker, projectId) : new Set<string>(),
+    settingQuotes(maker, loaded, composed),
+  ]);
   const pinned = mountSize(product, loaded.version);
   const mode = providerMode() === "mock" ? "mock" : "live";
   const views: Record<string, FrameSettingView> = {};
-  for (const ref of settingFrames(plan)) {
+  for (const ref of refs) {
     const frameId = slotCardId(ref.destinationId, ref.slotKey);
     const card = loaded.board.cards.find((c) => c.id === frameId);
     if (!card) continue;
@@ -143,19 +165,25 @@ export async function frameSettings(
       size,
       place: settingPlace(plan, ref, product),
       owner: context.ask === null,
-      price: takeEstimate(
-        {
-          ...card.model,
-          aspect: slot?.aspect ?? card.model.aspect,
-          size: "2k",
-        },
-        0,
-        context.route,
-      ),
+      // On a composed frame, what the queue would reserve: it leaves out a
+      // model its provider no longer lists, which this estimate does not.
+      price: composedIds.has(frameId)
+        ? quotedPrice(quotes[frameId])
+        : takeEstimate(
+            {
+              ...card.model,
+              aspect: slot?.aspect ?? card.model.aspect,
+              size: "2k",
+            },
+            0,
+            context.route,
+          ),
       photo,
       cameraAbove: camera ? ABOVE.has(camera) : false,
       oneK,
     });
+    const refusal =
+      state === "found" && marker ? refusalOf(marker, pinned) : null;
     const mounting =
       cutout && state === "found" && marker && job?.landed
         ? await mountView({
@@ -167,7 +195,7 @@ export async function frameSettings(
             cutout,
             size,
             productHref: `/products/${product.id}`,
-            refusal: refusalOf(marker, pinned),
+            refusal,
             frameBusy: busy.has(frameId),
             outputs: card.outputs,
             approved: slot?.approvedOutput ?? null,
@@ -177,6 +205,10 @@ export async function frameSettings(
       ...panel,
       mount: mounting?.view ?? null,
       mountedTake: mounting?.take ?? null,
+      cutout,
+      refusal,
+      failure,
+      size,
     };
   }
   return views;
@@ -191,7 +223,7 @@ async function mountView(input: {
   // The landed setting the section is about.
   settingJobId: string;
   marker: SceneMarker;
-  cutout: CutoutState;
+  cutout: FrameCutout;
   size: string;
   productHref: string;
   refusal: "size" | "angle" | "shape" | null;

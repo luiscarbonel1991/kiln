@@ -6,6 +6,10 @@ import { type CutoutRow, cutoutOf } from "@/server/cutout-repository";
 import type { MakerRef } from "@/server/maker-repository";
 import { getProduct } from "@/server/product-repository";
 
+// Whether this Kiln cuts photos out at all, with nothing read.
+export const cutoutsOn = (): boolean =>
+  cutoutMode() !== "off" && currentSegmenterId() !== null;
+
 // The cut-out of a product's saved photo that counts: the row made by the
 // segmenter this Kiln runs, or none (a replaced photo, or a mask another
 // segmenter made, such as the mock run's stand-in once the model runs, reads
@@ -16,7 +20,7 @@ export async function currentCutout(
   photoUrl: string,
 ): Promise<{ segmenter: string; row: CutoutRow | null } | null> {
   const segmenter = currentSegmenterId();
-  if (cutoutMode() === "off" || segmenter === null) return null;
+  if (!cutoutsOn() || segmenter === null) return null;
   const found = await cutoutOf(maker, productId, photoUrl);
   return { segmenter, row: found?.segmenter === segmenter ? found : null };
 }

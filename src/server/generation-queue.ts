@@ -33,6 +33,7 @@ import {
 } from "@/domain/model-routing";
 import {
   parseSlotCardId,
+  type SlotRef,
   settingCardId,
   settingRefusal,
   slotCardId,
@@ -562,6 +563,13 @@ export async function estimateProjectCards(
   };
 }
 
+// The queue names the card by its id; the frame that shows the quote is it.
+const quoteRefusal = (cardId: string, { message }: QueueRefusal) => ({
+  refusal: message.startsWith(`${cardId}: `)
+    ? message.slice(cardId.length + 2)
+    : message,
+});
+
 // What the next take of each of these scenes costs, or why the queue would
 // refuse it, each on its own: one scene's refusal says nothing of another's.
 export async function sceneQuotes(
@@ -581,15 +589,10 @@ export async function sceneQuotes(
         { typicalMicros, maxMicros },
       ]),
     ),
-    // The queue names the card by its id; the frame that shows this is it.
     ...Object.fromEntries(
-      [...refused].map(([cardId, { message }]) => [
+      [...refused].map(([cardId, refusal]) => [
         cardId,
-        {
-          refusal: message.startsWith(`${cardId}: `)
-            ? message.slice(cardId.length + 2)
-            : message,
-        },
+        quoteRefusal(cardId, refusal),
       ]),
     ),
   };
@@ -666,16 +669,30 @@ export async function enqueueProjectCards(
   return result;
 }
 
+type LoadedBoard = NonNullable<Awaited<ReturnType<typeof loadProjectBoard>>>;
+
+// What a studio's settings are priced with, whichever the frame: what the
+// providers' latest key checks found they no longer list, and its routes.
+async function settingPricing(maker: MakerRef) {
+  const [unlisted, routes] = await Promise.all([
+    providerMode() === "live" && hasDatabase()
+      ? readUnlisted(maker.id)
+      : NONE_UNLISTED,
+    getMakerRoutes(maker),
+  ]);
+  return { unlisted, routes };
+}
+
 // A frame's setting (the place alone, with a marker where the product goes),
 // built from the plan and the product as they are now, never from the frame's
 // card (its editor prompt and fields describe the product scene), and priced
 // as a 2K scene of the frame's model with no references, along its route.
-async function settingEstimate(
+async function priceSetting(
   maker: MakerRef,
-  input: { projectId: string; destinationId: string; slotKey: string },
+  loaded: LoadedBoard,
+  ref: SlotRef,
+  { unlisted, routes }: Awaited<ReturnType<typeof settingPricing>>,
 ): Promise<CardEstimate> {
-  const loaded = await loadProjectBoard(maker, input.projectId);
-  if (!loaded) throw new QueueRefusal("not-in-plan", "project not found");
   const plan = loaded.board.plan;
   const product = loaded.product;
   if (!plan || !product) {
@@ -684,7 +701,6 @@ async function settingEstimate(
       "Only a planned project with a product has settings.",
     );
   }
-  const ref = { destinationId: input.destinationId, slotKey: input.slotKey };
   const refusal = settingRefusal(plan, ref);
   if (refusal) throw new QueueRefusal("not-in-plan", refusal);
   const frameId = slotCardId(ref.destinationId, ref.slotKey);
@@ -698,10 +714,6 @@ async function settingEstimate(
       "Only a frame set in a place has a setting of its own.",
     );
   }
-  const unlisted =
-    providerMode() === "live" && hasDatabase()
-      ? await readUnlisted(maker.id)
-      : NONE_UNLISTED;
   // A refusal names the frame, not the setting's own id.
   await assertRunnable(maker, card.model, "image", frameId, unlisted);
   const request = buildSettingRequest({
@@ -720,7 +732,7 @@ async function settingEstimate(
       `No pinned price for ${modelLabel(request.model)}.`,
     );
   }
-  const route = cardRoute(request, await getMakerRoutes(maker), unlisted);
+  const route = cardRoute(request, routes, unlisted);
   return {
     cardId: settingCardId(ref.destinationId, ref.slotKey),
     request,
@@ -728,6 +740,49 @@ async function settingEstimate(
     maxMicros: route.maxMicros ?? toMicros(estimate.max),
     next: route.next,
   };
+}
+
+async function settingEstimate(
+  maker: MakerRef,
+  input: { projectId: string; destinationId: string; slotKey: string },
+): Promise<CardEstimate> {
+  const loaded = await loadProjectBoard(maker, input.projectId);
+  if (!loaded) throw new QueueRefusal("not-in-plan", "project not found");
+  return priceSetting(
+    maker,
+    loaded,
+    { destinationId: input.destinationId, slotKey: input.slotKey },
+    await settingPricing(maker),
+  );
+}
+
+// What the setting of each of these frames costs, or why the queue would
+// refuse it, by the frame's card id and each on its own (sceneQuotes), from a
+// board already loaded under this maker.
+export async function settingQuotes(
+  maker: MakerRef,
+  loaded: LoadedBoard | null,
+  refs: SlotRef[],
+): Promise<Record<string, SceneQuote>> {
+  if (!loaded || refs.length === 0) return {};
+  const pricing = await settingPricing(maker);
+  const quotes: Record<string, SceneQuote> = {};
+  for (const ref of refs) {
+    const frameId = slotCardId(ref.destinationId, ref.slotKey);
+    try {
+      const { typicalMicros, maxMicros } = await priceSetting(
+        maker,
+        loaded,
+        ref,
+        pricing,
+      );
+      quotes[frameId] = { typicalMicros, maxMicros };
+    } catch (error) {
+      if (!(error instanceof QueueRefusal)) throw error;
+      quotes[frameId] = quoteRefusal(frameId, error);
+    }
+  }
+  return quotes;
 }
 
 // What a frame's setting costs, as its button shows it.

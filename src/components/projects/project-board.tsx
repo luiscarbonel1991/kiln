@@ -147,10 +147,14 @@ export function waitingCardIds(rows: ReturnType<typeof boardRows>): string[] {
   return waitingFrames(rows.flatMap((r) => r.slots));
 }
 
-// The scenes that can be asked for now, waiting or to review (sceneQuotes).
+// The scenes that can be asked for now, waiting or to review (sceneQuotes);
+// a composed one has no take the model draws, and its setting is priced apart
+// (settingQuotes).
 export function takeableCardIds(rows: ReturnType<typeof boardRows>): string[] {
   return rows.flatMap((r) =>
-    r.slots.filter((s) => takeable(s.slot, s.view)).map((s) => s.cardId),
+    r.slots
+      .filter((s) => takeable(s.slot, s.view) && s.realism !== "composed")
+      .map((s) => s.cardId),
   );
 }
 

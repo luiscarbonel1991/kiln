@@ -335,4 +335,29 @@ describe.skipIf(!enabled)("two studios' settings on one database", async () => {
     expect((bRow?.marker as { status?: string } | null)?.status).toBe("found");
     expect(reached.calls).toBe(0);
   });
+
+  it("a studio's quote never reads the other's project", async () => {
+    const { settingQuotes } = await import("@/server/generation-queue");
+    const { loadProjectBoard } = await import("@/server/project-repository");
+    const { frameSettings } = await import("@/server/setting-view");
+    for (const [studio, own, other] of [
+      [a, aProject, bProject],
+      [b, bProject, aProject],
+    ] as const) {
+      const me = studio.as(studio.ana);
+      const theirs = await loadProjectBoard(me, other);
+      expect(theirs).toBeNull();
+      expect(await settingQuotes(me, theirs, [hero, lifestyle])).toEqual({});
+      expect(await frameSettings(me, other)).toEqual({});
+      const quotes = await settingQuotes(me, await loadProjectBoard(me, own), [
+        hero,
+        lifestyle,
+      ]);
+      expect(Object.keys(quotes).sort()).toEqual([
+        "etsy.hero",
+        "etsy.lifestyle",
+      ]);
+    }
+    expect(reached.calls).toBe(0);
+  });
 });

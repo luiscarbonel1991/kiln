@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
 import {
   closeSettingStudio,
   MASK_URL,
@@ -20,6 +21,37 @@ vi.mock("@/providers/mode", async (original) => ({
   ...(await original<typeof import("@/providers/mode")>()),
   providerMode: () => mode.current,
 }));
+
+// The key and the cut-out table as they are, with how often each is read.
+const keys = vi.hoisted(() => ({ present: false }));
+vi.mock("@/providers/keys", async (original) => {
+  const real = await original<typeof import("@/providers/keys")>();
+  return {
+    ...real,
+    hasProviderKey: (id: Parameters<typeof real.hasProviderKey>[0]) =>
+      keys.present || real.hasProviderKey(id),
+  };
+});
+const cutouts = vi.hoisted(() => ({ off: false, reads: [] as string[] }));
+vi.mock("@/server/cutout-repository", async (original) => {
+  const real = await original<typeof import("@/server/cutout-repository")>();
+  return {
+    ...real,
+    cutoutOf: (...args: Parameters<typeof real.cutoutOf>) => {
+      cutouts.reads.push(args[1]);
+      return real.cutoutOf(...args);
+    },
+  };
+});
+// Cut-outs can be switched off on this Kiln.
+vi.mock("@/server/cutout/mode", async (original) => {
+  const real = await original<typeof import("@/server/cutout/mode")>();
+  return {
+    ...real,
+    cutoutMode: () => (cutouts.off ? "off" : real.cutoutMode()),
+    currentSegmenterId: () => (cutouts.off ? null : real.currentSegmenterId()),
+  };
+});
 
 const MODE = "setting-view-test";
 const enabled =
@@ -614,6 +646,253 @@ describe.skipIf(!enabled)(
       });
       // Another studio's queue says nothing of this one's frames.
       expect(await settingsOf(b, b.ana, projectId)).toEqual({});
+    });
+  },
+);
+
+describe.skipIf(!enabled)(
+  "a composed frame's setting as the board is handed it (database)",
+  async () => {
+    const { db } = await import("@/lib/db");
+    const { openStudio } = await import(
+      "@/server/__tests__/fixtures/studio-keys"
+    );
+    const { frameSettings } = await import("@/server/setting-view");
+    const { estimateSetting } = await import("@/server/generation-queue");
+    const { recordKeyCheck } = await import("@/server/generation-repository");
+    const { proposeRoutes, roleRoute, takeEstimate } = await import(
+      "@/domain/model-routing"
+    );
+    const { fromMicros } = await import("@/domain/generation-cost");
+    const { getMakerModels, getMakerRoutes, saveMakerRoutes } = await import(
+      "@/server/maker-repository"
+    );
+    const { currentSegmenterId } = await import("@/server/cutout/mode");
+    const { cutoutRow } = await import(
+      "@/server/__tests__/fixtures/mount-project"
+    );
+
+    let a: Studio;
+    const stamp = Date.now();
+    const COMPOSABLE = [
+      "etsy.hero",
+      "etsy.in-use",
+      "etsy.lifestyle",
+      "instagram.hook",
+    ];
+    const notes = [
+      { provider: "openai" as const, keyPresent: true, lastError: null },
+      { provider: "google" as const, keyPresent: true, lastError: null },
+    ];
+    let sku = 0;
+    const fresh = async (
+      choice: Parameters<typeof saveRealism>[1] = {},
+      over: Record<string, unknown> = {},
+    ) => {
+      const photoUrl = `https://stub.local/products/composed-${stamp}-${++sku}.png`;
+      const product = await settingProduct(a, `CMPV-${stamp}-${sku}`, {
+        source: { kind: "photo", assetUrl: photoUrl },
+        ...over,
+      });
+      const projectId = await plannedProject(a, product);
+      await saveRealism(projectId, choice);
+      cutouts.reads = [];
+      return { product, projectId, photoUrl };
+    };
+    const settingsOf = (projectId: string, person = a.ana) =>
+      frameSettings(a.as(person), projectId, {
+        notes,
+        ask: person === a.ana ? null : "Ana",
+        route: null,
+      });
+
+    beforeAll(async () => {
+      mode.current = "live";
+      keys.present = true;
+      a = await openStudio(`cmpv-${stamp}`);
+    });
+    afterAll(async () => {
+      keys.present = false;
+      await closeSettingStudio(a);
+    });
+
+    it("a composed frame reads the cut-out before any setting exists", async () => {
+      const { product, projectId, photoUrl } = await fresh({
+        project: "composed",
+      });
+      // Never cut out: said, and read once for the project, not per frame.
+      let settings = await settingsOf(projectId);
+      for (const frame of COMPOSABLE) {
+        expect(settings[frame], frame).toMatchObject({
+          state: "none",
+          cutout: { state: "none", reason: null },
+        });
+      }
+      expect(cutouts.reads).toEqual([product.id]);
+
+      const id = await cutoutRow(a, {
+        productId: product.id,
+        photoUrl,
+        status: "queued",
+        segmenter: currentSegmenterId() ?? "fake",
+      });
+      for (const [data, cutout] of [
+        [{ status: "running" }, { state: "running", reason: null }],
+        [
+          { status: "failed", error: "timeout", finishedAt: new Date() },
+          { state: "failed", reason: "timeout" },
+        ],
+        [
+          {
+            status: "done",
+            error: null,
+            maskUrl: `https://stub.local/cutouts/composed-${stamp}.png`,
+            finishedAt: new Date(),
+          },
+          { state: "done", reason: null },
+        ],
+      ] as const) {
+        await db.photoCutout.update({ where: { id }, data });
+        settings = await settingsOf(projectId, a.bob);
+        expect(settings["etsy.hero"]).toMatchObject({ cutout });
+      }
+      // Its state and why, never the row, the mask or the photo's address.
+      const sent = JSON.stringify(settings);
+      for (const hidden of [id, photoUrl, "cutouts/", '"segmenter"']) {
+        expect(sent).not.toContain(hidden);
+      }
+    });
+
+    it("a marker already found reads the cut-out once, whatever the dial", async () => {
+      const { product, projectId } = await fresh({ project: "composed" });
+      await settingJob(a, {
+        mode: MODE,
+        projectId,
+        cardId: "setting:etsy.hero",
+        status: "done",
+        outputUrl: SETTING_URL(`composed-${stamp}`),
+        marker: markerRecord("found", `composed-${stamp}`),
+      });
+      const settings = await settingsOf(projectId);
+      expect(settings["etsy.hero"]).toMatchObject({
+        state: "found",
+        cutout: { state: "none" },
+      });
+      expect(cutouts.reads).toEqual([product.id]);
+    });
+
+    it("a project with no composed frame reads no cut-out", async () => {
+      const { projectId } = await fresh();
+      await settingsOf(projectId);
+      expect(cutouts.reads).toEqual([]);
+      // Nor one whose only composed frame is switched off.
+      const off = await fresh({ frames: { "etsy.hero": "composed" } });
+      const { setSlotOff } = await import("@/server/project-repository");
+      await setSlotOff(
+        a.as(a.ana),
+        off.projectId,
+        { destinationId: "etsy", slotKey: "hero" },
+        true,
+      );
+      await settingsOf(off.projectId);
+      expect(cutouts.reads).toEqual([]);
+    });
+
+    it("cut-outs off, or a product not made from a photo, are said with nothing read", async () => {
+      cutouts.off = true;
+      try {
+        // Said on every project: the dial cannot be turned there.
+        for (const choice of [{}, { project: "composed" as const }]) {
+          const { projectId } = await fresh(choice);
+          const settings = await settingsOf(projectId);
+          expect(settings["etsy.hero"]).toMatchObject({
+            cutout: { state: "off", reason: null },
+          });
+          expect(cutouts.reads).toEqual([]);
+        }
+      } finally {
+        cutouts.off = false;
+      }
+      // A project started with a photo, whose product is drawn now.
+      const drawn = await fresh({ project: "composed" });
+      await settingProduct(a, `CMPV-${stamp}-${sku}`, {
+        source: { kind: "vector", svgUrl: "https://stub.local/piece.svg" },
+      });
+      const settings = await settingsOf(drawn.projectId);
+      expect(settings["etsy.hero"].state).toBe("none");
+      expect(cutouts.reads).toEqual([]);
+    });
+
+    it("a composed frame's price is the queue's own; a generated one keeps today's", async () => {
+      // Nano Banana first, then a dearer model its provider no longer lists:
+      // the queue leaves that one out, today's price does not.
+      const models = [
+        { provider: "google" as const, model: "gemini-nano-banana-2.1" },
+        {
+          provider: "openai" as const,
+          model: "gpt-image-2",
+          quality: "medium" as const,
+        },
+      ];
+      const routes = proposeRoutes(await getMakerModels(a.as(a.ana)), {
+        openai: true,
+        google: true,
+      });
+      await saveMakerRoutes(a.as(a.ana), {
+        ...routes,
+        final: { models, fallback: true },
+      });
+      await recordKeyCheck({
+        makerId: a.makerId,
+        provider: "openai",
+        error: null,
+        unlisted: ["gpt-image-2"],
+      });
+      const { projectId } = await fresh({
+        frames: { "etsy.in-use": "composed" },
+      });
+      const model = { ...models[0], aspect: "4:5" };
+      for (const cardId of ["etsy.in-use", "etsy.lifestyle", "etsy.hero"]) {
+        await db.card.update({
+          where: { projectId_cardId: { projectId, cardId } },
+          data: { model },
+        });
+      }
+      const route = roleRoute(await getMakerRoutes(a.as(a.ana)), "final");
+      const settings = await frameSettings(a.as(a.ana), projectId, {
+        notes,
+        ask: null,
+        route,
+      });
+      const queued = await estimateSetting(a.as(a.ana), {
+        projectId,
+        destinationId: "etsy",
+        slotKey: "in-use",
+      });
+      expect(settings["etsy.in-use"].price).toEqual({
+        typical: fromMicros(queued.typicalMicros),
+        max: fromMicros(queued.maxMicros),
+      });
+      const today = takeEstimate({ ...model, size: "2k" }, 0, route);
+      expect(today?.max).toBeGreaterThan(fromMicros(queued.maxMicros));
+      expect(settings["etsy.lifestyle"].price).toEqual(today);
+
+      // A model that cannot run has no price on a composed frame.
+      await db.card.update({
+        where: { projectId_cardId: { projectId, cardId: "etsy.in-use" } },
+        data: {
+          model: { provider: "openai", model: "gpt-image-2", aspect: "4:5" },
+        },
+      });
+      const unlisted = await frameSettings(a.as(a.ana), projectId, {
+        notes,
+        ask: null,
+        route,
+      });
+      expect(unlisted["etsy.in-use"]).toMatchObject({
+        price: null,
+        make: null,
+      });
     });
   },
 );
