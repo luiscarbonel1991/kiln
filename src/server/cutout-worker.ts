@@ -20,6 +20,7 @@ import {
   renewCutoutLease,
   requeueExpiredCutouts,
 } from "@/server/cutout-repository";
+import { cutoutTurn, refuseCutouts } from "@/server/local-turns";
 import { withMakerKeys } from "@/server/provider-keys";
 
 // The loop that cuts product photos out, in the server's process, beside
@@ -70,6 +71,9 @@ export interface CutoutLoopDeps {
     segmenter: Segmenter,
     options?: { signal?: AbortSignal },
   ): Promise<CutOut>;
+  // Waits for the mounts Kiln makes by itself to let go (local-turns), and
+  // gives what lets them start again. Without it a cut-out waits for no one.
+  turn?(signal: AbortSignal): Promise<() => void>;
   log(message: string, error?: unknown): void;
 }
 
@@ -120,9 +124,18 @@ async function runCutout(
     const photo = await deps.fetchAsset(row.photoUrl);
     const segmenter = await deps.pickSegmenter();
 
-    const work = deps.cutOutPhoto(photo.bytes, segmenter, {
-      signal: stop.signal,
-    });
+    // Asked for here and no earlier: the lease is renewed while it waits, the
+    // limit below has not started, and the model's first fetch holds no one.
+    const release = await deps.turn?.(stop.signal);
+    const work = (async () => {
+      try {
+        return await deps.cutOutPhoto(photo.bytes, segmenter, {
+          signal: stop.signal,
+        });
+      } finally {
+        release?.();
+      }
+    })();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<typeof TIMED_OUT>((resolve) => {
       timer = setTimeout(() => resolve(TIMED_OUT), deps.timeoutMs);
@@ -298,15 +311,20 @@ export function ensureCutoutWorker(): CutoutLoop | null {
         );
         return made;
       },
+      turn: cutoutTurn,
       log: (message, error) =>
         console.warn(`[kiln cut-out] ${message}`, error ?? ""),
     });
     globalForLoop.kilnCutoutWorker = loop;
     globalForLoop.kilnCutoutWorkerCode = LOOP_CODE;
     // Wired once per process: at the server's SIGTERM the loop of that
-    // moment takes no more rows, and a running cut-out process is killed.
-    // (stop() alone lets a running cut-out finish; a code reload calls it.)
-    stopCutoutChildrenWithServer(() => globalForLoop.kilnCutoutWorker?.stop());
+    // moment takes no more rows, one that waits for its turn never starts, and
+    // a running cut-out process is killed. (stop() alone lets the one in hand
+    // go on; a code reload calls it.)
+    stopCutoutChildrenWithServer(() => {
+      globalForLoop.kilnCutoutWorker?.stop();
+      refuseCutouts();
+    });
     loop.wake();
   }
   return globalForLoop.kilnCutoutWorker;

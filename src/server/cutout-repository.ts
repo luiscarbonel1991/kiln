@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import type { MakerRef } from "@/server/maker-repository";
 import { getProduct } from "@/server/product-repository";
@@ -61,9 +62,10 @@ export async function cutoutOf(
   maker: MakerRef,
   productId: string,
   photoUrl: string,
+  client: Prisma.TransactionClient = db,
 ): Promise<CutoutRow | null> {
   assertDatabaseUrl();
-  const row = await db.photoCutout.findFirst({
+  const row = await client.photoCutout.findFirst({
     where: { makerId: maker.id, productId, photoUrl },
     select: SELECT,
   });

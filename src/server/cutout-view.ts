@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import type { CutoutView } from "@/lib/cutout-words";
 import { env } from "@/lib/env";
 import { currentSegmenterId, cutoutMode } from "@/server/cutout/mode";
@@ -18,10 +19,11 @@ export async function currentCutout(
   maker: MakerRef,
   productId: string,
   photoUrl: string,
+  client?: Prisma.TransactionClient,
 ): Promise<{ segmenter: string; row: CutoutRow | null } | null> {
   const segmenter = currentSegmenterId();
   if (!cutoutsOn() || segmenter === null) return null;
-  const found = await cutoutOf(maker, productId, photoUrl);
+  const found = await cutoutOf(maker, productId, photoUrl, client);
   return { segmenter, row: found?.segmenter === segmenter ? found : null };
 }
 

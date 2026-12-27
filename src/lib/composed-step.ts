@@ -3,6 +3,7 @@ import type { SlotView } from "@/domain/plan";
 import { boardFailureWords, CUT_OUT_FIRST } from "@/lib/cutout-words";
 import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import {
+  type FrameCamera,
   MOUNT_READY,
   MOUNT_REPLACES,
   MOUNTED,
@@ -73,6 +74,8 @@ export interface ComposedState {
   cutout: FrameCutout;
   // Why the found marker cannot take the photo.
   refusal: "angle" | "shape" | "size" | null;
+  // Where the frame's camera is now.
+  camera?: FrameCamera;
   // The product's size, as dimensionsLabel writes it.
   size: string;
   // The take on show is the photo mounted on this setting.
@@ -124,7 +127,9 @@ function cutoutStep(s: ComposedState): Next | null {
 }
 
 function foundStep(s: ComposedState): Next {
-  if (s.refusal) return say("again", mountRefusalWords(s.refusal, s.size));
+  if (s.refusal) {
+    return say("again", mountRefusalWords(s.refusal, s.size, s.camera));
+  }
   if (s.mounted) {
     return { ...say("again", MOUNTED), adjust: true, warnings: s.warnings };
   }
@@ -258,6 +263,7 @@ export function composedPanel(input: {
     failure: setting?.failure ?? null,
     cutout,
     refusal: setting?.refusal ?? null,
+    camera: setting?.camera,
     size: setting?.size ?? "",
     mounted: setting?.mount?.state === "mounted",
     take: hasTake,

@@ -450,6 +450,7 @@ model Project {
   jobs          GenerationJob[]
   chatSessions  ChatSession[]
   mounts        ProductMount[]
+  mountTasks    MountTask[]
 
   @@index([makerId])
 }
@@ -519,6 +520,37 @@ model ProductMount {
 
   @@index([makerId])
   @@index([projectId, cardId])
+}
+
+// A mount Kiln owes a setting that asked for one when it was bought: free,
+// never a GenerationJob, one per setting, run by the mount loop under a lease.
+// The project is its only foreign key: one to Maker would close a lock cycle
+// with enqueueBatch, which holds the maker and then the project.
+model MountTask {
+  id           String    @id @default(cuid())
+  makerId      String
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // The frame's card, as ProductMount's; not the setting's.
+  cardId       String
+  settingJobId String    @unique
+  batchId      String?
+  mode         String
+  // queued | running | done | failed | skipped
+  status       String    @default("queued")
+  // Why it failed or was skipped: a code, never words.
+  reason       String?
+  attempt      Int       @default(0)
+  leaseToken   String?
+  leaseUntil   DateTime? @db.Timestamptz(3)
+  queuedAt     DateTime  @default(now()) @db.Timestamptz(3)
+  startedAt    DateTime? @db.Timestamptz(3)
+  finishedAt   DateTime? @db.Timestamptz(3)
+
+  @@index([makerId])
+  @@index([projectId])
+  @@index([batchId])
+  @@index([status, mode, queuedAt])
 }
 
 // The products a project uses, in order. A product in use cannot be deleted.

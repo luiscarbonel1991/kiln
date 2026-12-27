@@ -6,6 +6,7 @@ import { FrameRef } from "@/lib/frame-ref";
 import { enqueueSetting } from "@/server/generation-queue";
 import { QueueRefusal } from "@/server/generation-repository";
 import { makerAction } from "@/server/guarded";
+import { ensureMountWorker } from "@/server/mount-worker";
 import { recheckSetting, SettingRefusal } from "@/server/setting-repository";
 
 // A frame's setting (the place alone, with a marker where the product goes)
@@ -41,6 +42,8 @@ export const lookAgainSettingAction = makerAction(
     const { projectId, destinationId, slotKey } = FrameRef.parse(input);
     try {
       await recheckSetting(maker, projectId, { destinationId, slotKey });
+      // A marker found now may leave a mount waiting.
+      ensureMountWorker()?.wake();
       refresh();
       return { ok: true };
     } catch (error) {

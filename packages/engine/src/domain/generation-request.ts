@@ -61,6 +61,10 @@ export const SettingGenerationRequest = z.object({
   negative: z.string().default(""),
   model: ModelConfig,
   marker: MarkerAsk,
+  // The frame was Composed when this was bought: Kiln lays the product's
+  // photo on it once it lands with its marker found. The queue sets it, never
+  // the caller; absent, the setting waits for the maker's own mount.
+  mount: z.boolean().optional(),
 });
 export type SettingGenerationRequest = z.infer<typeof SettingGenerationRequest>;
 

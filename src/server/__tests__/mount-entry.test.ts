@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// One path writes a mounted take: the board's action. The HTTP API, MCP, the
+// Two paths write a mounted take: the board's action, for a person, and
+// Kiln's own loop, for a setting that asked for it. The HTTP API, MCP, the
 // chat's tools, the queue's worker and the CLI have no mount; they read a
 // mounted take as any take. A source scan, as boundaries.test.ts scans.
 const repo = join(import.meta.dirname, "..", "..", "..");
@@ -21,17 +22,24 @@ function sources(dir: string): string[] {
 
 const ACTION = join("src", "app", "actions", "frame-mount.ts");
 const REPOSITORY = join("src", "server", "mount-repository.ts");
+const LOOP = join("src", "server", "mount-worker.ts");
+
+// Every source file that names a function.
+const naming = (name: RegExp) =>
+  [...sources(join(repo, "src")), ...sources(join(repo, "packages"))]
+    .filter((path) => name.test(readFileSync(path, "utf8")))
+    .map((path) => relative(repo, path))
+    .sort();
 
 describe("who can mount", () => {
   it("only the board's action and the repository name mountProduct", () => {
-    const naming = [
-      ...sources(join(repo, "src")),
-      ...sources(join(repo, "packages")),
-    ]
-      .filter((path) => /\bmountProduct\b/.test(readFileSync(path, "utf8")))
-      .map((path) => relative(repo, path))
-      .sort();
-    expect(naming).toEqual([ACTION, REPOSITORY].sort());
+    expect(naming(/\bmountProduct\b/)).toEqual([ACTION, REPOSITORY].sort());
+  });
+
+  it("only Kiln's own loop and the repository name the mount of a setting that waits", () => {
+    expect(naming(/\bmountWaitingSetting\b/)).toEqual(
+      [LOOP, REPOSITORY].sort(),
+    );
   });
 
   it("the action is a maker action from the guarded shapes", () => {

@@ -509,13 +509,15 @@ export interface ProjectProductVersion {
 export async function loadProjectBoard(
   maker: MakerRef,
   id: string,
+  // The caller's transaction, to read what it has locked.
+  client: Prisma.TransactionClient = db,
 ): Promise<{
   board: ProjectBoard;
   product: Product | null;
   version: ProjectProductVersion | null;
 } | null> {
   assertDatabaseUrl();
-  const record = await db.project.findFirst({
+  const record = await client.project.findFirst({
     where: { id, makerId: maker.id },
     select: {
       id: true,

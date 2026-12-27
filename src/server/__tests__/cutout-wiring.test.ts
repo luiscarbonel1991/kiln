@@ -1,6 +1,14 @@
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   CHILD_ENV,
   childEnvKeys,
@@ -195,6 +203,14 @@ describe("the server's cut-out loop and the processes it starts", () => {
     repository.completeCutout.mock.calls.length +
     repository.failCutout.mock.calls.length;
 
+  // The loop's modules take seconds to load the first time on a busy machine:
+  // here, with a limit of its own, and not in the first case. Each case still
+  // evaluates its own copy.
+  beforeAll(async () => {
+    await import("@/server/cutout-worker");
+    vi.resetModules();
+  }, 30_000);
+
   beforeEach(() => {
     work = workDir();
     world.database = true;
@@ -284,6 +300,36 @@ describe("the server's cut-out loop and the processes it starts", () => {
       expect(await ensure()).not.toBeNull();
     }
     expect(process.listenerCount("SIGTERM")).toBe(afterFirst);
+  });
+
+  it("told to end, the server starts no cut-out that waits for its turn, whichever code started the loop, and writes nothing for it", async () => {
+    const before = process.listeners("SIGTERM");
+    const told = () =>
+      process.listeners("SIGTERM").filter((one) => !before.includes(one));
+    try {
+      await ensure();
+      vi.resetModules();
+      const { mountTurn } = await import("@/server/local-turns");
+      const mounting = mountTurn();
+      expect(mounting).not.toBeNull();
+      queue = [claimed("a")];
+      const loop = await ensure();
+      loop?.wake();
+      expect(await until(() => world.keysInReach.length === 1)).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(told()).toHaveLength(1);
+      for (const listener of told()) {
+        (listener as (signal: string) => void)("SIGTERM");
+      }
+      mounting?.("none");
+      await loop?.idle();
+      expect(world.started).toEqual([]);
+      expect(closed()).toBe(0);
+    } finally {
+      for (const one of told()) process.removeListener("SIGTERM", one);
+      delete globals.kilnLocalTurns;
+    }
   });
 
   it("with cut-outs off there is no loop and no process is started", async () => {

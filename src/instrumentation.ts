@@ -10,4 +10,7 @@ export async function register() {
   // The cut-out loop, beside it: free and local, a queue of its own.
   const { ensureCutoutWorker } = await import("@/server/cutout-worker");
   ensureCutoutWorker();
+  // And the loop that lays photos on the settings that asked for it.
+  const { ensureMountWorker } = await import("@/server/mount-worker");
+  ensureMountWorker();
 }

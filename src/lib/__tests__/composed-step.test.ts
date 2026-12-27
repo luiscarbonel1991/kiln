@@ -212,9 +212,16 @@ const FOUND: Row[] = [
     false,
   ],
   [
-    "refused: seen from an angle",
-    found({ refusal: "angle" }),
+    "refused: seen from an angle, the camera looking down",
+    found({ refusal: "angle", camera: "down" }),
     "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.",
+    "again",
+    false,
+  ],
+  [
+    "refused: seen from an angle, the camera at eye level",
+    found({ refusal: "angle", camera: "level" }),
+    "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.",
     "again",
     false,
   ],
@@ -304,7 +311,7 @@ describe("a composed frame's next step", () => {
     ).toEqual([CUT_ALONE, "product"]);
     expect(
       firstOf({ setting: "found", refusal: "size", mounted: true }),
-    ).toEqual([FOUND[7][2], "again"]);
+    ).toEqual([FOUND[8][2], "again"]);
   });
 
   it("a photo never cut out: a scene is promised only while none is made, in the footer and in the setting's panel", () => {
@@ -354,6 +361,44 @@ describe("a composed frame's next step", () => {
     ] as const) {
       expect(panel(setting), setting).toEqual({ footer: both, held: both });
     }
+  });
+
+  it("the foot reads where the camera is from the frame's setting", () => {
+    const said = (camera: "down" | "level") => {
+      const view: FrameSettingView = {
+        state: "found",
+        button: "",
+        lines: [],
+        sizeLine: null,
+        foundLine: null,
+        image: null,
+        outline: null,
+        price: PRICE,
+        make: null,
+        replaces: false,
+        lookAgain: false,
+        providers: null,
+        cutout: done,
+        refusal: "angle",
+        size: MADE_FOR,
+        camera,
+      };
+      return composedPanel({
+        reference: true,
+        inBatch: false,
+        photo: true,
+        setting: view,
+        hasTake: false,
+        view: WAITING,
+        blocked: null,
+        fits: () => true,
+        ask: null,
+      }).footer.lines.join(" ");
+    };
+    expect(said("down")).toContain("Set the camera to eye level");
+    expect(said("level")).toBe(
+      "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.",
+    );
   });
 
   it("a drawn take still to review keeps its approval beside the step; a test take has none", () => {

@@ -171,6 +171,25 @@ describe("a setting request", () => {
     expect(modelKindOf(parsed)).toBe("image");
   });
 
+  it("a setting keeps that it asks for its mount through a parse", () => {
+    for (const mount of [true, false]) {
+      expect(GenerationRequest.parse({ ...setting, mount })).toMatchObject({
+        kind: "setting",
+        mount,
+      });
+    }
+    // Yes or no, never a word.
+    expect(
+      GenerationRequest.safeParse({ ...setting, mount: "yes" }).success,
+    ).toBe(false);
+  });
+
+  it("a setting from before the field reads as not asking", () => {
+    const parsed = GenerationRequest.parse(setting);
+    expect(parsed).toEqual(setting);
+    expect(parsed).not.toHaveProperty("mount");
+  });
+
   it("a setting's model is an image model; a video's a video model", () => {
     const [card0] = buildCards({
       master,

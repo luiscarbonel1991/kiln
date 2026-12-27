@@ -758,6 +758,19 @@ describe("a setting along its route", () => {
     ).toBe(worstCase(setting, routeCandidates(route, GPT_IMAGE)));
   });
 
+  it("a move down the route keeps that a setting asks for its mount", () => {
+    const routed = routedRequest({ ...setting, mount: true }, FLASH_IMAGE);
+    // As the queue reads it back, on its new model.
+    expect(GenerationRequest.parse(routed)).toMatchObject({
+      kind: "setting",
+      mount: true,
+      model: { provider: "google", model: "gemini-3.1-flash-image" },
+    });
+    expect(
+      GenerationRequest.parse(routedRequest(setting, FLASH_IMAGE)),
+    ).not.toHaveProperty("mount");
+  });
+
   it("moved down its route, a setting keeps its prompt and marker; only the model changes", () => {
     const routed = routedRequest(setting, FLASH_IMAGE);
     // Still a request the queue reads back.

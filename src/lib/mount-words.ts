@@ -36,19 +36,28 @@ export const MOUNT_STUDIO_BUSY =
   "Kiln is already mounting a product; try again in a moment.";
 export const MOUNT_SERVER_BUSY =
   "Kiln is busy mounting other products; try again in a moment.";
-export const MOUNT_ANGLE =
-  "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.";
+const MOUNT_ANGLE =
+  "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right.";
 export const MOUNT_SIZE_CHANGED =
   "Your product's size changed since this setting was made; make another setting.";
 export const mountShapeWords = (size: string) =>
   `The marker came out a different shape from your product (${size}), so your product would not fit it. Make another setting.`;
 
-// Why the setting's marker cannot take this photo.
+// Where the frame's camera is now: looking down on the product, or not.
+export type FrameCamera = "down" | "level";
+
+// Why the setting's marker cannot take this photo. A marker can come out at an
+// angle with the camera at eye level: only one that looks down is to change.
 export function mountRefusalWords(
   refusal: "angle" | "shape" | "size",
   size: string,
+  camera?: FrameCamera,
 ): string {
-  if (refusal === "angle") return MOUNT_ANGLE;
+  if (refusal === "angle") {
+    return camera === "down"
+      ? `${MOUNT_ANGLE} Set the camera to eye level, then make another setting.`
+      : `${MOUNT_ANGLE} Make another setting.`;
+  }
   return refusal === "shape" ? mountShapeWords(size) : MOUNT_SIZE_CHANGED;
 }
 
@@ -118,6 +127,7 @@ export function mountSection(input: {
   };
   // Why the setting's marker cannot take this photo.
   refusal: "angle" | "shape" | "size" | null;
+  camera?: FrameCamera;
   // A job queued or running on the frame.
   frameBusy: boolean;
   take: "none" | "take" | "approved";
@@ -186,7 +196,7 @@ export function mountSection(input: {
     return {
       ...view,
       state: "refused",
-      lines: [mountRefusalWords(input.refusal, input.size)],
+      lines: [mountRefusalWords(input.refusal, input.size, input.camera)],
     };
   }
   if (input.frameBusy) {

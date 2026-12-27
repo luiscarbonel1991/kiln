@@ -660,10 +660,10 @@ describe.skipIf(!enabled)(
       );
     });
 
-    it("a marker seen from an angle is refused: the photo was taken from the front", async () => {
-      const { mountProduct } = await mod();
-      const f = await fresh(a, "angle", {
-        // The bottom edge drawn 6 % shorter than the top.
+    // A setting whose marker is seen from an angle: its bottom edge drawn 6 %
+    // shorter than the top.
+    const angled = (name: string) =>
+      fresh(a, name, {
         marker: (m) => {
           if (!m.found) throw new Error("no marker");
           const { tl, tr, br, bl } = m.found.corners;
@@ -681,11 +681,32 @@ describe.skipIf(!enabled)(
           };
         },
       });
+
+    it("a marker seen from an angle is refused: the photo was taken from the front; with the camera at eye level it does not say to set it", async () => {
+      const { mountProduct } = await mod();
+      const f = await angled("angle");
       await refused(
         a,
         () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
-        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.",
+        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.",
       );
+    });
+
+    it("a marker seen from an angle on a frame whose camera looks down is refused, saying to set it to eye level first", async () => {
+      const { mountProduct } = await mod();
+      const { withSlotTuning } = await import("@/domain/plan");
+      const { retuneSlot } = await import("@/server/slot-tuning");
+      const f = await angled("angle-down");
+      for (const stop of ["above", "overhead"] as const) {
+        await retuneSlot(a.as(a.ana), f.projectId, HERO, (plan) =>
+          withSlotTuning(plan, HERO, { knob: "camera", stop }),
+        );
+        await refused(
+          a,
+          () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
+          "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.",
+        );
+      }
     });
 
     it("a marker out of shape is refused, naming the product's size (the desk: 8 x 2 in)", async () => {

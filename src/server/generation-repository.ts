@@ -21,13 +21,17 @@ import {
   sameModel,
 } from "@/domain/model-routing";
 import {
+  composedCardIds,
   generableCardIds,
   ProjectPlan,
   parseSettingCardId,
+  SETTING_CARD_PREFIX,
   type SlotRef,
   settingRefusal,
+  slotCardId,
   takeRefusal,
 } from "@/domain/plan";
+import { ProductSource } from "@/domain/product";
 import type { CardSpend } from "@/domain/project-cost";
 import { readTakeCheck, type TakeCheck } from "@/domain/qc";
 import {
@@ -39,12 +43,19 @@ import {
   readableFailure,
 } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
+import { CUT_OUT_FIRST } from "@/lib/cutout-words";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import { failureForReader } from "@/lib/provider-key-words";
+import { composedBar } from "@/lib/realism-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
+import { providerMode } from "@/providers/mode";
 import { noteBatchEnd } from "@/server/batch-end";
+import type { CutoutStatus } from "@/server/cutout-repository";
+import { currentCutout, cutoutsOn } from "@/server/cutout-view";
+import { isLockTrouble } from "@/server/lock-trouble";
 import type { MakerRef } from "@/server/maker-repository";
 import { mountsOf } from "@/server/mount-records";
+import { holdProject, queueMount } from "@/server/mount-task-repository";
 import { memberAsk } from "@/server/studio-owner";
 
 // Persistence for the background generation queue. Every closing write on a
@@ -66,6 +77,7 @@ export class QueueRefusal extends Error {
       | "already-queued"
       | "not-in-plan"
       | "needs-scene"
+      | "needs-cutout"
       | "model"
       | "provider",
     message: string,
@@ -188,6 +200,49 @@ export async function budget(makerId: string): Promise<Budget> {
   };
 }
 
+// The saved photo of the product a project follows; null when it has no
+// product or the product is not made from one.
+async function savedPhoto(
+  maker: MakerRef,
+  projectId: string,
+  client: Tx,
+): Promise<{ productId: string; photoUrl: string } | null> {
+  const link = await client.projectProduct.findFirst({
+    where: { projectId, product: { makerId: maker.id } },
+    orderBy: { position: "asc" },
+    select: { product: { select: { id: true, source: true } } },
+  });
+  const source = ProductSource.safeParse(link?.product.source);
+  return link && source.success && source.data.kind === "photo"
+    ? { productId: link.product.id, photoUrl: source.data.assetUrl }
+    : null;
+}
+
+// Why a composed frame of this project cannot have its setting yet, or null
+// when its product's saved photo has the cut-out a mount takes, its mask with
+// it: what cannot be cut out at all in the dial's own words, else the free step
+// that comes first. It holds no lock on the cut-out: when the photo is
+// replaced a moment later Kiln does not mount the setting; the maker does,
+// once the new photo is cut out.
+async function cutoutRefusal(
+  maker: MakerRef,
+  projectId: string,
+  tx: Tx,
+): Promise<string | null> {
+  const photo = await savedPhoto(maker, projectId, tx);
+  const bar = composedBar({
+    place: true,
+    photo: photo !== null,
+    cutouts: cutoutsOn(),
+  });
+  if (bar || !photo) return bar ?? CUT_OUT_FIRST;
+  const { productId, photoUrl } = photo;
+  const cutout = await currentCutout(maker, productId, photoUrl, tx);
+  return cutout?.row?.status === "done" && cutout.row.maskUrl
+    ? null
+    : CUT_OUT_FIRST;
+}
+
 // Queue an approved batch. The maker row is locked for the whole check-and-
 // insert, so concurrent enqueues (two tabs, the board and an editor) are
 // serialized: one cap check sees the other's reservation, and a card already
@@ -250,6 +305,17 @@ export async function enqueueBatch(input: {
       for (const ref of settings) {
         const refusal = settingRefusal(plan.data, ref);
         if (refusal) throw new QueueRefusal("not-in-plan", refusal);
+      }
+      // A composed frame's setting is sold only for the maker's own photo to
+      // be laid on: read here, under the project's lock, whoever asks.
+      const composed = new Set(composedCardIds(plan.data));
+      if (
+        settings.some((ref) =>
+          composed.has(slotCardId(ref.destinationId, ref.slotKey)),
+        )
+      ) {
+        const refusal = await cutoutRefusal({ id: makerId }, projectId, tx);
+        if (refusal) throw new QueueRefusal("needs-cutout", refusal);
       }
     }
     const frames = input.jobs.filter((j) => j.request.kind !== "setting");
@@ -478,10 +544,18 @@ export async function recordCost(
     WHERE "id" = ${id}`;
 }
 
+// How many times a setting that leaves a mount waiting is landed with it
+// before it lands alone.
+const LANDING_TRIES = 3;
+
 // Finish a job and put its output on the card, in one transaction (job, then
 // card; never the project row, so it cannot deadlock with an autosave), with
 // what Kiln read in it, so a take never shows before its check. false = the
 // lease was lost and nothing was written.
+// One landing does hold the project: a setting that asks for its mount and
+// whose marker was found leaves that mount waiting in the same transaction.
+// The new row's key locks the project, so the project comes first, then the
+// job, then the row: the order a deletion takes them in.
 export async function completeJob(
   id: string,
   token: string,
@@ -492,14 +566,18 @@ export async function completeJob(
   // A setting's marker record. A setting writes no card: it is never a take.
   marker?: SceneMarker,
 ): Promise<boolean> {
-  const batchId = await db.$transaction(async (tx) => {
+  const close = async (tx: Tx): Promise<string | null | false> => {
+    // The latest setting is the one that ended last: by the database's clock,
+    // never this server's.
+    const [{ at: finishedAt }] = await tx.$queryRaw<{ at: Date }[]>`
+      SELECT clock_timestamp() AS "at"`;
     const done = await tx.generationJob.updateMany({
       where: { id, leaseToken: token, status: "running" },
       data: {
         status: "done",
         outputUrl,
         error: note ?? null,
-        finishedAt: new Date(),
+        finishedAt,
         leaseToken: null,
         leaseUntil: null,
         ...(check ? { takeCheck: check } : {}),
@@ -520,7 +598,76 @@ export async function completeJob(
       });
     }
     return job.batchId;
-  });
+  };
+
+  // Whether it landed already, by a try whose answer was lost.
+  const landed = async (): Promise<boolean> => {
+    const row = await db.generationJob.findUnique({
+      where: { id },
+      select: { status: true, outputUrl: true },
+    });
+    return row?.status === "done" && row.outputUrl === outputUrl;
+  };
+
+  // The setting is paid for and its mount is free: nothing the mount meets
+  // loses the setting. Stopped by a lock, it is landed again with its mount;
+  // by anything else, or by a third lock, it is landed alone, as any other
+  // job, for the maker to mount.
+  const land = async (): Promise<string | null | false> => {
+    const unmounted = (error: unknown) =>
+      console.warn("[kiln queue] a setting lands without its mount", error);
+    const setting =
+      marker?.status === "found"
+        ? await db.generationJob
+            .findFirst({
+              where: { id, leaseToken: token },
+              select: {
+                id: true,
+                makerId: true,
+                projectId: true,
+                cardId: true,
+                batchId: true,
+                mode: true,
+                request: true,
+              },
+            })
+            .catch((error: unknown) => {
+              unmounted(error);
+              return null;
+            })
+        : null;
+    const asks =
+      SettingGenerationRequest.safeParse(setting?.request).data?.mount === true;
+    const projectId = setting?.projectId;
+    if (!setting || !asks || !projectId) return db.$transaction(close);
+    const job = { ...setting, projectId };
+    let met: unknown;
+    for (let tries = 0; tries < LANDING_TRIES; tries++) {
+      try {
+        const closed = await db.$transaction(async (tx) => {
+          const held = await holdProject(tx, job);
+          const ended = await close(tx);
+          if (held && ended !== false) await queueMount(tx, job);
+          return ended;
+        });
+        if (closed !== false) return closed;
+        break;
+      } catch (error) {
+        if (await landed().catch(() => false)) return job.batchId;
+        met = error;
+        if (!isLockTrouble(error)) break;
+      }
+    }
+    const closed = await db.$transaction(close);
+    if (closed !== false) {
+      unmounted(met);
+      return closed;
+    }
+    // Asked again: right after a lost answer the row may not have been read.
+    return (await landed()) ? job.batchId : false;
+  };
+
+  const batchId = await land();
   if (batchId === false) return false;
   await noteBatchEnd(batchId);
   return true;
@@ -952,9 +1099,64 @@ export interface GenerationState {
   batch: BatchProgress | null;
   // The takes its cards show that a mock run made, by address (mockTakes).
   mocks: string[];
-  // Any job of the project queued or running, settings included: the board
-  // keeps polling while one is.
+  // What Kiln does by itself for the composed frames, both empty when there
+  // are none. By the frame's card, the mount its latest setting asked for:
+  // one that is done or was skipped is not said.
+  mounts: Record<string, MountStand>;
+  // The cut-out of the product's saved photo.
+  cutout: CutoutStatus | null;
+  // Any job of the project queued or running, settings included, or a mount
+  // or a cut-out of those: the board keeps polling while one is.
   active: boolean;
+}
+
+export type MountStand = "waiting" | "running" | "failed";
+
+// Where the composed frames' mounts and their photo's cut-out stand: states
+// alone, never a row's id, reason or lease. A mount of the other provider
+// mode, or of a setting that is mounted already, is not one to wait for.
+async function composedWork(
+  maker: MakerRef,
+  projectId: string,
+): Promise<Pick<GenerationState, "mounts" | "cutout">> {
+  const project = await db.project.findFirst({
+    where: { id: projectId, makerId: maker.id },
+    select: { plan: true },
+  });
+  const plan = ProjectPlan.safeParse(project?.plan);
+  const frames = plan.success ? composedCardIds(plan.data) : [];
+  if (frames.length === 0) return { mounts: {}, cutout: null };
+  // The latest finished setting, as the board picks it (setting-repository).
+  const tasks = await db.$queryRaw<{ cardId: string; status: string }[]>`
+    SELECT t."cardId", t."status"
+    FROM (
+      SELECT DISTINCT ON ("cardId") "id" FROM "GenerationJob"
+      WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
+        AND "cardId" IN (${Prisma.join(frames.map((id) => `${SETTING_CARD_PREFIX}${id}`))})
+        AND "status" = 'done' AND "outputUrl" IS NOT NULL
+      ORDER BY "cardId", "finishedAt" DESC, "createdAt" DESC
+    ) latest
+    JOIN "MountTask" t ON t."settingJobId" = latest."id"
+    WHERE t."makerId" = ${maker.id} AND t."mode" = ${providerMode()}
+      AND t."status" IN ('queued', 'running', 'failed')
+      AND NOT EXISTS (
+        SELECT 1 FROM "ProductMount" m
+        WHERE m."makerId" = ${maker.id} AND m."projectId" = ${projectId}
+          AND m."settingJobId" = latest."id")
+    ORDER BY t."cardId"`;
+  const photo = await savedPhoto(maker, projectId, db);
+  const cutout = photo
+    ? await currentCutout(maker, photo.productId, photo.photoUrl)
+    : null;
+  return {
+    mounts: Object.fromEntries(
+      tasks.map((t) => [
+        t.cardId,
+        t.status === "queued" ? "waiting" : (t.status as MountStand),
+      ]),
+    ),
+    cutout: cutout?.row?.status ?? null,
+  };
 }
 
 // What the board and the slot editor poll: each card's latest job, the cards'
@@ -971,6 +1173,19 @@ export async function projectGenerationState(
   projectId: string,
 ): Promise<GenerationState> {
   assertDatabaseUrl();
+  // Read in the order the work goes, what it writes last: a setting that
+  // lands between two of these is seen as its mount, and a mount as its take,
+  // so no poll says that nothing is left and shows a frame without it.
+  const waiting = await db.generationJob.findMany({
+    where: {
+      projectId,
+      makerId: maker.id,
+      status: { in: ACTIVE_JOB_STATUSES },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { batchId: true, cardId: true },
+  });
+  const { mounts: stands, cutout } = await composedWork(maker, projectId);
   const latest = await db.$queryRaw<
     {
       cardId: string;
@@ -1038,15 +1253,6 @@ export async function projectGenerationState(
       mounts.some((m) => m.outputUrl === output)
     );
   };
-  const waiting = await db.generationJob.findMany({
-    where: {
-      projectId,
-      makerId: maker.id,
-      status: { in: ACTIVE_JOB_STATUSES },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { batchId: true, cardId: true },
-  });
   const active = waiting.find((j) => parseSettingCardId(j.cardId) === null);
   let batch: BatchProgress | null = null;
   if (active?.batchId) {
@@ -1107,11 +1313,24 @@ export async function projectGenerationState(
           : [],
       ),
     ),
-    active: waiting.length > 0,
+    mounts: stands,
+    cutout,
+    active:
+      waiting.length > 0 ||
+      Object.values(stands).some((stand) => stand !== "failed") ||
+      cutout === "queued" ||
+      cutout === "running",
   };
   const version = createHash("sha1")
     .update(
-      JSON.stringify([state.jobs, state.cards, state.batch, state.active]),
+      JSON.stringify([
+        state.jobs,
+        state.cards,
+        state.batch,
+        state.mounts,
+        state.cutout,
+        state.active,
+      ]),
     )
     .digest("hex")
     .slice(0, 16);

@@ -9,7 +9,16 @@ import {
   markerRecord,
   type SceneMarker,
 } from "@/domain/scene-marker";
+import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
+import {
+  plannedProject,
+  SETTING_URL,
+  settingJob,
+  settingProduct,
+  settingRequest,
+} from "@/server/__tests__/fixtures/setting-project";
 import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
+import type { ClaimedMount } from "@/server/mount-task-repository";
 import { decodeImage } from "@/server/qc/decode";
 import { greyPng } from "@/server/qc/grey-png";
 
@@ -176,4 +185,145 @@ export async function cutoutRow(
     select: { id: true },
   });
   return row.id;
+}
+
+// The stored images a mount fetches, by their address.
+export type Shelf = Map<string, Uint8Array>;
+
+export interface ComposedFrame {
+  // The mode its rows are written in.
+  mode: string;
+  projectId: string;
+  productId: string;
+  sku: string;
+  photoUrl: string;
+  settingJobId: string;
+  // The setting's batch, and its lease while it runs.
+  batchId: string;
+  settingToken: string;
+  settingUrl: string;
+  marker: SceneMarker;
+  cutoutId: string | null;
+}
+
+// An Etsy hero set to Composed whose setting asked to be mounted when it
+// lands (the wall, its marker found), made a minute ago, and its photo's cut-out: what Kiln's own
+// mount starts from. Every image is put on the shelf. `take` is a drawn take
+// the frame already shows.
+export async function composedFrame(
+  studio: Studio,
+  shelf: Shelf,
+  input: {
+    tag: string;
+    mode: string;
+    plate: { photo: Uint8Array; mask: Uint8Array };
+    segmenter: string;
+    setting?: "queued" | "running" | "done";
+    memberId?: string;
+    marker?: (m: SceneMarker) => SceneMarker;
+    cutout?: "queued" | "running" | "done" | "failed" | "none";
+    take?: string;
+  },
+): Promise<ComposedFrame> {
+  const { tag, mode } = input;
+  const sku = `CMP-${tag}`;
+  const photoUrl = `https://stub.local/products/plate-${tag}.png`;
+  const product = await settingProduct(studio, sku, {
+    source: { kind: "photo", assetUrl: photoUrl },
+  });
+  const projectId = await plannedProject(studio, product);
+  await saveRealism(projectId, { project: "composed" });
+  const bytes = settingBytes("wall");
+  const maskUrl = `https://stub.local/masks/${tag}.png`;
+  const marked = markedSetting(bytes, askedOf(5, 3), maskUrl);
+  const marker = input.marker ? input.marker(marked.marker) : marked.marker;
+  const settingUrl = SETTING_URL(tag);
+  shelf.set(settingUrl, bytes);
+  shelf.set(maskUrl, marked.maskPng);
+  shelf.set(photoUrl, input.plate.photo);
+  const status = input.setting ?? "done";
+  const setting = await settingJob(studio, {
+    mode,
+    projectId,
+    cardId: "setting:etsy.hero",
+    status,
+    memberId: input.memberId ?? null,
+    request: { ...settingRequest(), mount: true },
+    ...(status === "done"
+      ? {
+          outputUrl: settingUrl,
+          marker: marker as unknown as Prisma.InputJsonValue,
+          actualMicros: 61_000,
+          finishedAt: new Date(Date.now() - 60_000),
+        }
+      : {}),
+  });
+  const cutout = input.cutout ?? "done";
+  let cutoutId: string | null = null;
+  if (cutout !== "none") {
+    const cutoutMask = `https://stub.local/cutouts/${tag}.png`;
+    shelf.set(cutoutMask, input.plate.mask);
+    cutoutId = await cutoutRow(studio, {
+      productId: product.id,
+      photoUrl,
+      status: cutout,
+      segmenter: input.segmenter,
+      maskUrl: cutoutMask,
+    });
+  }
+  if (input.take) {
+    const { db } = await import("@/lib/db");
+    await db.card.update({
+      where: { projectId_cardId: { projectId, cardId: "etsy.hero" } },
+      data: { outputs: [input.take], status: "done" },
+    });
+  }
+  return {
+    mode,
+    projectId,
+    productId: product.id,
+    sku,
+    photoUrl,
+    settingJobId: setting.jobId,
+    batchId: setting.batchId,
+    settingToken: setting.token,
+    settingUrl,
+    marker,
+    cutoutId,
+  };
+}
+
+// A mount Kiln owes a setting, written straight into the table: waiting, or
+// running under a lease as a claim leaves it (`leaseUntil` in the past: the
+// server that held it died). It goes with its project.
+export async function mountTaskRow(
+  studio: Studio,
+  frame: Pick<ComposedFrame, "mode" | "projectId" | "settingJobId">,
+  status: "queued" | "running",
+  leaseUntil: Date = new Date(Date.now() + 120_000),
+): Promise<ClaimedMount> {
+  const { db } = await import("@/lib/db");
+  const leaseToken = `lease-${Math.random().toString(36).slice(2)}`;
+  const running = status === "running";
+  const row = await db.mountTask.create({
+    data: {
+      makerId: studio.makerId,
+      projectId: frame.projectId,
+      cardId: "etsy.hero",
+      settingJobId: frame.settingJobId,
+      mode: frame.mode,
+      status,
+      attempt: running ? 1 : 0,
+      ...(running ? { leaseToken, leaseUntil, startedAt: new Date() } : {}),
+    },
+  });
+  return {
+    id: row.id,
+    leaseToken,
+    attempt: row.attempt,
+    makerId: row.makerId,
+    projectId: row.projectId,
+    cardId: row.cardId,
+    settingJobId: row.settingJobId,
+  };
 }
