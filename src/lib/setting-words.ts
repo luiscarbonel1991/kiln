@@ -6,7 +6,7 @@
 import type { JobStatus } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
 import type { CutoutView } from "@/lib/cutout-words";
-import type { MountView } from "@/lib/mount-words";
+import type { FrameCamera, MountView } from "@/lib/mount-words";
 
 export type SettingState =
   | "none"
@@ -147,10 +147,11 @@ export interface FrameSettingView {
   // What a composed frame's next step is worked out from (composedStep),
   // added by the board's reader: codes and a size, never a row. The cut-out
   // of the product's photo, null while nothing on the board needs it read;
-  // why the found marker cannot take the photo; the failure in the reader's
-  // words; the product's size.
+  // why the found marker cannot take the photo, and where the frame's camera
+  // is now; the failure in the reader's words; the product's size.
   cutout?: FrameCutout | null;
   refusal?: "angle" | "shape" | "size" | null;
+  camera?: FrameCamera;
   failure?: string | null;
   size?: string;
 }

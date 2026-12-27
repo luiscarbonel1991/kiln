@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CUTOUTS_OFF, failureWords } from "@/lib/cutout-words";
-import { type MountView, mountSection } from "@/lib/mount-words";
+import {
+  type MountView,
+  mountRefusalWords,
+  mountSection,
+} from "@/lib/mount-words";
 
 // What the "Your product on it" section says in each state: a pure function
 // of what the server knows, with nothing of a job, a mask, a photo address or
@@ -115,7 +119,8 @@ describe("the mount section's words", () => {
   });
 
   it("a marker seen from an angle or out of shape says why, with no mount button", () => {
-    const angle = section({ refusal: "angle" });
+    // The frame's camera looks down: that is what to change.
+    const angle = section({ refusal: "angle", camera: "down" });
     expect(angle.state).toBe("refused");
     expect(angle.lines).toEqual([
       "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.",
@@ -128,6 +133,28 @@ describe("the mount section's words", () => {
       "The marker came out a different shape from your product (8 x 2 in), so your product would not fit it. Make another setting.",
     ]);
     expect(shape.start).toBeNull();
+  });
+
+  it("with the camera at eye level it does not say to set it", () => {
+    const view = section({ refusal: "angle", camera: "level" });
+    expect(view.state).toBe("refused");
+    expect(view.lines).toEqual([
+      "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.",
+    ]);
+    expect(view.start).toBeNull();
+  });
+
+  it("the camera changes the words of an angle alone, and one nobody set is not blamed", () => {
+    const words = (
+      refusal: "angle" | "shape" | "size",
+      camera?: "down" | "level",
+    ) => mountRefusalWords(refusal, "5 x 3 in", camera);
+    expect(words("angle", "down")).toContain("Set the camera to eye level");
+    expect(words("angle")).toBe(words("angle", "level"));
+    expect(words("angle")).not.toMatch(/camera/i);
+    for (const refusal of ["shape", "size"] as const) {
+      expect(words(refusal, "down")).toBe(words(refusal, "level"));
+    }
   });
 
   it("a product whose size changed since the setting says so, with no mount button", () => {

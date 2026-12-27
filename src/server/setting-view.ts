@@ -10,10 +10,13 @@ import {
 } from "@/domain/plan";
 import { dimensionsLabel } from "@/domain/product";
 import { readableFailure } from "@/domain/queue";
-import { effectiveKnobs } from "@/domain/scene-knobs";
 import type { SceneMarker } from "@/domain/scene-marker";
 import { settingPlace } from "@/domain/setting-request";
-import { type MountView, mountSection } from "@/lib/mount-words";
+import {
+  type FrameCamera,
+  type MountView,
+  mountSection,
+} from "@/lib/mount-words";
 import { providerBlock } from "@/lib/provider-block";
 import { failureForReader } from "@/lib/provider-key-words";
 import type { SceneQuote } from "@/lib/scene-offer";
@@ -28,7 +31,13 @@ import { currentCutout, cutoutsOn } from "@/server/cutout-view";
 import { settingQuotes } from "@/server/generation-queue";
 import { busyCards } from "@/server/generation-repository";
 import type { MakerRef } from "@/server/maker-repository";
-import { lastMount, mountRefusal, mountSize } from "@/server/mount-repository";
+import {
+  cameraOf,
+  cameraStop,
+  lastMount,
+  mountRefusal,
+  mountSize,
+} from "@/server/mount-repository";
 import { loadProjectBoard } from "@/server/project-repository";
 import { latestSettingJobs } from "@/server/setting-repository";
 
@@ -64,9 +73,6 @@ const quotedPrice = (quote: SceneQuote | undefined) =>
         max: fromMicros(quote.maxMicros),
       }
     : null;
-
-// Camera stops that look down on the product.
-const ABOVE = new Set(["above", "overhead"]);
 
 // What the board page is handed about each frame's setting, keyed by the
 // frame's card id: one entry per frame set in a place (on or off; the board
@@ -136,11 +142,9 @@ export async function frameSettings(
           : readableFailure(job.error)
         : null;
     // The camera a new setting would be asked for, and the landed one's.
-    const next = slot?.knobs
-      ? effectiveKnobs(slot.knobs, slot.tuned, undefined, slot.learned).stops
-          .camera
-      : undefined;
-    const camera = state === "none" ? next : marker?.asked.camera;
+    const next = cameraStop(slot);
+    const asked = state === "none" ? next : marker?.asked.camera;
+    const camera = cameraOf(next);
     const oneK =
       sizeOn(
         { ...card.model, size: "2k" },
@@ -176,8 +180,8 @@ export async function frameSettings(
             context.route,
           ),
       photo,
-      cameraAbove: camera ? ABOVE.has(camera) : false,
-      nextAbove: next ? ABOVE.has(next) : false,
+      cameraAbove: cameraOf(asked) === "down",
+      nextAbove: camera === "down",
       oneK,
     });
     const refusal =
@@ -194,6 +198,7 @@ export async function frameSettings(
             size,
             productHref: `/products/${product.id}`,
             refusal,
+            camera,
             frameBusy: busy.has(frameId),
             outputs: card.outputs,
             approved: slot?.approvedOutput ?? null,
@@ -205,6 +210,7 @@ export async function frameSettings(
       mountedTake: mounting?.take ?? null,
       cutout,
       refusal,
+      camera,
       failure,
       size,
     };
@@ -225,6 +231,7 @@ async function mountView(input: {
   size: string;
   productHref: string;
   refusal: "size" | "angle" | "shape" | null;
+  camera: FrameCamera;
   frameBusy: boolean;
   outputs: string[];
   approved: string | null;
@@ -245,6 +252,7 @@ async function mountView(input: {
     productHref: input.productHref,
     cutout: input.cutout,
     refusal: input.refusal,
+    camera: input.camera,
     frameBusy: input.frameBusy,
     take: !shown ? "none" : shown === input.approved ? "approved" : "take",
     mounted,

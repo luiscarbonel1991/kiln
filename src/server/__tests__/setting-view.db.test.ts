@@ -553,6 +553,100 @@ describe.skipIf(!enabled)(
       expect(failed.ahead).toEqual([CAMERA, ONE_K]);
     });
 
+    it("a marker seen from an angle: with the camera at eye level it does not say to set it, and after the camera is moved the sentence follows, on the panel, at the foot and to a click", async () => {
+      const DOWN =
+        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.";
+      const LEVEL =
+        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.";
+      const { withSlotTuning } = await import("@/domain/plan");
+      const { retuneSlot } = await import("@/server/slot-tuning");
+      const { mountProduct } = await import("@/server/mount-repository");
+      const { composedPanel } = await import("@/lib/composed-step");
+      const HERO = { destinationId: "etsy", slotKey: "hero" };
+      const product = await settingProduct(a, `MNTV-EYE-${stamp}`, {
+        source: { kind: "photo", assetUrl: photoUrl },
+      });
+      const project = await plannedProject(a, product);
+      await saveRealism(project, { project: "composed" });
+      await cutoutRow(a, {
+        productId: product.id,
+        photoUrl,
+        status: "done",
+        segmenter: currentSegmenterId() ?? "fake",
+        maskUrl: cutoutMask,
+      });
+      // A setting asked for from a little above, its marker's bottom edge
+      // drawn 6 % shorter than the top.
+      const { marker } = markedSetting(
+        settingBytes("wall"),
+        askedOf(5, 3, { camera: "above" }),
+        maskUrl,
+      );
+      if (!marker.found) throw new Error("no marker");
+      const { tl, tr, br, bl } = marker.found.corners;
+      const skewed = {
+        ...marker,
+        found: {
+          ...marker.found,
+          corners: {
+            tl,
+            tr,
+            br: [br[0] - 7, br[1]],
+            bl: [bl[0] + 7, bl[1]],
+          },
+        },
+      };
+      await settingJob(a, {
+        mode: MODE,
+        projectId: project,
+        cardId: "setting:etsy.hero",
+        status: "done",
+        outputUrl: SETTING_URL(`mount-view-angle-${stamp}`),
+        marker: skewed as unknown as Parameters<typeof settingJob>[1]["marker"],
+      });
+
+      // The frame's camera as it is now decides, whatever the setting was
+      // asked for with. Moved as the board moves it.
+      for (const [stop, words] of [
+        ["above", DOWN],
+        ["eye", LEVEL],
+        ["overhead", DOWN],
+        [null, LEVEL],
+      ] as const) {
+        await retuneSlot(a.as(a.ana), project, HERO, (plan) =>
+          withSlotTuning(plan, HERO, { knob: "camera", stop }),
+        );
+        for (const person of [a.ana, a.bob]) {
+          const hero = (await settingsOf(a, person, project))["etsy.hero"];
+          expect(hero.refusal).toBe("angle");
+          expect(hero.mount, String(stop)).toMatchObject({
+            state: "refused",
+            lines: [words],
+            start: null,
+          });
+          const { footer } = composedPanel({
+            reference: true,
+            inBatch: false,
+            photo: true,
+            setting: hero,
+            hasTake: false,
+            view: { state: "queued", failed: false },
+            blocked: null,
+            fits: () => true,
+            ask: null,
+          });
+          expect(footer.lines, String(stop)).toEqual([words]);
+        }
+        await expect(
+          mountProduct(a.as(a.ana), project, HERO, {
+            nudge: { dx: 0, dy: 0, size: 0 },
+            front: "nothing",
+            light: "matched",
+          }),
+        ).rejects.toThrow(words);
+      }
+    });
+
     it("a newer setting that lands after a mount starts from zero: the button, what it replaces, no steps", async () => {
       const product = await settingProduct(a, `MNTV-NEW-${stamp}`, {
         source: { kind: "photo", assetUrl: photoUrl },

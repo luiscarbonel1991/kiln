@@ -12,6 +12,7 @@ import {
 } from "@/domain/mount";
 import {
   frameRealism,
+  type PlanSlot,
   parseSlotCardId,
   type Realism,
   type SlotRef,
@@ -20,17 +21,17 @@ import {
 } from "@/domain/plan";
 import { type Dimensions, Unit } from "@/domain/product";
 import { ACTIVE_JOB_STATUSES } from "@/domain/queue";
+import { effectiveKnobs } from "@/domain/scene-knobs";
 import type { SceneMarker } from "@/domain/scene-marker";
 import { CUT_OUT_FIRST, CUTOUTS_OFF } from "@/lib/cutout-words";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import {
-  MOUNT_ANGLE,
+  type FrameCamera,
   MOUNT_FAILED,
   MOUNT_IN_QUEUE,
   MOUNT_SERVER_BUSY,
-  MOUNT_SIZE_CHANGED,
   MOUNT_STUDIO_BUSY,
-  mountShapeWords,
+  mountRefusalWords,
 } from "@/lib/mount-words";
 import { DESTINATIONS } from "@/lib/recipes";
 import { fetchAsset, storeAsset } from "@/providers/asset-bytes";
@@ -91,6 +92,17 @@ export function mountSize(
     product.dimensions
   );
 }
+
+// The camera a frame's next setting would be asked for, as it is now.
+export const cameraStop = (slot: PlanSlot | undefined) =>
+  slot?.knobs
+    ? effectiveKnobs(slot.knobs, slot.tuned, undefined, slot.learned).stops
+        .camera
+    : undefined;
+
+// Whether a camera stop looks down on the product.
+export const cameraOf = (stop: string | null | undefined): FrameCamera =>
+  stop === "above" || stop === "overhead" ? "down" : "level";
 
 const sizeChanged = (size: Size, asked: Size) =>
   size.w !== asked.w || size.h !== asked.h || size.unit !== asked.unit;
@@ -338,6 +350,8 @@ interface FrameNow {
   setting: FrameSetting | null;
   // Why its marker cannot take the photo ("none": there is no marker).
   refusal: ReturnType<typeof mountRefusal>;
+  // Where the frame's camera is now, whatever the setting was asked for with.
+  camera: FrameCamera;
   // The take on show is approved or delivered.
   approved: boolean;
   busy: boolean;
@@ -397,6 +411,7 @@ async function readFrame(
     cutoutDone: cutout !== null,
     setting,
     refusal: marker && found && size ? mountRefusal(marker, size) : "none",
+    camera: cameraOf(cameraStop(slot)),
     approved: shown !== undefined && shown === slot?.approvedOutput,
     busy: await inQueue(maker, { projectId, cardId }, client),
     ready:
@@ -436,12 +451,14 @@ function orRefuse(frame: FrameNow | null): ReadyMount {
   const { ready } = frame;
   if (!ready) throw new MountRefusal(CUT_OUT_FIRST);
   if (frame.busy) throw new MountRefusal(MOUNT_IN_QUEUE);
-  if (frame.refusal === "size") throw new MountRefusal(MOUNT_SIZE_CHANGED);
-  if (frame.refusal === "angle") throw new MountRefusal(MOUNT_ANGLE);
-  if (frame.refusal === "shape") {
+  if (frame.refusal) {
     const asked = ready.marker.asked.size;
     throw new MountRefusal(
-      mountShapeWords(`${asked.w} x ${asked.h} ${asked.unit}`),
+      mountRefusalWords(
+        frame.refusal,
+        `${asked.w} x ${asked.h} ${asked.unit}`,
+        frame.camera,
+      ),
     );
   }
   return ready;
