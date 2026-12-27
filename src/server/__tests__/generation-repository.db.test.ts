@@ -1,4 +1,35 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { databaseClock } from "@/server/__tests__/fixtures/mount-tasks";
+import {
+  closeSettingStudio,
+  markerRecord,
+  plannedProject,
+  SETTING_URL,
+  settingJob,
+  settingProduct,
+  settingRequest,
+} from "@/server/__tests__/fixtures/setting-project";
+import {
+  imageRequest,
+  type Studio,
+} from "@/server/__tests__/fixtures/studio-keys";
+
+// This server's mode as it is, unless a test puts it in one of its own (a
+// mode no worker claims).
+const mode = vi.hoisted(() => ({ current: null as string | null }));
+vi.mock("@/providers/mode", async (original) => {
+  const real = await original<typeof import("@/providers/mode")>();
+  return { ...real, providerMode: () => mode.current ?? real.providerMode() };
+});
 
 // Integration test against a real, throwaway Postgres (see
 // project-repository.db.test.ts for the setup). Its own maker, so it never
@@ -1309,6 +1340,118 @@ describe.skipIf(!enabled)(
       expect(spentBefore).toBeGreaterThan(0);
       await db.project.delete({ where: { id: projectId } });
       expect((await repo.budget(makerId)).spentMicros).toBe(spentBefore);
+    });
+  },
+);
+
+describe.skipIf(!enabled)(
+  "what the queue does with a frame's setting (database)",
+  async () => {
+    const { db } = await import("@/lib/db");
+    const repo = await import("@/server/generation-repository");
+    const { settingOf, latestSettingJobs } = await import(
+      "@/server/setting-repository"
+    );
+    const { openStudio } = await import(
+      "@/server/__tests__/fixtures/studio-keys"
+    );
+
+    const MODE = "mount-poll-test";
+    const DAY = 24 * 60 * 60_000;
+    const stamp = Date.now();
+    const hero = { destinationId: "etsy", slotKey: "hero" };
+    const HERO = "setting:etsy.hero";
+    let a: Studio;
+    let b: Studio;
+    let sku = 0;
+
+    beforeAll(async () => {
+      a = await openStudio(`poll-a-${stamp}`);
+      b = await openStudio(`poll-b-${stamp}`);
+    });
+    beforeEach(() => {
+      mode.current = MODE;
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      mode.current = null;
+    });
+    afterAll(async () => {
+      await closeSettingStudio(a);
+      await closeSettingStudio(b);
+    });
+
+    const fresh = async (studio: Studio = a) =>
+      plannedProject(
+        studio,
+        await settingProduct(studio, `POLL-${stamp}-${++sku}`),
+      );
+    const running = (projectId: string, over: Record<string, unknown> = {}) =>
+      settingJob(a, {
+        mode: MODE,
+        projectId,
+        cardId: HERO,
+        status: "running",
+        callStarted: true,
+        ...over,
+      });
+    const land = (job: { jobId: string; token: string }) =>
+      repo.completeJob(
+        job.jobId,
+        job.token,
+        SETTING_URL(job.jobId),
+        null,
+        undefined,
+        markerRecord("found", job.jobId) as never,
+      );
+
+    describe("a job's end", () => {
+      // This server's clock is a day ahead while `work` runs.
+      const dayAhead = async <T>(work: () => Promise<T>): Promise<T> => {
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + DAY });
+        try {
+          return await work();
+        } finally {
+          vi.useRealTimers();
+        }
+      };
+
+      it.each([
+        ["a scene's", "etsy.hero", imageRequest("openai", "etsy.hero")],
+        ["a setting's", HERO, settingRequest()],
+      ])(
+        "%s is the database's, whatever the server's clock says",
+        async (_kind, cardId, request) => {
+          const job = await running(await fresh(), { cardId, request });
+          const from = await databaseClock();
+          expect(
+            await dayAhead(() =>
+              repo.completeJob(job.jobId, job.token, SETTING_URL(job.jobId)),
+            ),
+          ).toBe(true);
+          const to = await databaseClock();
+          const { finishedAt } = await db.generationJob.findUniqueOrThrow({
+            where: { id: job.jobId },
+          });
+          // The column keeps milliseconds, rounded.
+          expect(finishedAt?.getTime()).toBeGreaterThanOrEqual(
+            from.getTime() - 1,
+          );
+          expect(finishedAt?.getTime()).toBeLessThanOrEqual(to.getTime() + 1);
+        },
+      );
+
+      it("of two settings that finish, the later one is latest", async () => {
+        const projectId = await fresh();
+        const first = await running(projectId);
+        expect(await dayAhead(() => land(first))).toBe(true);
+        const second = await running(projectId);
+        expect(await land(second)).toBe(true);
+        const latest = await settingOf(a.as(a.ana), projectId, hero);
+        expect(latest?.jobId).toBe(second.jobId);
+        const shown = await latestSettingJobs(a.as(a.ana), projectId);
+        expect(shown.get(HERO)?.landed?.jobId).toBe(second.jobId);
+      });
     });
   },
 );

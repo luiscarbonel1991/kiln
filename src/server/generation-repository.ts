@@ -551,13 +551,17 @@ export async function completeJob(
   marker?: SceneMarker,
 ): Promise<boolean> {
   const batchId = await db.$transaction(async (tx) => {
+    // The latest setting is the one that ended last: by the database's clock,
+    // never this server's.
+    const [{ at: finishedAt }] = await tx.$queryRaw<{ at: Date }[]>`
+      SELECT clock_timestamp() AS "at"`;
     const done = await tx.generationJob.updateMany({
       where: { id, leaseToken: token, status: "running" },
       data: {
         status: "done",
         outputUrl,
         error: note ?? null,
-        finishedAt: new Date(),
+        finishedAt,
         leaseToken: null,
         leaseUntil: null,
         ...(check ? { takeCheck: check } : {}),
