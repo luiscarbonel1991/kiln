@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 import { etsyFetch } from "@/server/__fixtures__/etsy-fetch";
+import { mountRecord } from "@/server/__tests__/fixtures/mount-project";
 import type { KilnMessage } from "@/server/chat/messages";
 import type { CurrentMaker } from "@/server/maker-repository";
 
@@ -82,6 +83,8 @@ interface Studio {
   toolCallId: string;
   keyHint: string;
   cutoutId: string;
+  mountId: string;
+  mountTaskId: string;
 }
 
 describe.skipIf(!enabled)("two studios on one database", async () => {
@@ -452,6 +455,25 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
         segmenter: `test-isolation-${label}`,
       },
     });
+    // The photo mounted on a setting, and the row that owed it, written done
+    // for the same reason.
+    const mounted = {
+      makerId: maker.id,
+      projectId,
+      cardId: "etsy.hero",
+      settingJobId: `setting-${sku}`,
+    };
+    const mount = await db.productMount.create({
+      data: {
+        ...mounted,
+        cutoutId: cutout.id,
+        outputUrl: `https://stub.local/mounts/${sku}.png`,
+        record: mountRecord(),
+      },
+    });
+    const task = await db.mountTask.create({
+      data: { ...mounted, mode: "test-isolation", status: "done" },
+    });
 
     return {
       label,
@@ -478,6 +500,8 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
       toolCallId: call.id,
       keyHint,
       cutoutId: cutout.id,
+      mountId: mount.id,
+      mountTaskId: task.id,
     };
   }
 
@@ -552,6 +576,8 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
       writes: await db.shopWrite.findMany({ where, ...byId }),
       settings: await db.moduleSettings.findMany({ where }),
       cutouts: await db.photoCutout.findMany({ where, ...byId }),
+      mounts: await db.productMount.findMany({ where, ...byId }),
+      mountsOwed: await db.mountTask.findMany({ where, ...byId }),
     };
   };
 
@@ -632,6 +658,9 @@ describe.skipIf(!enabled)("two studios on one database", async () => {
       expect(rows.settings).toHaveLength(1);
       // A cut-out each.
       expect(rows.cutouts.map((r) => r.id)).toEqual([s.cutoutId]);
+      // A mount, and the one Kiln owed that made it.
+      expect(rows.mounts.map((r) => r.id)).toEqual([s.mountId]);
+      expect(rows.mountsOwed.map((r) => r.id)).toEqual([s.mountTaskId]);
     }
   });
 
