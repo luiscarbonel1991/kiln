@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import {
   COMPOSER_ID,
@@ -31,7 +32,7 @@ import type { MakerRef } from "@/server/maker-repository";
 import { composeOnSetting } from "@/server/mount/compose";
 import { takeMountGuard } from "@/server/mount-guards";
 import { loadProjectBoard } from "@/server/project-repository";
-import { settingOf } from "@/server/setting-repository";
+import { type FrameSetting, settingOf } from "@/server/setting-repository";
 
 // A person's mount: the product's own photo laid on the frame's latest
 // setting, written as the frame's take. Free and local: no job, no key, no
@@ -141,19 +142,75 @@ export async function mountProduct(
   if (release === "studio") throw new MountRefusal(MOUNT_STUDIO_BUSY);
   if (release === "server") throw new MountRefusal(MOUNT_SERVER_BUSY);
   try {
-    return await mount(maker, projectId, ref, choices, deps);
+    const ready = await prepare(maker, projectId, ref);
+    let take: ComposedTake;
+    try {
+      take = await composeTake(ready, choices, deps);
+    } catch {
+      throw new MountRefusal(MOUNT_FAILED);
+    }
+    try {
+      await db.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "Project"
+          WHERE "id" = ${projectId} AND "makerId" = ${maker.id}
+          FOR UPDATE`;
+        if (locked.length === 0) throw new MountRefusal("project not found");
+        if (await inQueue(maker, ready, tx)) {
+          throw new MountRefusal(MOUNT_IN_QUEUE);
+        }
+        await writeTake(maker, ready, take, tx);
+      });
+    } catch (error) {
+      if (error instanceof MountRefusal) throw error;
+      throw new MountRefusal(MOUNT_FAILED);
+    }
+    return { outputUrl: take.outputUrl };
   } finally {
     release();
   }
 }
 
-async function mount(
+// What a mount lays on what, read under the maker before anything is fetched.
+interface ReadyMount {
+  projectId: string;
+  cardId: string;
+  setting: FrameSetting;
+  // What the setting cost, as its job recorded it.
+  settingMicros: number | null;
+  marker: SceneMarker;
+  found: NonNullable<SceneMarker["found"]>;
+  cutout: { id: string; segmenter: string; maskUrl: string };
+  photoUrl: string;
+  product: { hash: string | null; size: ReturnType<typeof mountSize> };
+  canvas: { width: number; height: number };
+}
+
+// A take of this frame is in the queue: the mount would be written over it,
+// or it over the mount.
+async function inQueue(
+  maker: MakerRef,
+  frame: { projectId: string; cardId: string },
+  client: Prisma.TransactionClient = db,
+): Promise<boolean> {
+  const active = await client.generationJob.count({
+    where: {
+      makerId: maker.id,
+      projectId: frame.projectId,
+      cardId: frame.cardId,
+      status: { in: ACTIVE_JOB_STATUSES },
+    },
+  });
+  return active > 0;
+}
+
+// Reads the frame, its product, cut-out and setting, or refuses in the
+// maker's words.
+async function prepare(
   maker: MakerRef,
   projectId: string,
   ref: SlotRef,
-  sent: MountChoices,
-  deps: MountDeps,
-): Promise<{ outputUrl: string }> {
+): Promise<ReadyMount> {
   const loaded = await loadProjectBoard(maker, projectId);
   if (!loaded) throw new MountRefusal("project not found");
   const { board, product, version } = loaded;
@@ -186,22 +243,10 @@ async function mount(
     throw new MountRefusal(CUT_OUT_FIRST);
   }
   const cardId = slotCardId(ref.destinationId, ref.slotKey);
-  const active = await db.generationJob.count({
-    where: {
-      makerId: maker.id,
-      projectId,
-      cardId,
-      status: { in: ACTIVE_JOB_STATUSES },
-    },
-  });
-  if (active > 0) throw new MountRefusal(MOUNT_IN_QUEUE);
+  if (await inQueue(maker, { projectId, cardId })) {
+    throw new MountRefusal(MOUNT_IN_QUEUE);
+  }
 
-  // Nothing covers a marker the setting shows whole, so "keep what covers"
-  // is not offered there; sent anyway, it mounts as nothing in front.
-  const choices: MountChoices =
-    sent.front === "covering" && found.fill >= COVERING_FILL_BELOW
-      ? { ...sent, front: "nothing" }
-      : sent;
   const asked = marker.asked.size;
   if (refused === "size") {
     throw new MountRefusal(MOUNT_SIZE_CHANGED);
@@ -223,114 +268,134 @@ async function mount(
     .find((d) => d.destinationId === ref.destinationId)
     ?.slots.find((s) => s.key === ref.slotKey);
   const destination = DESTINATIONS.find((d) => d.id === ref.destinationId);
-  const canvas = targetSize(slot?.aspect, destination ?? { formats: [] });
+  return {
+    projectId,
+    cardId,
+    setting,
+    settingMicros: job?.actualMicros ?? null,
+    marker,
+    found,
+    cutout: {
+      id: cutout.id,
+      segmenter: cutout.segmenter,
+      maskUrl: cutout.maskUrl,
+    },
+    photoUrl,
+    product: { hash: version?.hash ?? null, size },
+    canvas: targetSize(slot?.aspect, destination ?? { formats: [] }),
+  };
+}
+
+interface ComposedTake {
+  outputUrl: string;
+  record: MountRecord;
+}
+
+// The fetches and the pixel work, holding nothing, up to the stored take.
+async function composeTake(
+  ready: ReadyMount,
+  sent: MountChoices,
+  deps: MountDeps,
+): Promise<ComposedTake> {
+  const { setting, marker, found, cutout, photoUrl, product, canvas } = ready;
+  // Nothing covers a marker the setting shows whole, so "keep what covers"
+  // is not offered there; sent anyway, it mounts as nothing in front.
+  const choices: MountChoices =
+    sent.front === "covering" && found.fill >= COVERING_FILL_BELOW
+      ? { ...sent, front: "nothing" }
+      : sent;
   const fetch = deps.fetchAsset ?? fetchAsset;
-  const store = deps.storeAsset ?? storeAsset;
-  const maskUrl = cutout.maskUrl;
-
-  let outputUrl: string;
-  let record: MountRecord;
-  try {
-    // One after the other: each is bounded (30 s) and a slow store is not
-    // asked for four files at once.
-    const bytes: Uint8Array[] = [];
-    for (const url of [setting.outputUrl, found.maskUrl, photoUrl, maskUrl]) {
-      bytes.push(new Uint8Array((await fetch(url)).bytes));
-    }
-    const [settingImage, markerMask, photo, cutoutMask] = bytes;
-    const composed = await composeOnSetting(
-      {
-        setting: settingImage,
-        markerMask,
-        photo,
-        cutoutMask,
-        marker,
-        canvas,
-        choices,
-      },
-      { now: deps.now },
-    );
-    const { placement } = composed;
-    record = {
-      v: 1,
-      composer: COMPOSER_ID,
-      setting: {
-        jobId: setting.jobId,
-        model: setting.model,
-        costMicros: job?.actualMicros ?? null,
-      },
-      cutout: { id: cutout.id, segmenter: cutout.segmenter, photoUrl },
-      product: { hash: version?.hash ?? null, size },
-      scene: marker.scene,
+  // One after the other: each is bounded (30 s) and a slow store is not
+  // asked for four files at once.
+  const bytes: Uint8Array[] = [];
+  for (const url of [
+    setting.outputUrl,
+    found.maskUrl,
+    photoUrl,
+    cutout.maskUrl,
+  ]) {
+    bytes.push(new Uint8Array((await fetch(url)).bytes));
+  }
+  const [settingImage, markerMask, photo, cutoutMask] = bytes;
+  const composed = await composeOnSetting(
+    {
+      setting: settingImage,
+      markerMask,
+      photo,
+      cutoutMask,
+      marker,
       canvas,
-      placement: {
-        centre: placement.centre,
-        tiltDeg: placement.tiltDeg,
-        productPx: placement.productPx,
-        pxPerUnit: placement.pxPerUnit,
-        photoScale: placement.photoScale,
-        overhang: OVERHANG,
-      },
-      nudge: choices.nudge,
-      front: choices.front,
-      light: { mode: choices.light, gain: composed.gain },
-      shadow: composed.shadow,
-      residual: composed.residual,
-      warnings: composed.warnings,
-      mountedAt: new Date().toISOString(),
-    };
-    outputUrl = await storeComposite(
-      store,
-      composed.png,
-      deps.storeLimitMs ?? STORE_LIMIT_MS,
-    );
-  } catch {
-    throw new MountRefusal(MOUNT_FAILED);
-  }
+      choices,
+    },
+    { now: deps.now },
+  );
+  const { placement } = composed;
+  const record: MountRecord = {
+    v: 1,
+    composer: COMPOSER_ID,
+    setting: {
+      jobId: setting.jobId,
+      model: setting.model,
+      costMicros: ready.settingMicros,
+    },
+    cutout: { id: cutout.id, segmenter: cutout.segmenter, photoUrl },
+    product,
+    scene: marker.scene,
+    canvas,
+    placement: {
+      centre: placement.centre,
+      tiltDeg: placement.tiltDeg,
+      productPx: placement.productPx,
+      pxPerUnit: placement.pxPerUnit,
+      photoScale: placement.photoScale,
+      overhang: OVERHANG,
+    },
+    nudge: choices.nudge,
+    front: choices.front,
+    light: { mode: choices.light, gain: composed.gain },
+    shadow: composed.shadow,
+    residual: composed.residual,
+    warnings: composed.warnings,
+    mountedAt: new Date().toISOString(),
+  };
+  const outputUrl = await storeComposite(
+    deps.storeAsset ?? storeAsset,
+    composed.png,
+    deps.storeLimitMs ?? STORE_LIMIT_MS,
+  );
+  return { outputUrl, record };
+}
 
-  try {
-    await db.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<{ id: string }[]>`
-        SELECT "id" FROM "Project"
-        WHERE "id" = ${projectId} AND "makerId" = ${maker.id}
-        FOR UPDATE`;
-      if (locked.length === 0) throw new MountRefusal("project not found");
-      // lastMount orders by it: the database's clock, read after the lock
-      // wait, not the transaction's start or the server's clock.
-      const [{ at: createdAt }] = await tx.$queryRaw<{ at: Date }[]>`
-        SELECT clock_timestamp() AS "at"`;
-      const busy = await tx.generationJob.count({
-        where: {
-          makerId: maker.id,
-          projectId,
-          cardId,
-          status: { in: ACTIVE_JOB_STATUSES },
-        },
-      });
-      if (busy > 0) throw new MountRefusal(MOUNT_IN_QUEUE);
-      await tx.productMount.create({
-        data: {
-          makerId: maker.id,
-          projectId,
-          cardId,
-          settingJobId: setting.jobId,
-          cutoutId: cutout.id,
-          outputUrl,
-          record,
-          createdAt,
-        },
-      });
-      const card = await tx.card.updateMany({
-        where: { projectId, cardId },
-        data: { outputs: [outputUrl], status: "done", vectorUrl: null },
-      });
-      if (card.count !== 1) throw new MountRefusal(MOUNT_FAILED);
-    });
-  } catch (error) {
-    if (error instanceof MountRefusal) throw error;
-    throw new MountRefusal(MOUNT_FAILED);
-  }
-  return { outputUrl };
+// Puts a composed take on its card, with its record. The caller holds the
+// project's row and has checked that the frame may take it.
+async function writeTake(
+  maker: MakerRef,
+  ready: ReadyMount,
+  take: ComposedTake,
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  const { projectId, cardId } = ready;
+  // lastMount orders by it: the database's clock, read after the lock wait,
+  // not the transaction's start or the server's clock.
+  const [{ at: createdAt }] = await tx.$queryRaw<{ at: Date }[]>`
+    SELECT clock_timestamp() AS "at"`;
+  await tx.productMount.create({
+    data: {
+      makerId: maker.id,
+      projectId,
+      cardId,
+      settingJobId: ready.setting.jobId,
+      cutoutId: ready.cutout.id,
+      outputUrl: take.outputUrl,
+      record: take.record,
+      createdAt,
+    },
+  });
+  const card = await tx.card.updateMany({
+    where: { project: { makerId: maker.id }, projectId, cardId },
+    data: { outputs: [take.outputUrl], status: "done", vectorUrl: null },
+  });
+  if (card.count !== 1) throw new MountRefusal(MOUNT_FAILED);
 }
 
 const choicesOf = (record: MountRecord): MountChoices => ({
