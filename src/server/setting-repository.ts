@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { SettingGenerationRequest } from "@/domain/generation-request";
 import { AnsweredModelId, ProviderId } from "@/domain/model-defaults";
@@ -11,7 +11,9 @@ import type { JobStatus } from "@/domain/queue";
 import { readSceneMarker, type SceneMarker } from "@/domain/scene-marker";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import { fetchAsset, storeAsset } from "@/providers/asset-bytes";
+import { isLockTrouble } from "@/server/lock-trouble";
 import type { MakerRef } from "@/server/maker-repository";
+import { holdProject, queueMount } from "@/server/mount-task-repository";
 import { markSetting } from "@/server/setting-marker";
 
 // A frame's settings, read under the studio that made them: the latest
@@ -56,6 +58,9 @@ async function latestFinished(
     orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
     select: {
       id: true,
+      cardId: true,
+      batchId: true,
+      mode: true,
       outputUrl: true,
       marker: true,
       productHash: true,
@@ -148,10 +153,20 @@ export async function recheckSetting(
         const marker = await markSetting(request.data.marker, image, {
           storeAsset: deps.storeAsset ?? storeAsset,
         });
-        await tx.generationJob.updateMany({
+        // A setting that asked for its mount and had no marker to mount on
+        // has one now: it waits as if it had landed with it. The project is
+        // held from here, never while the picture is fetched and read.
+        const held =
+          request.data.mount === true &&
+          marker.status === "found" &&
+          (await holdProject(tx, { projectId, makerId: maker.id }));
+        const kept = await tx.generationJob.updateMany({
           where: { id: job.id, makerId: maker.id },
           data: { marker },
         });
+        if (held && kept.count === 1) {
+          await queueMount(tx, { ...job, makerId: maker.id, projectId });
+        }
         return marker;
       },
       { timeout: LOOK_TIMEOUT_MS },
@@ -159,19 +174,18 @@ export async function recheckSetting(
   );
 }
 
-// A look whose transaction ran past its time ("Transaction already closed")
-// or could not start in time (P2028) is refused in the maker's words, never
-// a raw error.
+// A look whose transaction ran past its time ("Transaction already closed"),
+// could not start in time or met another one on the project's row wrote
+// nothing, and is refused in the maker's words, never a raw error.
 async function lookInTime<T>(look: () => Promise<T>): Promise<T> {
   try {
     return await look();
   } catch (error) {
-    const timedOut =
-      (error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2028") ||
+    const unfinished =
+      isLockTrouble(error) ||
       (error instanceof Error &&
         error.message.includes("Transaction already closed"));
-    if (timedOut) {
+    if (unfinished) {
       throw new SettingRefusal(
         "Kiln could not finish looking; try again in a moment.",
       );

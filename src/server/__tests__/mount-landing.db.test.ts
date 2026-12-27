@@ -47,6 +47,8 @@ const enabled =
 const LANDING_AT_PROJECT = /FROM "Project"[\s\S]*FOR KEY SHARE/;
 const DELETION_AT_PROJECT = /FROM "Project"[\s\S]*FOR UPDATE/;
 const AT_ITS_MOUNT = /INSERT INTO[\s\S]*"MountTask"/;
+const COULD_NOT_FINISH =
+  "Kiln could not finish looking; try again in a moment.";
 
 type Marker = Parameters<typeof markerRecord>[0];
 
@@ -58,6 +60,9 @@ describe.skipIf(!enabled)(
     const repo = await import("@/server/generation-repository");
     const projects = await import("@/server/project-repository");
     const { createWorker } = await import("@/server/generation-worker");
+    const { recheckSetting, SettingRefusal } = await import(
+      "@/server/setting-repository"
+    );
     const { openStudio } = await import(
       "@/server/__tests__/fixtures/studio-keys"
     );
@@ -68,6 +73,7 @@ describe.skipIf(!enabled)(
     // one a test deletes or saves.
     let bench = "";
     const stamp = Date.now();
+    const hero = { destinationId: "etsy", slotKey: "hero" };
     let sku = 0;
 
     beforeAll(async () => {
@@ -645,6 +651,261 @@ describe.skipIf(!enabled)(
           status: "running",
           leaseToken: job.token,
         });
+      });
+    });
+
+    describe("looking again", () => {
+      const unchecked = (
+        projectId: string,
+        request: unknown = asking,
+        studio: Studio = a,
+      ) =>
+        settingJob(studio, {
+          mode: MODE,
+          projectId,
+          cardId: "setting:etsy.hero",
+          status: "done",
+          outputUrl: SETTING_URL(`look-${projectId}`),
+          marker: markerRecord("unchecked"),
+          actualMicros: 61_000,
+          request,
+        });
+      const picture = (marked = true) => ({
+        bytes: Buffer.from(roomPng(marked)),
+        base64: "",
+        mime: "image/png",
+      });
+      const look = (
+        projectId: string,
+        fetchAsset: () => Promise<ReturnType<typeof picture>> = async () =>
+          picture(),
+        studio: Studio = a,
+      ) =>
+        recheckSetting(studio.as(studio.bob), projectId, hero, {
+          fetchAsset,
+          storeAsset: async (_bytes, _mime, prefix) =>
+            `https://stub.local/${prefix}/again.png`,
+        });
+
+      it("a second look that finds the marker leaves the mount waiting too", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        const record = await look(projectId);
+        expect(record.status).toBe("found");
+        expect((await jobRow(job.jobId)).marker).toEqual(record);
+        const rows = await mountsOf(job.jobId);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          makerId: a.makerId,
+          projectId,
+          cardId: "etsy.hero",
+          batchId: job.batchId,
+          mode: MODE,
+          status: "queued",
+          attempt: 0,
+        });
+        // Looked at now, it is not looked at again, and has its one mount.
+        await expect(look(projectId)).rejects.toThrow(
+          "Kiln has already looked at this setting; make another one if it is not right.",
+        );
+        expect(await mountsOf(job.jobId)).toEqual(rows);
+      });
+
+      it("a mount already waiting for that setting stays the only one", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        const waiting = await db.mountTask.create({
+          data: {
+            makerId: a.makerId,
+            projectId,
+            cardId: "etsy.hero",
+            settingJobId: job.jobId,
+            mode: MODE,
+          },
+        });
+        expect((await look(projectId)).status).toBe("found");
+        expect(await mountsOf(job.jobId)).toEqual([waiting]);
+      });
+
+      it("without the flag it leaves none", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId, settingRequest());
+        const record = await look(projectId);
+        expect(record.status).toBe("found");
+        expect((await jobRow(job.jobId)).marker).toEqual(record);
+        expect(await mountsOf(job.jobId)).toEqual([]);
+      });
+
+      it("a look that finds no marker leaves none", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        const record = await look(projectId, async () => picture(false));
+        expect(record.status).toBe("missing");
+        expect((await jobRow(job.jobId)).marker).toEqual(record);
+        expect(await mountsOf(job.jobId)).toEqual([]);
+      });
+
+      it("another studio's look leaves nothing on this one's setting", async () => {
+        const projectId = await fresh(a);
+        const job = await unchecked(projectId);
+        await expect(look(projectId, undefined, b)).rejects.toThrow(
+          "project not found",
+        );
+        expect((await jobRow(job.jobId)).marker).toEqual(
+          markerRecord("unchecked"),
+        );
+        expect(await mountsOf(job.jobId)).toEqual([]);
+      });
+
+      it("the project is not held while the picture is fetched", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        let asked: () => void = () => {};
+        const fetching = new Promise<void>((resolve) => {
+          asked = resolve;
+        });
+        let arrive: () => void = () => {};
+        const arrived = new Promise<void>((resolve) => {
+          arrive = resolve;
+        });
+        const looking = go(
+          look(projectId, async () => {
+            asked();
+            await arrived;
+            return picture();
+          }),
+        );
+        try {
+          await Promise.race([fetching, looking]);
+          // The look's session, by the studio's lock it holds until it ends.
+          const [looker] = await db.$queryRaw<{ pid: number }[]>`
+            SELECT "pid"::int AS "pid" FROM pg_locks
+            WHERE "locktype" = 'advisory' AND "granted"
+              AND (("classid"::bigint << 32) | "objid"::bigint)
+                = hashtextextended(${`setting-look:${a.makerId}`}, 0)`;
+          expect(
+            await endsWithoutWaitingFor(looker.pid, go(remove(projectId))),
+          ).toEqual({ value: undefined });
+        } finally {
+          arrive();
+        }
+        // The look goes on, and lands on the setting its project left behind.
+        expect(await looking).toMatchObject({ value: { status: "found" } });
+        expect(await jobRow(job.jobId)).toMatchObject({
+          projectId: null,
+          marker: { status: "found" },
+          actualMicros: 61_000,
+        });
+        expect(await mountsOf(job.jobId)).toEqual([]);
+      });
+
+      it("the project deleted first: the look waits, then ends well with no mount", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        let deleting: Promise<Outcome<void>> | undefined;
+        let looking: ReturnType<typeof go<unknown>> | undefined;
+        await whileHeld(holdHero(projectId), async (held) => {
+          deleting = go(remove(projectId));
+          const deleter = await seenWaiting(held.pid, /"Project"/, deleting);
+          looking = go(look(projectId));
+          await seenWaiting(deleter.pid, LANDING_AT_PROJECT, looking);
+          expect(await jobIsFree(job.jobId)).toBe(true);
+          await held.release();
+        });
+        expect(await deleting).toEqual({ value: undefined });
+        expect(await looking).toMatchObject({ value: { status: "found" } });
+        expect(await jobRow(job.jobId)).toMatchObject({
+          status: "done",
+          projectId: null,
+          marker: { status: "found" },
+          actualMicros: 61_000,
+        });
+        expect(await mountsOf(job.jobId)).toEqual([]);
+      });
+
+      it("the look first: the deletion waits, then takes the waiting mount with it", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        let deleting: Promise<Outcome<void>> | undefined;
+        let looking: ReturnType<typeof go<unknown>> | undefined;
+        await whileHeld(holdItsMount(job.jobId), async (held) => {
+          looking = go(look(projectId));
+          const looker = await seenWaiting(held.pid, AT_ITS_MOUNT, looking);
+          // The marker and the mount land together: neither shows yet.
+          expect((await jobRow(job.jobId)).marker).toEqual(
+            markerRecord("unchecked"),
+          );
+          deleting = go(remove(projectId));
+          await seenWaiting(looker.pid, DELETION_AT_PROJECT, deleting);
+          await held.undo();
+        });
+        expect(await looking).toMatchObject({ value: { status: "found" } });
+        expect(await deleting).toEqual({ value: undefined });
+        expect(await jobRow(job.jobId)).toMatchObject({
+          status: "done",
+          projectId: null,
+          marker: { status: "found" },
+          actualMicros: 61_000,
+        });
+        expect(await mountsOf(job.jobId)).toEqual([]);
+      });
+
+      it("a save under way does not hold the look back", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        const save = await autosave(projectId);
+        let saving: Promise<Outcome<string>> | undefined;
+        await whileHeld(holdHero(projectId), async (held) => {
+          saving = go(save());
+          const saver = await seenWaiting(held.pid, /"Card"/, saving);
+          expect(
+            await endsWithoutWaitingFor(saver.pid, go(look(projectId))),
+          ).toMatchObject({ value: { status: "found" } });
+          expect((await seenWaiting(held.pid, /"Card"/, saving)).since).toBe(
+            saver.since,
+          );
+          expect(await mountsOf(job.jobId)).toHaveLength(1);
+          await held.release();
+        });
+        expect(await saving).toEqual({ value: projectId });
+        expect(await mountsOf(job.jobId)).toHaveLength(1);
+      });
+
+      it("a look under way does not hold the save back", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        const save = await autosave(projectId);
+        let looking: ReturnType<typeof go<unknown>> | undefined;
+        await whileHeld(holdItsMount(job.jobId), async (held) => {
+          looking = go(look(projectId));
+          const looker = await seenWaiting(held.pid, AT_ITS_MOUNT, looking);
+          expect(await endsWithoutWaitingFor(looker.pid, go(save()))).toEqual({
+            value: projectId,
+          });
+          await held.undo();
+        });
+        expect(await looking).toMatchObject({ value: { status: "found" } });
+        expect(await mountsOf(job.jobId)).toHaveLength(1);
+      });
+
+      it("a lock that fails writes neither the marker nor a mount, and says to try again", async () => {
+        const projectId = await fresh();
+        const job = await unchecked(projectId);
+        await whileHeld(holdProject(projectId), async (held) => {
+          const looking = go(look(projectId));
+          await seenWaiting(held.pid, LANDING_AT_PROJECT, looking);
+          const refused = await looking;
+          if (!("error" in refused)) throw new Error("it was not refused");
+          expect(refused.error).toBeInstanceOf(SettingRefusal);
+          expect((refused.error as Error).message).toBe(COULD_NOT_FINISH);
+          expect((await jobRow(job.jobId)).marker).toEqual(
+            markerRecord("unchecked"),
+          );
+          expect(await mountsOf(job.jobId)).toEqual([]);
+        });
+        // And trying again works.
+        expect((await look(projectId)).status).toBe("found");
+        expect(await mountsOf(job.jobId)).toHaveLength(1);
       });
     });
   },

@@ -22,10 +22,15 @@ const look = () =>
     destinationId: "etsy",
     slotKey: "hero",
   });
-const prismaError = (message: string, code: string) =>
+const prismaError = (
+  message: string,
+  code: string,
+  meta?: Record<string, unknown>,
+) =>
   new Prisma.PrismaClientKnownRequestError(message, {
     code,
     clientVersion: Prisma.prismaVersion.client,
+    meta,
   });
 
 beforeEach(() => {
@@ -52,6 +57,37 @@ describe("a second look that runs out of time", () => {
         "Kiln could not finish looking; try again in a moment.",
       );
     }
+  });
+
+  it("one that met another transaction on the project's row is refused in the same words", async () => {
+    const raw = (originalCode: string, kind: string) =>
+      prismaError(`Raw query failed. Code: \`${originalCode}\`.`, "P2010", {
+        driverAdapterError: {
+          name: "DriverAdapterError",
+          cause: { originalCode, kind },
+        },
+      });
+    for (const thrown of [
+      // A wait past its limit and a deadlock, in raw SQL.
+      raw("55P03", "postgres"),
+      raw("40P01", "TransactionWriteConflict"),
+      // A deadlock in a model call.
+      prismaError(
+        "Transaction failed due to a write conflict or a deadlock. Please retry your transaction",
+        "P2034",
+      ),
+    ]) {
+      transaction.mockRejectedValueOnce(thrown);
+      const refused = await look().catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(SettingRefusal);
+      expect((refused as Error).message).toBe(
+        "Kiln could not finish looking; try again in a moment.",
+      );
+    }
+    // Raw SQL that failed for another reason is not a lock.
+    const other = raw("42703", "ColumnNotFound");
+    transaction.mockRejectedValueOnce(other);
+    await expect(look()).rejects.toBe(other);
   });
 
   it("a refusal of its own passes as it is, and any other error is not dressed up", async () => {
