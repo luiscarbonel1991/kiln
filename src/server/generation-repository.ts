@@ -641,6 +641,7 @@ export async function completeJob(
     const projectId = setting?.projectId;
     if (!setting || !asks || !projectId) return db.$transaction(close);
     const job = { ...setting, projectId };
+    let met: unknown;
     for (let tries = 0; tries < LANDING_TRIES; tries++) {
       try {
         const closed = await db.$transaction(async (tx) => {
@@ -653,14 +654,17 @@ export async function completeJob(
         break;
       } catch (error) {
         if (await landed().catch(() => false)) return job.batchId;
-        if (isLockTrouble(error)) continue;
-        unmounted(error);
-        break;
+        met = error;
+        if (!isLockTrouble(error)) break;
       }
     }
     const closed = await db.$transaction(close);
+    if (closed !== false) {
+      unmounted(met);
+      return closed;
+    }
     // Asked again: right after a lost answer the row may not have been read.
-    return closed === false && (await landed()) ? job.batchId : closed;
+    return (await landed()) ? job.batchId : false;
   };
 
   const batchId = await land();

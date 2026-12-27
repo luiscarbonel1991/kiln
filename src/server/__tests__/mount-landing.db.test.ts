@@ -60,6 +60,7 @@ describe.skipIf(!enabled)(
     const repo = await import("@/server/generation-repository");
     const projects = await import("@/server/project-repository");
     const { createWorker } = await import("@/server/generation-worker");
+    const { isLockTrouble } = await import("@/server/lock-trouble");
     const { recheckSetting, SettingRefusal } = await import(
       "@/server/setting-repository"
     );
@@ -479,6 +480,14 @@ describe.skipIf(!enabled)(
         });
         return { mode, jobId };
       };
+      // What is said of settings that land without their mount.
+      const unmounted = () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        return () =>
+          warn.mock.calls.filter((call) =>
+            String(call[0]).includes("without its mount"),
+          );
+      };
       const paid = (mode: string) => ({
         status: "done",
         attempt: 1,
@@ -489,6 +498,7 @@ describe.skipIf(!enabled)(
       });
 
       it("a lock that fails once still leaves the mount waiting, for one paid call", async () => {
+        const said = unmounted();
         const projectId = await fresh();
         const { mode, jobId } = await queued(projectId);
         const { worker, seen } = paidWorker(mode, 60_000);
@@ -510,9 +520,11 @@ describe.skipIf(!enabled)(
         expect(await mountsOf(jobId)).toMatchObject([
           { makerId: a.makerId, projectId, status: "queued" },
         ]);
+        expect(said()).toEqual([]);
       });
 
       it("three times, and the setting is kept without a mount", async () => {
+        const said = unmounted();
         const projectId = await fresh();
         const { mode, jobId } = await queued(projectId);
         const { worker, seen } = paidWorker(mode, 200);
@@ -543,6 +555,9 @@ describe.skipIf(!enabled)(
           projectId,
         });
         expect(await mountsOf(jobId)).toEqual([]);
+        // Said once, with the lock that stopped it.
+        expect(said()).toHaveLength(1);
+        expect(isLockTrouble(said()[0][1])).toBe(true);
       });
 
       it("a deadlock is tried again, and leaves the mount waiting", async () => {
@@ -688,7 +703,7 @@ describe.skipIf(!enabled)(
       it.each(["an ordinary error", "a lock"])(
         "an answer lost to %s counts as landed, though the row could not be read right after",
         async (what) => {
-          vi.spyOn(console, "warn").mockImplementation(() => {});
+          const said = unmounted();
           const job = await running(await fresh());
           const lost = what === "a lock" ? await prismaError("P2028") : broken;
           nextTransaction((real) => async () => {
@@ -701,6 +716,7 @@ describe.skipIf(!enabled)(
           expect(await land(job)).toBe(true);
           expect(await mountsOf(job.jobId)).toHaveLength(1);
           expect(await batchEnded(job.batchId)).toBe(true);
+          expect(said()).toEqual([]);
         },
       );
 
