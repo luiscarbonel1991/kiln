@@ -20,7 +20,7 @@ import {
   renewCutoutLease,
   requeueExpiredCutouts,
 } from "@/server/cutout-repository";
-import { cutoutTurn } from "@/server/local-turns";
+import { cutoutTurn, refuseCutouts } from "@/server/local-turns";
 import { withMakerKeys } from "@/server/provider-keys";
 
 // The loop that cuts product photos out, in the server's process, beside
@@ -318,9 +318,13 @@ export function ensureCutoutWorker(): CutoutLoop | null {
     globalForLoop.kilnCutoutWorker = loop;
     globalForLoop.kilnCutoutWorkerCode = LOOP_CODE;
     // Wired once per process: at the server's SIGTERM the loop of that
-    // moment takes no more rows, and a running cut-out process is killed.
-    // (stop() alone lets a running cut-out finish; a code reload calls it.)
-    stopCutoutChildrenWithServer(() => globalForLoop.kilnCutoutWorker?.stop());
+    // moment takes no more rows, one that waits for its turn never starts, and
+    // a running cut-out process is killed. (stop() alone lets the one in hand
+    // go on; a code reload calls it.)
+    stopCutoutChildrenWithServer(() => {
+      globalForLoop.kilnCutoutWorker?.stop();
+      refuseCutouts();
+    });
     loop.wake();
   }
   return globalForLoop.kilnCutoutWorker;

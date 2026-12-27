@@ -430,6 +430,40 @@ describe("a mount that cannot run holds no cut-out back", () => {
   });
 });
 
+describe("the server ends while a cut-out waits for its turn", () => {
+  it("it never starts, nor does one that asks after, and nothing is written", async () => {
+    const s = await server();
+    await s.addMount("m");
+    await s.addCutout("a");
+    expect(s.cutout.pickSegmenter).toHaveBeenCalledOnce();
+    s.turns.refuseCutouts();
+    s.mountLoop?.stop();
+    await s.fail("mount m", new Error("told to stop"));
+    // The loop is not stopped here, so the next one does ask.
+    await s.addCutout("b");
+    expect(s.cutout.pickSegmenter).toHaveBeenCalledTimes(2);
+    expect(s.log).toEqual(["mount m"]);
+    expect(s.cutout.cutOutPhoto).not.toHaveBeenCalled();
+    expect(s.cutout.completeCutout).not.toHaveBeenCalled();
+    expect(s.cutout.failCutout).not.toHaveBeenCalled();
+    // Their leases are left to end.
+    s.cutout.renewCutoutLease.mockClear();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(s.cutout.renewCutoutLease).not.toHaveBeenCalled();
+  });
+
+  it("the cut-out loop stopped by a reload lets the one that waits go on", async () => {
+    const s = await server();
+    await s.addMount("m");
+    await s.addCutout("a");
+    s.cutouts.stop();
+    await s.end("mount m", MOUNTED);
+    expect(s.log).toEqual(["mount m", "cut a"]);
+    await s.end("cut a", MADE);
+    expect(s.cutout.completeCutout).toHaveBeenCalledOnce();
+  });
+});
+
 describe("a cut-out that ends badly lets the mount go", () => {
   it("it fails", async () => {
     const s = await server();

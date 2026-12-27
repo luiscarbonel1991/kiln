@@ -1,3 +1,5 @@
+import { CutoutCancelled } from "@/server/cutout/child-runner";
+
 // A cut-out and a mount Kiln makes by itself take turns in this process:
 // together they hold more memory than Kiln asks for. Only the two loops ask
 // for a turn; a mount someone starts by hand never does, since a person is
@@ -8,8 +10,11 @@
 // queue of mounts that began after it asked has found none to run. With no
 // mount loop to look, it goes straight in.
 
+const ENDING = "the server is stopping";
+
 interface Waiting {
   letIn(): void;
+  refuse(): void;
 }
 
 // On globalThis, as the cut-out's slot is: the two loops may run different
@@ -18,6 +23,8 @@ interface Turns {
   holder: "cutout" | "mount" | null;
   // The cut-outs that asked, in order.
   waiting: Waiting[];
+  // The server is on its way out: no cut-out starts any more.
+  ending: boolean;
   mountAsked: (() => void) | null;
   cutoutDone: (() => void) | null;
 }
@@ -28,6 +35,7 @@ function theTurns(): Turns {
   globalForTurns.kilnLocalTurns ??= {
     holder: null,
     waiting: [],
+    ending: false,
     mountAsked: null,
     cutoutDone: null,
   };
@@ -65,7 +73,8 @@ export function mountTurn(): ((left: "none" | "more") => void) | null {
 }
 
 // A cut-out's turn, asked for right before its memory-heavy part; what it
-// resolves to gives the turn back. Rejects if it is told to stop first.
+// resolves to gives the turn back. Rejects if it is told to stop first, and as
+// a cancelled cut-out once the server is on its way out.
 export function cutoutTurn(signal?: AbortSignal): Promise<() => void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -73,6 +82,10 @@ export function cutoutTurn(signal?: AbortSignal): Promise<() => void> {
       return;
     }
     const turns = theTurns();
+    if (turns.ending) {
+      reject(new CutoutCancelled(ENDING));
+      return;
+    }
     const giveUp = () => {
       turns.waiting = turns.waiting.filter((one) => one !== mine);
       reject(signal?.reason);
@@ -89,12 +102,24 @@ export function cutoutTurn(signal?: AbortSignal): Promise<() => void> {
           else letIn(turns, turns.waiting[0]);
         });
       },
+      refuse: () => {
+        signal?.removeEventListener("abort", giveUp);
+        reject(new CutoutCancelled(ENDING));
+      },
     };
     signal?.addEventListener("abort", giveUp, { once: true });
     turns.waiting.push(mine);
     if (turns.mountAsked) turns.mountAsked();
     else letIn(turns, turns.waiting[0]);
   });
+}
+
+// The server is on its way out: no cut-out that waits is let in, nor one that
+// asks from now on. A loop that stops for a reload never calls it.
+export function refuseCutouts(): void {
+  const turns = theTurns();
+  turns.ending = true;
+  for (const one of turns.waiting.splice(0)) one.refuse();
 }
 
 // The mount loop of this moment: told that a cut-out asks it to look at its
