@@ -408,6 +408,26 @@ describe("a mount that cannot run holds no cut-out back", () => {
     expect(s.log).toEqual(["cut a", "cut b"]);
     expect(s.mount.log.mock.calls.map((call) => call[1])).toContain(down);
   });
+
+  it("the database refuses the claim that was on its way when the cut-out asked, and every sweep", async () => {
+    const s = await server();
+    const down = new Error("the database is down");
+    s.mount.requeueExpiredMounts.mockRejectedValue(down);
+    const claiming = held<null>();
+    s.mount.claimMount
+      .mockRejectedValue(down)
+      .mockImplementationOnce(() => claiming.promise);
+    s.mountLoop?.wake();
+    await settle();
+    await s.addCutout("a");
+    expect(s.cutout.pickSegmenter).toHaveBeenCalledOnce();
+    expect(s.log).toEqual([]);
+    claiming.reject(down);
+    await settle();
+    expect(s.log).toEqual(["cut a"]);
+    // Asked for once more by the cut-out, and not over and over.
+    expect(s.mount.claimMount).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("a cut-out that ends badly lets the mount go", () => {

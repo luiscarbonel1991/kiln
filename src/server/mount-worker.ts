@@ -175,53 +175,57 @@ export function createMountLoop(deps: MountLoopDeps): MountLoop {
   }
 
   // Claim one row when none is running and the server has a place for it. A
-  // wake during a pump is not lost: the pump loops once more.
+  // wake during a pump is not lost, however its claim ends: the pump loops
+  // once more, which is what lets in a cut-out that asked meanwhile.
   async function pump(): Promise<void> {
     if (pumping) {
       again = true;
       return;
     }
     pumping = true;
+    do {
+      again = false;
+      try {
+        await claimOne();
+      } catch (error) {
+        deps.log("the mount loop could not claim", error);
+      }
+    } while (again);
+    pumping = false;
+    settleIdle();
+  }
+
+  async function claimOne(): Promise<void> {
+    if (current) return;
+    // Taken before the claim: a mount that waits for a cut-out stays in the
+    // queue, untouched. The cut-out's end wakes this loop.
+    const letTurnGo = deps.turn ? deps.turn() : () => {};
+    if (!letTurnGo) return;
+    // Nothing found, nothing that can run or a claim that fails: none of them
+    // holds a cut-out back, nor does a loop that was stopped.
+    let left: "none" | "more" = "none";
+    let started = false;
     try {
-      do {
-        again = false;
-        if (current) break;
-        // Taken before the claim: a mount that waits for a cut-out stays in
-        // the queue, untouched. The cut-out's end wakes this loop.
-        const letTurnGo = deps.turn ? deps.turn() : () => {};
-        if (!letTurnGo) break;
-        // Nothing found, nothing that can run or a claim that fails: none of
-        // them holds a cut-out back, nor does a loop that was stopped.
-        let left: "none" | "more" = "none";
-        let started = false;
-        try {
-          if (stopped || deps.serverFull()) break;
-          const row = await deps.claimMount(
-            deps.mode,
-            deps.leaseSec,
-            deps.mountingMakers(),
-          );
-          if (!row) continue;
-          const place = stopped ? "stopped" : deps.takeMountGuard(row.makerId);
-          if (typeof place === "string") {
-            // Someone clicked between the claim and this: the row waits on,
-            // and another studio's may go.
-            await deps.giveBackMount(row.id, row.leaseToken);
-            left = "more";
-            again = true;
-            continue;
-          }
-          start(row, place, letTurnGo);
-          started = true;
-        } finally {
-          if (!started) letTurnGo(left);
-        }
-      } while (again);
-    } catch (error) {
-      deps.log("the mount loop could not claim", error);
+      if (stopped || deps.serverFull()) return;
+      const row = await deps.claimMount(
+        deps.mode,
+        deps.leaseSec,
+        deps.mountingMakers(),
+      );
+      if (!row) return;
+      const place = stopped ? "stopped" : deps.takeMountGuard(row.makerId);
+      if (typeof place === "string") {
+        // Someone clicked between the claim and this: the row waits on, and
+        // another studio's may go.
+        await deps.giveBackMount(row.id, row.leaseToken);
+        left = "more";
+        again = true;
+        return;
+      }
+      start(row, place, letTurnGo);
+      started = true;
     } finally {
-      pumping = false;
-      settleIdle();
+      if (!started) letTurnGo(left);
     }
   }
 
