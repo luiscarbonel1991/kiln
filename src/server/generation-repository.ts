@@ -1136,7 +1136,8 @@ async function composedWork(
       AND t."status" IN ('queued', 'running', 'failed')
       AND NOT EXISTS (
         SELECT 1 FROM "ProductMount" m
-        WHERE m."makerId" = ${maker.id} AND m."settingJobId" = latest."id")
+        WHERE m."makerId" = ${maker.id} AND m."projectId" = ${projectId}
+          AND m."settingJobId" = latest."id")
     ORDER BY t."cardId"`;
   const photo = await savedPhoto(maker, projectId, db);
   const cutout = photo
