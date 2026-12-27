@@ -24,8 +24,8 @@ import { withMakerKeys } from "@/server/provider-keys";
 // server's process, beside the cut-out's and apart from the paid queue's
 // worker: a mount is free and local, so it holds no paid place, and it runs as
 // its studio, not as the person who bought the setting, who may have left.
-// One at a time, in the place a studio's mount takes (mount-guards), so a
-// click always finds one free.
+// One at a time, in the place a studio's mount takes (mount-guards), so it
+// never holds more than one of the server's two.
 //
 // A claimed row is mounted under its lease, renewed on a timer. A failure is
 // tried once more, an expired lease is put back by the sweep, and a row this

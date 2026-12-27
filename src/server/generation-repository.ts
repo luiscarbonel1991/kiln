@@ -221,8 +221,9 @@ async function savedPhoto(
 // Why a composed frame of this project cannot have its setting yet, or null
 // when its product's saved photo has the cut-out a mount takes, its mask with
 // it: what cannot be cut out at all in the dial's own words, else the free step
-// that comes first. It holds no lock on the cut-out: a photo replaced a
-// moment later leaves a setting that waits for the new one.
+// that comes first. It holds no lock on the cut-out: when the photo is
+// replaced a moment later Kiln does not mount the setting; the maker does,
+// once the new photo is cut out.
 async function cutoutRefusal(
   maker: MakerRef,
   projectId: string,
