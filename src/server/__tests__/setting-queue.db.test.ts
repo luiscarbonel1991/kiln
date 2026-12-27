@@ -1,5 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
+import {
+  cutPhoto,
+  type Outcome,
+  outcome,
+  seenWaiting,
+  whileHeld,
+} from "@/server/__tests__/fixtures/mount-tasks";
+import {
+  savedPlan,
+  saveRealism,
+  withRealism,
+} from "@/server/__tests__/fixtures/realism-project";
 import {
   closeSettingStudio,
   type MARKER_ASK,
@@ -37,6 +48,16 @@ vi.mock("@/server/generation-worker", async (original) => ({
     idle: async () => {},
   }),
 }));
+// Cut-outs can be switched off on this Kiln.
+const cutouts = vi.hoisted(() => ({ off: false }));
+vi.mock("@/server/cutout/mode", async (original) => {
+  const real = await original<typeof import("@/server/cutout/mode")>();
+  return {
+    ...real,
+    cutoutMode: () => (cutouts.off ? "off" : real.cutoutMode()),
+    currentSegmenterId: () => (cutouts.off ? null : real.currentSegmenterId()),
+  };
+});
 
 const MODE = "setting-queue-test";
 const enabled =
@@ -170,6 +191,7 @@ describe.skipIf(!enabled)(
       it("every composed frame's price equals what the queue reserves", async () => {
         const { projectId } = await fresh();
         await saveRealism(projectId, { project: "composed" });
+        await cutPhoto(a, projectId);
         // One frame on a cheap model that may move to a dearer one: its most
         // is the dearer one's.
         await routed([NANO, GPT]);
@@ -511,6 +533,211 @@ describe.skipIf(!enabled)(
           }),
         ).toMatchObject({ status: "done", marker });
       });
+    });
+
+    describe("a composed frame's setting waits for the photo's cut-out", () => {
+      const FIRST =
+        "Cut out your product's photo first, on its page; it is free.";
+      const inUse = { destinationId: "etsy", slotKey: "in-use" };
+      const composed = async (studio: Studio = a) => {
+        const made = await fresh(studio);
+        await saveRealism(made.projectId, {
+          frames: { "etsy.hero": "composed" },
+        });
+        return made;
+      };
+      // Refused whoever asks (its button, an old tab, a member), with nothing
+      // queued and nothing reserved.
+      const refused = async (
+        projectId: string,
+        refusal: { reason?: string; message: string },
+        studio: Studio = a,
+      ) => {
+        const before = await repo.budget(studio.makerId);
+        for (const person of [studio.ana, studio.bob]) {
+          await expect(
+            make(studio, projectId, hero, 10_000_000, person),
+          ).rejects.toMatchObject({ name: "QueueRefusal", ...refusal });
+        }
+        await expect(
+          repo.enqueueBatch({
+            makerId: studio.makerId,
+            projectId,
+            mode: MODE as "live",
+            model: "openai gpt-image-2 medium 2K",
+            jobs: [
+              {
+                cardId: "setting:etsy.hero",
+                request: settingRequest() as never,
+                estimateMicros: 70_000,
+              },
+            ],
+          }),
+        ).rejects.toMatchObject({ name: "QueueRefusal", ...refusal });
+        expect(await jobsOf(projectId)).toEqual([]);
+        expect(await db.generationBatch.count({ where: { projectId } })).toBe(
+          0,
+        );
+        expect(await repo.budget(studio.makerId)).toEqual(before);
+      };
+      const NEEDS = { reason: "needs-cutout", message: FIRST };
+
+      it.each([
+        ["never cut out", null],
+        ["waiting to be cut out", { status: "queued" }],
+        ["being cut out", { status: "running" }],
+        ["that could not be cut out", { status: "failed", error: "photo" }],
+        [
+          "cut out by a segmenter this Kiln does not run",
+          { segmenter: "birefnet-lite@de15b22" },
+        ],
+        [
+          "replaced since it was cut out",
+          { photoUrl: "https://stub.local/plaque-before.png" },
+        ],
+      ] as const)(
+        "refused, with nothing queued, for a photo %s",
+        async (_photo, cutout) => {
+          const { projectId } = await composed();
+          if (cutout) await cutPhoto(a, projectId, cutout);
+          await refused(projectId, NEEDS);
+        },
+      );
+
+      it("once the photo is cut out it is queued, and a photo replaced since is asked for again", async () => {
+        const { product, projectId } = await composed();
+        await cutPhoto(a, projectId);
+        expect((await make(a, projectId)).queued).toBe(1);
+        expect((await jobsOf(projectId)).map((j) => j.cardId)).toEqual([
+          "setting:etsy.hero",
+        ]);
+
+        const other = await composed();
+        await cutPhoto(a, other.projectId);
+        await settingProduct(a, other.product.sku, {
+          source: {
+            kind: "photo",
+            assetUrl: "https://stub.local/plaque-after.png",
+          },
+        });
+        await refused(other.projectId, NEEDS);
+        expect(product.id).not.toBe(other.product.id);
+      });
+
+      it("another studio's cut-out does not count", async () => {
+        const { projectId } = await composed(a);
+        const theirs = await composed(b);
+        // The other studio cut out its own photo, at the same address, and a
+        // row of theirs stands on this studio's product.
+        await cutPhoto(b, theirs.projectId);
+        const mine = await db.projectProduct.findFirstOrThrow({
+          where: { projectId },
+          select: { productId: true },
+        });
+        await cutPhoto(b, theirs.projectId, { productId: mine.productId });
+        await refused(projectId, NEEDS);
+        // Theirs is theirs: their setting is queued.
+        expect((await make(b, theirs.projectId)).queued).toBe(1);
+      });
+
+      it("a generated frame's setting asks for no cut-out", async () => {
+        const { projectId } = await composed();
+        expect((await make(a, projectId, inUse)).queued).toBe(1);
+        expect((await jobsOf(projectId)).map((j) => j.cardId)).toEqual([
+          "setting:etsy.in-use",
+        ]);
+      });
+
+      it("one composed frame that waits holds its whole batch back", async () => {
+        const { projectId } = await composed();
+        await expect(
+          repo.enqueueBatch({
+            makerId: a.makerId,
+            projectId,
+            mode: MODE as "live",
+            model: "openai gpt-image-2 medium 2K",
+            jobs: ["setting:etsy.in-use", "setting:etsy.hero"].map(
+              (cardId) => ({
+                cardId,
+                request: settingRequest() as never,
+                estimateMicros: 70_000,
+              }),
+            ),
+          }),
+        ).rejects.toMatchObject(NEEDS);
+        expect(await jobsOf(projectId)).toEqual([]);
+      });
+
+      it("with cut-outs off it says so, and does not ask for one", async () => {
+        const { projectId } = await composed();
+        await cutPhoto(a, projectId);
+        cutouts.off = true;
+        try {
+          await refused(projectId, {
+            message:
+              "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.",
+          });
+          // A frame the model draws still gets its setting.
+          expect((await make(a, projectId, inUse)).queued).toBe(1);
+        } finally {
+          cutouts.off = false;
+        }
+      });
+
+      it("a product with no photo says so, and does not ask for a cut-out", async () => {
+        const { product, projectId } = await composed();
+        await settingProduct(a, product.sku, { source: { kind: "form" } });
+        await refused(projectId, {
+          message:
+            "Composed needs a product made from a photo; this one has none.",
+        });
+      });
+
+      it.each([
+        ["Composed", "generated", "composed"],
+        ["Generated", "composed", "generated"],
+      ] as const)(
+        "a dial turned to %s while the queue waits for the project's row decides",
+        { timeout: 30_000 },
+        async (_label, from, to) => {
+          const { projectId } = await fresh();
+          await saveRealism(projectId, { frames: { "etsy.hero": from } });
+          const turned = withRealism(await savedPlan(projectId), {
+            frames: { "etsy.hero": to },
+          });
+          let asked: Promise<Outcome<{ queued: number }>> | undefined;
+          // The dial holds the project's row, its change not yet committed.
+          await whileHeld(
+            async (tx) => {
+              await tx.$queryRaw`
+                SELECT "id" FROM "Project"
+                WHERE "id" = ${projectId} FOR UPDATE`;
+              await tx.project.update({
+                where: { id: projectId },
+                data: { plan: turned as unknown as object },
+              });
+            },
+            async (held) => {
+              asked = outcome(
+                batch(projectId, "setting:etsy.hero", settingRequest()),
+              );
+              await seenWaiting(
+                held.pid,
+                /FROM "Project"[\s\S]*FOR UPDATE/,
+                asked,
+              );
+              await held.release();
+            },
+          );
+          if (to === "composed") {
+            expect(await asked).toMatchObject({ error: NEEDS });
+            expect(await jobsOf(projectId)).toEqual([]);
+          } else {
+            expect(await asked).toMatchObject({ value: { queued: 1 } });
+            expect(await jobsOf(projectId)).toHaveLength(1);
+          }
+        },
+      );
     });
 
     describe("enqueueSetting", () => {

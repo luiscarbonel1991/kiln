@@ -12,6 +12,7 @@ import {
   lineArtDrawing,
 } from "@/server/__tests__/fixtures/line-art-design";
 import { mountRecord } from "@/server/__tests__/fixtures/mount-project";
+import { cutPhoto } from "@/server/__tests__/fixtures/mount-tasks";
 import BEFORE from "@/server/__tests__/fixtures/realism-before.json";
 import {
   savedPlan,
@@ -503,6 +504,7 @@ describe.skipIf(!enabled)(
 
       it("a setting, a video, a version and a design's drawing still queue in a composed project", async () => {
         const projectId = await fresh({ project: "composed" });
+        await cutPhoto(a, projectId);
         const hero = { destinationId: "etsy", slotKey: "hero" };
         const { maxMicros } = await queue.estimateSetting(ana(), {
           projectId,
@@ -543,6 +545,7 @@ describe.skipIf(!enabled)(
 
       it("the cap refuses with the same words", async () => {
         const projectId = await fresh({ frames: { "etsy.hero": "composed" } });
+        await cutPhoto(a, projectId);
         await db.maker.update({
           where: { id: a.makerId },
           data: { monthlyCapCents: 0 },

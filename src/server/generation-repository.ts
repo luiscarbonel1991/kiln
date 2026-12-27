@@ -21,13 +21,16 @@ import {
   sameModel,
 } from "@/domain/model-routing";
 import {
+  composedCardIds,
   generableCardIds,
   ProjectPlan,
   parseSettingCardId,
   type SlotRef,
   settingRefusal,
+  slotCardId,
   takeRefusal,
 } from "@/domain/plan";
+import { ProductSource } from "@/domain/product";
 import type { CardSpend } from "@/domain/project-cost";
 import { readTakeCheck, type TakeCheck } from "@/domain/qc";
 import {
@@ -39,10 +42,13 @@ import {
   readableFailure,
 } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
+import { CUT_OUT_FIRST } from "@/lib/cutout-words";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import { failureForReader } from "@/lib/provider-key-words";
+import { composedBar } from "@/lib/realism-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
 import { noteBatchEnd } from "@/server/batch-end";
+import { currentSegmenterId } from "@/server/cutout/mode";
 import type { MakerRef } from "@/server/maker-repository";
 import { mountsOf } from "@/server/mount-records";
 import { memberAsk } from "@/server/studio-owner";
@@ -66,6 +72,7 @@ export class QueueRefusal extends Error {
       | "already-queued"
       | "not-in-plan"
       | "needs-scene"
+      | "needs-cutout"
       | "model"
       | "provider",
     message: string,
@@ -188,6 +195,46 @@ export async function budget(makerId: string): Promise<Budget> {
   };
 }
 
+// Why a composed frame of this project cannot have its setting yet, or null
+// when its product's saved photo is cut out by the segmenter this Kiln runs:
+// what cannot be cut out at all in the dial's own words, else the free step
+// that comes first. It holds no lock on the cut-out: a photo replaced a
+// moment later leaves a setting that waits for the new one.
+async function cutoutRefusal(
+  maker: MakerRef,
+  projectId: string,
+  tx: Tx,
+): Promise<string | null> {
+  const link = await tx.projectProduct.findFirst({
+    where: { projectId, product: { makerId: maker.id } },
+    orderBy: { position: "asc" },
+    select: { product: { select: { id: true, source: true } } },
+  });
+  const source = ProductSource.safeParse(link?.product.source);
+  const photoUrl =
+    source.success && source.data.kind === "photo"
+      ? source.data.assetUrl
+      : null;
+  const segmenter = currentSegmenterId();
+  const bar = composedBar({
+    place: true,
+    photo: photoUrl !== null,
+    cutouts: segmenter !== null,
+  });
+  if (bar || !link || !photoUrl || !segmenter) return bar ?? CUT_OUT_FIRST;
+  const cutout = await tx.photoCutout.findFirst({
+    where: {
+      makerId: maker.id,
+      productId: link.product.id,
+      photoUrl,
+      segmenter,
+      status: "done",
+    },
+    select: { id: true },
+  });
+  return cutout ? null : CUT_OUT_FIRST;
+}
+
 // Queue an approved batch. The maker row is locked for the whole check-and-
 // insert, so concurrent enqueues (two tabs, the board and an editor) are
 // serialized: one cap check sees the other's reservation, and a card already
@@ -250,6 +297,17 @@ export async function enqueueBatch(input: {
       for (const ref of settings) {
         const refusal = settingRefusal(plan.data, ref);
         if (refusal) throw new QueueRefusal("not-in-plan", refusal);
+      }
+      // A composed frame's setting is sold only for the maker's own photo to
+      // be laid on: read here, under the project's lock, whoever asks.
+      const composed = new Set(composedCardIds(plan.data));
+      if (
+        settings.some((ref) =>
+          composed.has(slotCardId(ref.destinationId, ref.slotKey)),
+        )
+      ) {
+        const refusal = await cutoutRefusal({ id: makerId }, projectId, tx);
+        if (refusal) throw new QueueRefusal("needs-cutout", refusal);
       }
     }
     const frames = input.jobs.filter((j) => j.request.kind !== "setting");
