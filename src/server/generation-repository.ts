@@ -49,8 +49,10 @@ import { composedBar } from "@/lib/realism-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
 import { noteBatchEnd } from "@/server/batch-end";
 import { currentSegmenterId } from "@/server/cutout/mode";
+import { isLockTrouble } from "@/server/lock-trouble";
 import type { MakerRef } from "@/server/maker-repository";
 import { mountsOf } from "@/server/mount-records";
+import { holdProject, queueMount } from "@/server/mount-task-repository";
 import { memberAsk } from "@/server/studio-owner";
 
 // Persistence for the background generation queue. Every closing write on a
@@ -536,10 +538,18 @@ export async function recordCost(
     WHERE "id" = ${id}`;
 }
 
+// How many times a setting that leaves a mount waiting is landed with it
+// before it lands alone.
+const LANDING_TRIES = 3;
+
 // Finish a job and put its output on the card, in one transaction (job, then
 // card; never the project row, so it cannot deadlock with an autosave), with
 // what Kiln read in it, so a take never shows before its check. false = the
 // lease was lost and nothing was written.
+// One landing does hold the project: a setting that asks for its mount and
+// whose marker was found leaves that mount waiting in the same transaction.
+// The new row's key locks the project, so the project comes first, then the
+// job, then the row: the order a deletion takes them in.
 export async function completeJob(
   id: string,
   token: string,
@@ -550,7 +560,7 @@ export async function completeJob(
   // A setting's marker record. A setting writes no card: it is never a take.
   marker?: SceneMarker,
 ): Promise<boolean> {
-  const batchId = await db.$transaction(async (tx) => {
+  const close = async (tx: Tx): Promise<string | null | false> => {
     // The latest setting is the one that ended last: by the database's clock,
     // never this server's.
     const [{ at: finishedAt }] = await tx.$queryRaw<{ at: Date }[]>`
@@ -582,7 +592,56 @@ export async function completeJob(
       });
     }
     return job.batchId;
-  });
+  };
+
+  // The setting is paid for: a lock is never what loses it. Refused by one,
+  // it is landed again, and in the end alone, as any other job, for the
+  // maker to mount.
+  const land = async (): Promise<string | null | false> => {
+    const setting =
+      marker?.status === "found"
+        ? await db.generationJob.findFirst({
+            where: { id, leaseToken: token },
+            select: {
+              id: true,
+              makerId: true,
+              projectId: true,
+              cardId: true,
+              batchId: true,
+              mode: true,
+              request: true,
+            },
+          })
+        : null;
+    const asks =
+      SettingGenerationRequest.safeParse(setting?.request).data?.mount === true;
+    const projectId = setting?.projectId;
+    if (!setting || !asks || !projectId) return db.$transaction(close);
+    const job = { ...setting, projectId };
+    for (let tries = 0; tries < LANDING_TRIES; tries++) {
+      try {
+        return await db.$transaction(async (tx) => {
+          const held = await holdProject(tx, job);
+          const closed = await close(tx);
+          if (held && closed !== false) await queueMount(tx, job);
+          return closed;
+        });
+      } catch (error) {
+        if (!isLockTrouble(error)) throw error;
+        // The commit may have gone through and only its answer been lost.
+        const row = await db.generationJob.findUnique({
+          where: { id },
+          select: { status: true, outputUrl: true },
+        });
+        if (row?.status === "done" && row.outputUrl === outputUrl) {
+          return job.batchId;
+        }
+      }
+    }
+    return db.$transaction(close);
+  };
+
+  const batchId = await land();
   if (batchId === false) return false;
   await noteBatchEnd(batchId);
   return true;
