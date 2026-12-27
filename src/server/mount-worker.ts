@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { hasDatabase } from "@/lib/db";
 import { providerMode } from "@/providers/mode";
+import { mountTurn, onCutoutDone, onMountAsked } from "@/server/local-turns";
 import {
   mountingMakers,
   onMountGuardFree,
@@ -54,6 +55,9 @@ export interface MountLoopDeps {
   takeMountGuard: typeof takeMountGuard;
   mountingMakers: typeof mountingMakers;
   serverFull: typeof serverFull;
+  // The turn between a mount and a cut-out (local-turns); null while a
+  // cut-out has it. Without it a mount waits for no one.
+  turn?: typeof mountTurn;
   log(message: string, error?: unknown): void;
 }
 
@@ -152,13 +156,18 @@ export function createMountLoop(deps: MountLoopDeps): MountLoop {
     }
   };
 
-  function start(row: ClaimedMount, release: () => void): void {
+  function start(
+    row: ClaimedMount,
+    release: () => void,
+    letTurnGo: (left: "none" | "more") => void,
+  ): void {
     const mount = mountOne(deps, row);
     current = mount;
     void (deps.asMaker ? deps.asMaker(row, mount.run) : mount.run())
       .catch((error) => deps.log("a mount could not be run", error))
       .finally(() => {
         current = null;
+        letTurnGo("more");
         release();
         void pump();
         settleIdle();
@@ -176,22 +185,37 @@ export function createMountLoop(deps: MountLoopDeps): MountLoop {
     try {
       do {
         again = false;
-        if (stopped || current || deps.serverFull()) break;
-        const row = await deps.claimMount(
-          deps.mode,
-          deps.leaseSec,
-          deps.mountingMakers(),
-        );
-        if (!row) continue;
-        const place = stopped ? "stopped" : deps.takeMountGuard(row.makerId);
-        if (typeof place === "string") {
-          // Someone clicked between the claim and this: the row waits on, and
-          // another studio's may go.
-          await deps.giveBackMount(row.id, row.leaseToken);
-          again = true;
-          continue;
+        if (current) break;
+        // Taken before the claim: a mount that waits for a cut-out stays in
+        // the queue, untouched. The cut-out's end wakes this loop.
+        const letTurnGo = deps.turn ? deps.turn() : () => {};
+        if (!letTurnGo) break;
+        // Nothing found, nothing that can run or a claim that fails: none of
+        // them holds a cut-out back, nor does a loop that was stopped.
+        let left: "none" | "more" = "none";
+        let started = false;
+        try {
+          if (stopped || deps.serverFull()) break;
+          const row = await deps.claimMount(
+            deps.mode,
+            deps.leaseSec,
+            deps.mountingMakers(),
+          );
+          if (!row) continue;
+          const place = stopped ? "stopped" : deps.takeMountGuard(row.makerId);
+          if (typeof place === "string") {
+            // Someone clicked between the claim and this: the row waits on,
+            // and another studio's may go.
+            await deps.giveBackMount(row.id, row.leaseToken);
+            left = "more";
+            again = true;
+            continue;
+          }
+          start(row, place, letTurnGo);
+          started = true;
+        } finally {
+          if (!started) letTurnGo(left);
         }
-        start(row, place);
       } while (again);
     } catch (error) {
       deps.log("the mount loop could not claim", error);
@@ -267,6 +291,7 @@ export function ensureMountWorker(): MountLoop | null {
       takeMountGuard,
       mountingMakers,
       serverFull,
+      turn: mountTurn,
       log: (message, error) =>
         console.warn(`[kiln mount] ${message}`, error ?? ""),
     });
@@ -275,6 +300,8 @@ export function ensureMountWorker(): MountLoop | null {
     // A row passed over because its studio was mounting does not wait for
     // the sweep.
     onMountGuardFree(() => loop.wake());
+    onMountAsked(() => loop.wake());
+    onCutoutDone(() => loop.wake());
     // Wired once per process: the loop of that moment answers.
     if (!globalForLoop.kilnMountWorkerStopWired) {
       globalForLoop.kilnMountWorkerStopWired = true;
