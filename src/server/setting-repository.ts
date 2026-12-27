@@ -74,9 +74,10 @@ export async function settingOf(
   maker: MakerRef,
   projectId: string,
   ref: SlotRef,
+  client?: Prisma.TransactionClient,
 ): Promise<FrameSetting | null> {
   assertDatabaseUrl();
-  const job = await latestFinished(maker, projectId, ref);
+  const job = await latestFinished(maker, projectId, ref, client);
   const request = SettingGenerationRequest.safeParse(job?.request);
   if (!job?.outputUrl || !request.success) return null;
   const answered = Answered.safeParse(job.usage);

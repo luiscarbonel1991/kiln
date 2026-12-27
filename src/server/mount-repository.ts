@@ -3,13 +3,21 @@ import { z } from "zod";
 import {
   COMPOSER_ID,
   COVERING_FILL_BELOW,
+  FIRST_CHOICES,
   type MountChoices,
   type MountRecord,
   markerRefusal,
   OVERHANG,
   readMountRecord,
 } from "@/domain/mount";
-import { type SlotRef, settingRefusal, slotCardId } from "@/domain/plan";
+import {
+  frameRealism,
+  parseSlotCardId,
+  type Realism,
+  type SlotRef,
+  settingRefusal,
+  slotCardId,
+} from "@/domain/plan";
 import { type Dimensions, Unit } from "@/domain/product";
 import { ACTIVE_JOB_STATUSES } from "@/domain/queue";
 import type { SceneMarker } from "@/domain/scene-marker";
@@ -31,14 +39,21 @@ import { targetSize } from "@/server/deliver/frames";
 import type { MakerRef } from "@/server/maker-repository";
 import { composeOnSetting } from "@/server/mount/compose";
 import { takeMountGuard } from "@/server/mount-guards";
+import { mountSkip } from "@/server/mount-skip";
+import {
+  type ClaimedMount,
+  closeMount,
+  type MountSkip,
+  skipMount,
+} from "@/server/mount-task-repository";
 import { loadProjectBoard } from "@/server/project-repository";
 import { type FrameSetting, settingOf } from "@/server/setting-repository";
 
-// A person's mount: the product's own photo laid on the frame's latest
-// setting, written as the frame's take. Free and local: no job, no key, no
-// spend. Everything is read under the maker before anything is fetched; the
-// fetches and the pixel work hold no transaction; only the final write locks
-// the project's row.
+// The product's own photo laid on the frame's latest setting, written as the
+// frame's take: for a person who asks, and for a setting that asked for it
+// when it was bought. Free and local: no job, no key, no spend. Everything is
+// read under the maker before anything is fetched; the fetches and the pixel
+// work hold no transaction; only the final write locks the project's row.
 
 // Why a mount was refused or failed, in the maker's words.
 export class MountRefusal extends Error {
@@ -97,9 +112,11 @@ async function storeComposite(
   store: typeof storeAsset,
   bytes: Uint8Array,
   limitMs: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   let last: unknown;
   for (let i = 0; i < STORE_ATTEMPTS; i++) {
+    signal?.throwIfAborted();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
@@ -142,7 +159,7 @@ export async function mountProduct(
   if (release === "studio") throw new MountRefusal(MOUNT_STUDIO_BUSY);
   if (release === "server") throw new MountRefusal(MOUNT_SERVER_BUSY);
   try {
-    const ready = await prepare(maker, projectId, ref);
+    const ready = orRefuse(await readFrame(maker, projectId, ref));
     let take: ComposedTake;
     try {
       take = await composeTake(ready, choices, deps);
@@ -151,11 +168,9 @@ export async function mountProduct(
     }
     try {
       await db.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT "id" FROM "Project"
-          WHERE "id" = ${projectId} AND "makerId" = ${maker.id}
-          FOR UPDATE`;
-        if (locked.length === 0) throw new MountRefusal("project not found");
+        if (!(await lockProject(maker, projectId, tx))) {
+          throw new MountRefusal("project not found");
+        }
         if (await inQueue(maker, ready, tx)) {
           throw new MountRefusal(MOUNT_IN_QUEUE);
         }
@@ -169,6 +184,107 @@ export async function mountProduct(
   } finally {
     release();
   }
+}
+
+// How a mount Kiln owed ended. "lost": the row is another claim's, or went
+// with its project, and nothing was written.
+export type MountOutcome =
+  | { kind: "mounted"; outputUrl: string }
+  | { kind: "skipped"; code: MountSkip }
+  | { kind: "lost" };
+
+class MountLost extends Error {}
+
+// Kiln's own mount, on a setting that asked for one: the same take a click
+// makes, with the first choices, for review as any other. It gives way to
+// whatever the maker did meanwhile, asked before anything is fetched and
+// again under the project's lock, right before the take is written; the row
+// ends in that same transaction, so a claim that was lost writes nothing.
+// What throws is the caller's to try again, with the row still held. The
+// studio's place (mount-guards) is the caller's to take.
+export async function mountWaitingSetting(
+  maker: MakerRef,
+  task: ClaimedMount,
+  deps: MountDeps & { signal?: AbortSignal } = {},
+): Promise<MountOutcome> {
+  assertDatabaseUrl();
+  const skipped = async (code: MountSkip): Promise<MountOutcome> =>
+    (await skipMount(task.id, task.leaseToken, code))
+      ? { kind: "skipped", code }
+      : { kind: "lost" };
+
+  const ref = parseSlotCardId(task.cardId);
+  if (!ref) return skipped("off");
+  const frame = await readFrame(maker, task.projectId, ref);
+  if (!frame) return { kind: "lost" };
+  const before = await skipOf(maker, task, frame);
+  if (before) return skipped(before);
+  // With nothing to skip for, only a marker that no longer reads is left.
+  const { ready } = frame;
+  if (!ready) return skipped("refused");
+
+  const take = await composeTake(ready, FIRST_CHOICES, deps);
+  deps.signal?.throwIfAborted();
+  try {
+    const changed = await db.$transaction(async (tx) => {
+      if (!(await lockProject(maker, task.projectId, tx)))
+        throw new MountLost();
+      const now = await readFrame(maker, task.projectId, ref, tx);
+      if (!now) throw new MountLost();
+      const code = await skipOf(maker, task, now, tx);
+      if (code) return code;
+      await writeTake(maker, ready, take, tx);
+      if (!(await closeMount(tx, task.id, task.leaseToken))) {
+        throw new MountLost();
+      }
+      return null;
+    });
+    if (changed) return skipped(changed);
+  } catch (error) {
+    if (error instanceof MountLost) return { kind: "lost" };
+    throw error;
+  }
+  return { kind: "mounted", outputUrl: take.outputUrl };
+}
+
+async function skipOf(
+  maker: MakerRef,
+  task: ClaimedMount,
+  frame: FrameNow,
+  client: Prisma.TransactionClient = db,
+): Promise<MountSkip | null> {
+  const mounts = await client.productMount.count({
+    where: {
+      makerId: maker.id,
+      projectId: task.projectId,
+      settingJobId: task.settingJobId,
+    },
+  });
+  return mountSkip({
+    off: frame.off,
+    realism: frame.realism,
+    settingJobId: task.settingJobId,
+    latestSettingId: frame.setting?.jobId ?? null,
+    mounted: mounts > 0,
+    approved: frame.approved,
+    cutoutDone: frame.cutoutDone,
+    refusal: frame.refusal === "none" ? null : frame.refusal,
+    busy: frame.busy,
+  });
+}
+
+// Held until the take is written: approvals, the dial and deliveries take it
+// too. false = gone, or another studio's.
+async function lockProject(
+  maker: MakerRef,
+  projectId: string,
+  tx: Prisma.TransactionClient,
+): Promise<boolean> {
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Project"
+    WHERE "id" = ${projectId} AND "makerId" = ${maker.id}
+    FOR UPDATE`;
+  return locked.length === 1;
 }
 
 // What a mount lays on what, read under the maker before anything is fetched.
@@ -204,86 +320,131 @@ async function inQueue(
   return active > 0;
 }
 
-// Reads the frame, its product, cut-out and setting, or refuses in the
-// maker's words.
-async function prepare(
+// The frame as the board has it now, with what a mount needs: facts alone.
+// A click turns them into its refusals (orRefuse), Kiln's own mount into a
+// reason to leave the frame as it is (skipOf).
+interface FrameNow {
+  // Switched off, or no longer in the plan.
+  off: boolean;
+  realism: Realism | null;
+  // Why the frame has no setting of its own, in the maker's words.
+  settingBar: string | null;
+  // The product is made from a photo.
+  photo: boolean;
+  // This Kiln cuts photos out.
+  cutouts: boolean;
+  cutoutDone: boolean;
+  // The latest finished one.
+  setting: FrameSetting | null;
+  // Why its marker cannot take the photo ("none": there is no marker).
+  refusal: ReturnType<typeof mountRefusal>;
+  // The take on show is approved or delivered.
+  approved: boolean;
+  busy: boolean;
+  // All a mount lays on what, once it is all there, whatever refuses it.
+  ready: ReadyMount | null;
+}
+
+// null = no such project in this studio.
+async function readFrame(
   maker: MakerRef,
   projectId: string,
   ref: SlotRef,
-): Promise<ReadyMount> {
-  const loaded = await loadProjectBoard(maker, projectId);
-  if (!loaded) throw new MountRefusal("project not found");
+  client: Prisma.TransactionClient = db,
+): Promise<FrameNow | null> {
+  const loaded = await loadProjectBoard(maker, projectId, client);
+  if (!loaded) return null;
   const { board, product, version } = loaded;
-  if (product?.source.kind !== "photo") {
+  const { plan } = board;
+  const slot = plan?.destinations
+    .find((d) => d.destinationId === ref.destinationId)
+    ?.slots.find((s) => s.key === ref.slotKey);
+  const cardId = slotCardId(ref.destinationId, ref.slotKey);
+  const shown = board.cards.find((c) => c.id === cardId)?.outputs[0];
+  const photoUrl =
+    product?.source.kind === "photo" ? product.source.assetUrl : null;
+  const current =
+    product && photoUrl
+      ? await currentCutout(maker, product.id, photoUrl, client)
+      : null;
+  const cutout =
+    current?.row?.status === "done" && current.row.maskUrl
+      ? {
+          id: current.row.id,
+          segmenter: current.row.segmenter,
+          maskUrl: current.row.maskUrl,
+        }
+      : null;
+  const setting = await settingOf(maker, projectId, ref, client);
+  const marker = setting?.marker ?? null;
+  const found = marker?.status === "found" ? marker.found : undefined;
+  const size = product ? mountSize(product, version) : null;
+  const job = setting
+    ? await client.generationJob.findFirst({
+        where: { id: setting.jobId, makerId: maker.id },
+        select: { actualMicros: true },
+      })
+    : null;
+  const destination = DESTINATIONS.find((d) => d.id === ref.destinationId);
+  return {
+    off: !slot || slot.off === true,
+    realism: plan && slot ? frameRealism(plan, slot) : null,
+    settingBar: plan
+      ? settingRefusal(plan, ref)
+      : "Only a frame set in a place has a setting of its own.",
+    photo: photoUrl !== null,
+    cutouts: current !== null,
+    cutoutDone: cutout !== null,
+    setting,
+    refusal: marker && found && size ? mountRefusal(marker, size) : "none",
+    approved: shown !== undefined && shown === slot?.approvedOutput,
+    busy: await inQueue(maker, { projectId, cardId }, client),
+    ready:
+      setting && marker && found && cutout && photoUrl && size
+        ? {
+            projectId,
+            cardId,
+            setting,
+            settingMicros: job?.actualMicros ?? null,
+            marker,
+            found,
+            cutout,
+            photoUrl,
+            product: { hash: version?.hash ?? null, size },
+            canvas: targetSize(slot?.aspect, destination ?? { formats: [] }),
+          }
+        : null,
+  };
+}
+
+// A click's refusals, in the maker's words: the first that holds.
+function orRefuse(frame: FrameNow | null): ReadyMount {
+  if (!frame) throw new MountRefusal("project not found");
+  if (!frame.photo) {
     throw new MountRefusal("Only a product made from a photo can be mounted.");
   }
-  const photoUrl = product.source.assetUrl;
-  const refusal = board.plan
-    ? settingRefusal(board.plan, ref)
-    : "Only a frame set in a place has a setting of its own.";
-  if (refusal) throw new MountRefusal(refusal);
-  const current = await currentCutout(maker, product.id, photoUrl);
-  if (!current) throw new MountRefusal(CUTOUTS_OFF);
-
-  const setting = await settingOf(maker, projectId, ref);
-  if (!setting) {
+  if (frame.settingBar) throw new MountRefusal(frame.settingBar);
+  if (!frame.cutouts) throw new MountRefusal(CUTOUTS_OFF);
+  if (!frame.setting) {
     throw new MountRefusal("This frame has no setting to mount on.");
   }
-  const marker = setting.marker;
-  const found = marker?.status === "found" ? marker.found : undefined;
-  const size = mountSize(product, version);
-  const refused = marker ? mountRefusal(marker, size) : "none";
-  if (!marker || !found || refused === "none") {
+  if (frame.refusal === "none") {
     throw new MountRefusal(
       "Kiln has no marker to mount on: make another setting.",
     );
   }
-  const cutout = current.row;
-  if (cutout?.status !== "done" || !cutout.maskUrl) {
-    throw new MountRefusal(CUT_OUT_FIRST);
-  }
-  const cardId = slotCardId(ref.destinationId, ref.slotKey);
-  if (await inQueue(maker, { projectId, cardId })) {
-    throw new MountRefusal(MOUNT_IN_QUEUE);
-  }
-
-  const asked = marker.asked.size;
-  if (refused === "size") {
-    throw new MountRefusal(MOUNT_SIZE_CHANGED);
-  }
-  if (refused === "angle") {
-    throw new MountRefusal(MOUNT_ANGLE);
-  }
-  if (refused === "shape") {
+  const { ready } = frame;
+  if (!ready) throw new MountRefusal(CUT_OUT_FIRST);
+  if (frame.busy) throw new MountRefusal(MOUNT_IN_QUEUE);
+  if (frame.refusal === "size") throw new MountRefusal(MOUNT_SIZE_CHANGED);
+  if (frame.refusal === "angle") throw new MountRefusal(MOUNT_ANGLE);
+  if (frame.refusal === "shape") {
+    const asked = ready.marker.asked.size;
     throw new MountRefusal(
       mountShapeWords(`${asked.w} x ${asked.h} ${asked.unit}`),
     );
   }
-
-  const job = await db.generationJob.findFirst({
-    where: { id: setting.jobId, makerId: maker.id },
-    select: { actualMicros: true },
-  });
-  const slot = board.plan?.destinations
-    .find((d) => d.destinationId === ref.destinationId)
-    ?.slots.find((s) => s.key === ref.slotKey);
-  const destination = DESTINATIONS.find((d) => d.id === ref.destinationId);
-  return {
-    projectId,
-    cardId,
-    setting,
-    settingMicros: job?.actualMicros ?? null,
-    marker,
-    found,
-    cutout: {
-      id: cutout.id,
-      segmenter: cutout.segmenter,
-      maskUrl: cutout.maskUrl,
-    },
-    photoUrl,
-    product: { hash: version?.hash ?? null, size },
-    canvas: targetSize(slot?.aspect, destination ?? { formats: [] }),
-  };
+  return ready;
 }
 
 interface ComposedTake {
@@ -291,12 +452,14 @@ interface ComposedTake {
   record: MountRecord;
 }
 
-// The fetches and the pixel work, holding nothing, up to the stored take.
+// The fetches and the pixel work, holding nothing, up to the stored take. Told
+// to stop, it does between two pieces: at most the one in hand is finished.
 async function composeTake(
   ready: ReadyMount,
   sent: MountChoices,
-  deps: MountDeps,
+  deps: MountDeps & { signal?: AbortSignal },
 ): Promise<ComposedTake> {
+  const { signal } = deps;
   const { setting, marker, found, cutout, photoUrl, product, canvas } = ready;
   // Nothing covers a marker the setting shows whole, so "keep what covers"
   // is not offered there; sent anyway, it mounts as nothing in front.
@@ -314,8 +477,10 @@ async function composeTake(
     photoUrl,
     cutout.maskUrl,
   ]) {
+    signal?.throwIfAborted();
     bytes.push(new Uint8Array((await fetch(url)).bytes));
   }
+  signal?.throwIfAborted();
   const [settingImage, markerMask, photo, cutoutMask] = bytes;
   const composed = await composeOnSetting(
     {
@@ -362,6 +527,7 @@ async function composeTake(
     deps.storeAsset ?? storeAsset,
     composed.png,
     deps.storeLimitMs ?? STORE_LIMIT_MS,
+    signal,
   );
   return { outputUrl, record };
 }
