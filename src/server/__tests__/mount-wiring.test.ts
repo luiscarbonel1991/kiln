@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { MountOutcome } from "@/server/mount-repository";
 import type { ClaimedMount } from "@/server/mount-task-repository";
 import type { MountLoop } from "@/server/mount-worker";
@@ -140,6 +148,18 @@ describe("the server's mount loop", () => {
   };
   const added = () =>
     process.listeners("SIGTERM").filter((l) => !listeners.includes(l));
+
+  // The server's modules take seconds to load the first time on a busy
+  // machine: here, with a limit of its own, and not in the first case. Each
+  // case still evaluates its own copy.
+  beforeAll(async () => {
+    await import("@/instrumentation");
+    await import("@/server/generation-queue");
+    await import("@/server/cutout-worker");
+    await import("@/server/mount-worker");
+    await import("@/app/actions/frame-setting");
+    vi.resetModules();
+  }, 30_000);
 
   beforeEach(() => {
     vi.useFakeTimers();

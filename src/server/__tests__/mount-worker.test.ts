@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { MakerRef } from "@/server/maker-repository";
 import type { MountOutcome } from "@/server/mount-repository";
 import type { ClaimedMount } from "@/server/mount-task-repository";
@@ -150,6 +158,12 @@ const laid = (d: Awaited<ReturnType<typeof deps>>): Laid[] =>
   d.mountWaitingSetting.mock.calls;
 const ids = (d: Awaited<ReturnType<typeof deps>>) =>
   laid(d).map((call) => call[1].id);
+
+// The loop's modules take seconds to load the first time on a busy machine:
+// here, with a limit of its own, and not in the first case.
+beforeAll(async () => {
+  await import("@/server/mount-worker");
+}, 30_000);
 
 beforeEach(() => {
   vi.useFakeTimers();

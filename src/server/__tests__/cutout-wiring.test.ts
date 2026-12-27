@@ -1,6 +1,14 @@
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   CHILD_ENV,
   childEnvKeys,
@@ -194,6 +202,14 @@ describe("the server's cut-out loop and the processes it starts", () => {
   const closed = () =>
     repository.completeCutout.mock.calls.length +
     repository.failCutout.mock.calls.length;
+
+  // The loop's modules take seconds to load the first time on a busy machine:
+  // here, with a limit of its own, and not in the first case. Each case still
+  // evaluates its own copy.
+  beforeAll(async () => {
+    await import("@/server/cutout-worker");
+    vi.resetModules();
+  }, 30_000);
 
   beforeEach(() => {
     work = workDir();

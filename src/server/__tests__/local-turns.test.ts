@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Segmenter } from "@/server/cutout/segmenter";
 import type { ClaimedCutout } from "@/server/cutout-repository";
 import type { MountOutcome } from "@/server/mount-repository";
@@ -256,6 +264,15 @@ async function server(
 
 const globals = globalThis as Record<string, unknown>;
 let before = new Set<string>();
+
+// The loops' modules take seconds to load the first time on a busy machine:
+// here, with a limit of its own, and not in the first case. Each case still
+// evaluates its own copy.
+beforeAll(async () => {
+  await import("@/server/cutout-worker");
+  await import("@/server/mount-worker");
+  vi.resetModules();
+}, 30_000);
 
 beforeEach(() => {
   vi.useFakeTimers();
