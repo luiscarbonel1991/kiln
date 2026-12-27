@@ -29,6 +29,7 @@ import { currentCutout } from "@/server/cutout-view";
 import { targetSize } from "@/server/deliver/frames";
 import type { MakerRef } from "@/server/maker-repository";
 import { composeOnSetting } from "@/server/mount/compose";
+import { takeMountGuard } from "@/server/mount-guards";
 import { loadProjectBoard } from "@/server/project-repository";
 import { settingOf } from "@/server/setting-repository";
 
@@ -50,13 +51,6 @@ const STORE_ATTEMPTS = 3;
 // Each try at storing the composite: a hung store must not hold the
 // studio's mount and a server slot.
 const STORE_LIMIT_MS = 30_000;
-
-// Each mount holds up to three ImageMagick children for a few seconds: one
-// at a time per studio, two at a time on this server. Both are taken before
-// the first await and given back in `finally`; they hold no data.
-const SERVER_MOUNTS = 2;
-const mounting = new Set<string>();
-let serverMounts = 0;
 
 const VersionSize = z.object({
   dimensions: z.object({
@@ -142,19 +136,14 @@ export async function mountProduct(
   deps: MountDeps = {},
 ): Promise<{ outputUrl: string }> {
   assertDatabaseUrl();
-  if (mounting.has(maker.id)) {
-    throw new MountRefusal(MOUNT_STUDIO_BUSY);
-  }
-  if (serverMounts >= SERVER_MOUNTS) {
-    throw new MountRefusal(MOUNT_SERVER_BUSY);
-  }
-  mounting.add(maker.id);
-  serverMounts++;
+  // Taken before the first await, given back in `finally`.
+  const release = takeMountGuard(maker.id);
+  if (release === "studio") throw new MountRefusal(MOUNT_STUDIO_BUSY);
+  if (release === "server") throw new MountRefusal(MOUNT_SERVER_BUSY);
   try {
     return await mount(maker, projectId, ref, choices, deps);
   } finally {
-    mounting.delete(maker.id);
-    serverMounts--;
+    release();
   }
 }
 
