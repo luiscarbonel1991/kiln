@@ -604,24 +604,41 @@ export async function completeJob(
     return job.batchId;
   };
 
-  // The setting is paid for: a lock is never what loses it. Refused by one,
-  // it is landed again, and in the end alone, as any other job, for the
-  // maker to mount.
+  // Whether it landed already, by a try whose answer was lost.
+  const landed = async (): Promise<boolean> => {
+    const row = await db.generationJob.findUnique({
+      where: { id },
+      select: { status: true, outputUrl: true },
+    });
+    return row?.status === "done" && row.outputUrl === outputUrl;
+  };
+
+  // The setting is paid for and its mount is free: nothing the mount meets
+  // loses the setting. Stopped by a lock, it is landed again with its mount;
+  // by anything else, or by a third lock, it is landed alone, as any other
+  // job, for the maker to mount.
   const land = async (): Promise<string | null | false> => {
+    const unmounted = (error: unknown) =>
+      console.warn("[kiln queue] a setting lands without its mount", error);
     const setting =
       marker?.status === "found"
-        ? await db.generationJob.findFirst({
-            where: { id, leaseToken: token },
-            select: {
-              id: true,
-              makerId: true,
-              projectId: true,
-              cardId: true,
-              batchId: true,
-              mode: true,
-              request: true,
-            },
-          })
+        ? await db.generationJob
+            .findFirst({
+              where: { id, leaseToken: token },
+              select: {
+                id: true,
+                makerId: true,
+                projectId: true,
+                cardId: true,
+                batchId: true,
+                mode: true,
+                request: true,
+              },
+            })
+            .catch((error: unknown) => {
+              unmounted(error);
+              return null;
+            })
         : null;
     const asks =
       SettingGenerationRequest.safeParse(setting?.request).data?.mount === true;
@@ -630,25 +647,24 @@ export async function completeJob(
     const job = { ...setting, projectId };
     for (let tries = 0; tries < LANDING_TRIES; tries++) {
       try {
-        return await db.$transaction(async (tx) => {
+        const closed = await db.$transaction(async (tx) => {
           const held = await holdProject(tx, job);
-          const closed = await close(tx);
-          if (held && closed !== false) await queueMount(tx, job);
-          return closed;
+          const ended = await close(tx);
+          if (held && ended !== false) await queueMount(tx, job);
+          return ended;
         });
+        if (closed !== false) return closed;
+        break;
       } catch (error) {
-        if (!isLockTrouble(error)) throw error;
-        // The commit may have gone through and only its answer been lost.
-        const row = await db.generationJob.findUnique({
-          where: { id },
-          select: { status: true, outputUrl: true },
-        });
-        if (row?.status === "done" && row.outputUrl === outputUrl) {
-          return job.batchId;
-        }
+        if (await landed().catch(() => false)) return job.batchId;
+        if (isLockTrouble(error)) continue;
+        unmounted(error);
+        break;
       }
     }
-    return db.$transaction(close);
+    const closed = await db.$transaction(close);
+    // Asked again: right after a lost answer the row may not have been read.
+    return closed === false && (await landed()) ? job.batchId : closed;
   };
 
   const batchId = await land();

@@ -639,14 +639,83 @@ describe.skipIf(!enabled)(
         expect(await mountsOf(job.jobId)).toEqual([]);
       });
 
-      it("any other error is thrown at once, as it is", async () => {
+      const batchEnded = async (batchId: string) => {
+        const batch = await db.generationBatch.findUniqueOrThrow({
+          where: { id: batchId },
+        });
+        return batch.finishedAt !== null;
+      };
+      const broken = new Error("rows are down");
+
+      it.each(["holdProject", "queueMount"] as const)(
+        "any other error of the mount (%s) keeps the setting, with no second try and no mount",
+        async (step) => {
+          const said = vi.spyOn(console, "warn").mockImplementation(() => {});
+          const tasks = await import("@/server/mount-task-repository");
+          const failing = vi.spyOn(tasks, step).mockRejectedValue(broken);
+          const job = await running(await fresh());
+          expect(await land(job)).toBe(true);
+          expect(failing).toHaveBeenCalledTimes(1);
+          expect(await jobRow(job.jobId)).toMatchObject(landed(job.jobId));
+          expect(await mountsOf(job.jobId)).toEqual([]);
+          expect(await batchEnded(job.batchId)).toBe(true);
+          expect(said.mock.calls.flat()).toContain(broken);
+        },
+      );
+
+      it("a setting whose request cannot be read is kept, with no mount", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
         const job = await running(await fresh());
-        const broken = new Error("storage of rows down");
-        const spy = nextTransaction(() => async () => {
+        vi.spyOn(db.generationJob, "findFirst").mockRejectedValueOnce(broken);
+        expect(await land(job)).toBe(true);
+        expect(await jobRow(job.jobId)).toMatchObject(landed(job.jobId));
+        expect(await mountsOf(job.jobId)).toEqual([]);
+      });
+
+      it("an answer lost to any other error counts as landed, with its one mount", async () => {
+        const job = await running(await fresh());
+        const spy = nextTransaction((real) => async () => {
+          await real();
           throw broken;
         });
-        await expect(land(job)).rejects.toBe(broken);
+        expect(await land(job)).toBe(true);
         expect(spy).toHaveBeenCalledTimes(1);
+        expect(await jobRow(job.jobId)).toMatchObject(landed(job.jobId));
+        expect(await mountsOf(job.jobId)).toHaveLength(1);
+        expect(await batchEnded(job.batchId)).toBe(true);
+      });
+
+      it.each(["an ordinary error", "a lock"])(
+        "an answer lost to %s counts as landed, though the row could not be read right after",
+        async (what) => {
+          vi.spyOn(console, "warn").mockImplementation(() => {});
+          const job = await running(await fresh());
+          const lost = what === "a lock" ? await prismaError("P2028") : broken;
+          nextTransaction((real) => async () => {
+            await real();
+            throw lost;
+          });
+          vi.spyOn(db.generationJob, "findUnique").mockRejectedValueOnce(
+            broken,
+          );
+          expect(await land(job)).toBe(true);
+          expect(await mountsOf(job.jobId)).toHaveLength(1);
+          expect(await batchEnded(job.batchId)).toBe(true);
+        },
+      );
+
+      it("an error that closing it alone meets is thrown, as it is", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const job = await running(await fresh());
+        const alone = new Error("still down");
+        nextTransaction(() => async () => {
+          throw broken;
+        });
+        const spy = nextTransaction(() => async () => {
+          throw alone;
+        });
+        await expect(land(job)).rejects.toBe(alone);
+        expect(spy).toHaveBeenCalledTimes(2);
         expect(await jobRow(job.jobId)).toMatchObject({
           status: "running",
           leaseToken: job.token,
