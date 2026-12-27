@@ -1172,6 +1172,39 @@ describe("every repository function names the maker", {
       "src/server/cutout-repository.ts requeueExpiredCutouts",
       "the cut-out loop requeues expired leases of every maker, for its segmenter",
     ],
+    // The mounts Kiln owes and their leases, as the cut-out loop's above.
+    [
+      "src/server/mount-task-repository.ts claimMount",
+      "the mount loop claims waiting mounts of every maker, in turns between them",
+    ],
+    [
+      "src/server/mount-task-repository.ts renewMountLease",
+      "keyed by a claimed mount's id and lease token",
+    ],
+    [
+      "src/server/mount-task-repository.ts giveBackMount",
+      "keyed by a claimed mount's id and lease token",
+    ],
+    [
+      "src/server/mount-task-repository.ts failMount",
+      "keyed by a claimed mount's id and lease token",
+    ],
+    [
+      "src/server/mount-task-repository.ts skipMount",
+      "keyed by a claimed mount's id and lease token",
+    ],
+    [
+      "src/server/mount-task-repository.ts closeMount",
+      "keyed by a claimed mount's id and lease token",
+    ],
+    [
+      "src/server/mount-task-repository.ts requeueExpiredMounts",
+      "the mount loop requeues expired leases of every maker",
+    ],
+    [
+      "src/server/mount-task-repository.ts queueMount",
+      "the job the caller just closed by its token, or read under its maker; the maker is copied from that job",
+    ],
     [
       "src/server/generation-repository.ts markDirectCall",
       "keyed by the direct call the caller just reserved",
@@ -1226,6 +1259,10 @@ describe("every repository function names the maker", {
     ["src/server/generation-repository.ts enqueueBatch", "input.makerId"],
     ["src/server/generation-repository.ts reserveDirectCall", "input.makerId"],
     ["src/server/generation-repository.ts recordKeyCheck", "input.makerId"],
+    [
+      "src/server/mount-task-repository.ts holdProject",
+      "input.makerId, the claimed job's or the maker's",
+    ],
     ["src/server/home-repository.ts homeStats", "makerId parameter"],
     ["src/server/shop-connection.ts markNeedsReconnect", "makerId parameter"],
     ["src/server/shop-ranking.ts projectsByListing", "makerId parameter"],
