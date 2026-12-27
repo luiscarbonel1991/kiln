@@ -78,6 +78,7 @@ import { createWorker, type Worker } from "@/server/generation-worker";
 import type { MakerRef } from "@/server/maker-repository";
 import { getMakerRoutes } from "@/server/maker-repository";
 import { fitsThisMonth, inMembersWords, memberAsk } from "@/server/month-limit";
+import { ensureMountWorker } from "@/server/mount-worker";
 import { loadProject, loadProjectBoard } from "@/server/project-repository";
 import { providerReach, withStarterKeys } from "@/server/provider-keys";
 import { checkProjectTake } from "@/server/qc/project-take";
@@ -870,7 +871,12 @@ export function ensureGenerationWorker(): Worker | null {
       renewLease,
       markCallStarted,
       recordCost,
-      completeJob,
+      // A setting may leave a mount waiting as it lands.
+      completeJob: async (...landing) => {
+        const landed = await completeJob(...landing);
+        if (landed) ensureMountWorker()?.wake();
+        return landed;
+      },
       failJob,
       requeueExpired,
       fallBack: fallBackJob,

@@ -143,6 +143,8 @@ describe.skipIf(!enabled)(
       });
 
     const taskOf = (id: string) => db.mountTask.findUnique({ where: { id } });
+    const tasksOf = (projectId: string) =>
+      db.mountTask.findMany({ where: { projectId } });
     const rowsOf = (projectId: string) =>
       db.productMount.findMany({
         where: { projectId },
@@ -725,6 +727,137 @@ describe.skipIf(!enabled)(
         expect(late.storeAsset).toHaveBeenCalledOnce();
         expect(await written(f.projectId)).toEqual(before);
         await holding(task);
+      });
+    });
+
+    describe("the loop over the real queue", () => {
+      // The loop as the server builds it, over the rows of one mode.
+      async function realLoop(mode: string) {
+        const { createMountLoop } = await import("@/server/mount-worker");
+        const { mountWaitingSetting } = await mounts();
+        const guards = await import("@/server/mount-guards");
+        const repo = await tasks();
+        const log = vi.fn((_message: string, _error?: unknown) => {});
+        const loop = createMountLoop({
+          mode: mode as never,
+          leaseSec: 120,
+          renewMs: 30_000,
+          sweepMs: 20_000,
+          timeoutMs: 120_000,
+          claimMount: repo.claimMount,
+          renewMountLease: repo.renewMountLease,
+          giveBackMount: repo.giveBackMount,
+          failMount: repo.failMount,
+          requeueExpiredMounts: repo.requeueExpiredMounts,
+          mountWaitingSetting: (
+            maker: { id: string },
+            task: ClaimedMount,
+            options?: { signal?: AbortSignal },
+          ) => mountWaitingSetting(maker, task, { ...deps(), ...options }),
+          takeMountGuard: guards.takeMountGuard,
+          mountingMakers: guards.mountingMakers,
+          serverFull: guards.serverFull,
+          log,
+        });
+        return { loop, log };
+      }
+
+      it("a setting that lands is mounted", async () => {
+        const { completeJob } = await import("@/server/generation-repository");
+        const f = await frame({ setting: "running" });
+        const { loop, log } = await realLoop(f.mode);
+        try {
+          expect(
+            await completeJob(
+              f.settingJobId,
+              f.settingToken,
+              f.settingUrl,
+              null,
+              undefined,
+              f.marker,
+            ),
+          ).toBe(true);
+          expect(await tasksOf(f.projectId)).toMatchObject([
+            { status: "queued", settingJobId: f.settingJobId },
+          ]);
+          loop.wake();
+          await loop.idle();
+          const [row] = await rowsOf(f.projectId);
+          expect(row).toMatchObject({
+            makerId: a.makerId,
+            settingJobId: f.settingJobId,
+          });
+          expect((await heroCard(f.projectId)).outputs).toEqual([
+            row.outputUrl,
+          ]);
+          expect(await tasksOf(f.projectId)).toMatchObject([
+            { status: "done", attempt: 1 },
+          ]);
+          // Once per setting: another look finds nothing.
+          loop.wake();
+          await loop.idle();
+          expect(await rowsOf(f.projectId)).toHaveLength(1);
+          expect(log).not.toHaveBeenCalled();
+        } finally {
+          loop.stop();
+        }
+      });
+
+      it("a row left by a server that died is taken by the next sweep", async () => {
+        const f = await frame();
+        const left = await mountTaskRow(
+          a,
+          f,
+          "running",
+          new Date(Date.now() - 3_600_000),
+        );
+        // Only the sweep's own clock is the test's: the database's answers
+        // still come in real time.
+        vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+        const { loop } = await realLoop(f.mode);
+        try {
+          loop.wake();
+          await loop.idle();
+          expect(await taskOf(left.id)).toMatchObject({ status: "running" });
+
+          vi.advanceTimersByTime(20_000);
+          await until(
+            async () => (await taskOf(left.id))?.status === "done",
+            "the row is mounted",
+          );
+          await loop.idle();
+          expect(await taskOf(left.id)).toMatchObject({ attempt: 2 });
+          const rows = await rowsOf(f.projectId);
+          expect(rows).toHaveLength(1);
+          expect((await heroCard(f.projectId)).outputs).toEqual([
+            rows[0].outputUrl,
+          ]);
+        } finally {
+          loop.stop();
+          vi.useRealTimers();
+        }
+      });
+
+      it("a cancelled setting leaves nothing to mount; a cancel does not reach a mount that waits", async () => {
+        const { cancelBatch } = await import("@/server/generation-repository");
+        const queued = await frame({ setting: "queued" });
+        expect(await cancelBatch(a.makerId, queued.batchId)).toBe(1);
+        expect(await tasksOf(queued.projectId)).toEqual([]);
+
+        const f = await frame();
+        const task = await mountTaskRow(a, f, "queued");
+        const before = await taskOf(task.id);
+        expect(await cancelBatch(a.makerId, f.batchId)).toBe(0);
+        expect(await taskOf(task.id)).toEqual(before);
+        const { loop } = await realLoop(f.mode);
+        try {
+          loop.wake();
+          await loop.idle();
+          expect(await taskOf(task.id)).toMatchObject({ status: "done" });
+          expect(await rowsOf(f.projectId)).toHaveLength(1);
+        } finally {
+          loop.stop();
+        }
       });
     });
   },
