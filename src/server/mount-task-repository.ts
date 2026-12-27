@@ -55,7 +55,7 @@ export async function holdProject(
     SELECT "id" FROM "Project"
     WHERE "id" = ${input.projectId} AND "makerId" = ${input.makerId}
     FOR KEY SHARE`;
-  await tx.$executeRaw`SELECT set_config('lock_timeout', '0', true)`;
+  await tx.$executeRaw`SET LOCAL lock_timeout TO DEFAULT`;
   return held.length === 1;
 }
 

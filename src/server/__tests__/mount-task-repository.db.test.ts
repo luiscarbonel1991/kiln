@@ -301,6 +301,29 @@ describe.skipIf(!enabled)("the mounts Kiln owes (database)", async () => {
       });
       expect(limit).toBe("0");
     });
+
+    it("a database with a limit of its own has it back after that wait", async () => {
+      const { PrismaClient } = await import("@prisma/client");
+      const { PrismaPg } = await import("@prisma/adapter-pg");
+      const a = await studio();
+      const limited = new PrismaClient({
+        adapter: new PrismaPg({
+          connectionString: process.env.DATABASE_URL,
+          options: "-c lock_timeout=7s",
+        }),
+      });
+      try {
+        const limit = await limited.$transaction(async (tx) => {
+          expect(await repo.holdProject(tx, a)).toBe(true);
+          const [{ value }] = await tx.$queryRaw<{ value: string }[]>`
+            SELECT current_setting('lock_timeout') AS "value"`;
+          return value;
+        });
+        expect(limit).toBe("7s");
+      } finally {
+        await limited.$disconnect();
+      }
+    });
   });
 
   describe("claiming", () => {
