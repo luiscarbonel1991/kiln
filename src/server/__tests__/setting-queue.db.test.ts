@@ -587,6 +587,7 @@ describe.skipIf(!enabled)(
         ["waiting to be cut out", { status: "queued" }],
         ["being cut out", { status: "running" }],
         ["that could not be cut out", { status: "failed", error: "photo" }],
+        ["said to be cut out, with no mask", { maskUrl: null }],
         [
           "cut out by a segmenter this Kiln does not run",
           { segmenter: "birefnet-lite@de15b22" },

@@ -50,7 +50,8 @@ import { composedBar } from "@/lib/realism-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
 import { providerMode } from "@/providers/mode";
 import { noteBatchEnd } from "@/server/batch-end";
-import { currentSegmenterId } from "@/server/cutout/mode";
+import type { CutoutStatus } from "@/server/cutout-repository";
+import { currentCutout, cutoutsOn } from "@/server/cutout-view";
 import { isLockTrouble } from "@/server/lock-trouble";
 import type { MakerRef } from "@/server/maker-repository";
 import { mountsOf } from "@/server/mount-records";
@@ -218,8 +219,8 @@ async function savedPhoto(
 }
 
 // Why a composed frame of this project cannot have its setting yet, or null
-// when its product's saved photo is cut out by the segmenter this Kiln runs:
-// what cannot be cut out at all in the dial's own words, else the free step
+// when its product's saved photo has the cut-out a mount takes, its mask with
+// it: what cannot be cut out at all in the dial's own words, else the free step
 // that comes first. It holds no lock on the cut-out: a photo replaced a
 // moment later leaves a setting that waits for the new one.
 async function cutoutRefusal(
@@ -228,23 +229,17 @@ async function cutoutRefusal(
   tx: Tx,
 ): Promise<string | null> {
   const photo = await savedPhoto(maker, projectId, tx);
-  const segmenter = currentSegmenterId();
   const bar = composedBar({
     place: true,
     photo: photo !== null,
-    cutouts: segmenter !== null,
+    cutouts: cutoutsOn(),
   });
-  if (bar || !photo || !segmenter) return bar ?? CUT_OUT_FIRST;
-  const cutout = await tx.photoCutout.findFirst({
-    where: {
-      makerId: maker.id,
-      ...photo,
-      segmenter,
-      status: "done",
-    },
-    select: { id: true },
-  });
-  return cutout ? null : CUT_OUT_FIRST;
+  if (bar || !photo) return bar ?? CUT_OUT_FIRST;
+  const { productId, photoUrl } = photo;
+  const cutout = await currentCutout(maker, productId, photoUrl, tx);
+  return cutout?.row?.status === "done" && cutout.row.maskUrl
+    ? null
+    : CUT_OUT_FIRST;
 }
 
 // Queue an approved batch. The maker row is locked for the whole check-and-
@@ -1104,14 +1099,13 @@ export interface GenerationState {
   // one that is done or was skipped is not said.
   mounts: Record<string, MountStand>;
   // The cut-out of the product's saved photo.
-  cutout: CutoutStand | null;
+  cutout: CutoutStatus | null;
   // Any job of the project queued or running, settings included, or a mount
   // or a cut-out of those: the board keeps polling while one is.
   active: boolean;
 }
 
 export type MountStand = "waiting" | "running" | "failed";
-export type CutoutStand = "queued" | "running" | "done" | "failed";
 
 // Where the composed frames' mounts and their photo's cut-out stand: states
 // alone, never a row's id, reason or lease. A mount of the other provider
@@ -1145,14 +1139,9 @@ async function composedWork(
         WHERE m."makerId" = ${maker.id} AND m."settingJobId" = latest."id")
     ORDER BY t."cardId"`;
   const photo = await savedPhoto(maker, projectId, db);
-  const segmenter = currentSegmenterId();
-  const cutout =
-    photo && segmenter
-      ? await db.photoCutout.findFirst({
-          where: { makerId: maker.id, ...photo, segmenter },
-          select: { status: true },
-        })
-      : null;
+  const cutout = photo
+    ? await currentCutout(maker, photo.productId, photo.photoUrl)
+    : null;
   return {
     mounts: Object.fromEntries(
       tasks.map((t) => [
@@ -1160,7 +1149,7 @@ async function composedWork(
         t.status === "queued" ? "waiting" : (t.status as MountStand),
       ]),
     ),
-    cutout: (cutout?.status as CutoutStand | undefined) ?? null,
+    cutout: cutout?.row?.status ?? null,
   };
 }
 
