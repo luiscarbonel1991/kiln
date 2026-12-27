@@ -25,6 +25,7 @@ import {
   generableCardIds,
   ProjectPlan,
   parseSettingCardId,
+  SETTING_CARD_PREFIX,
   type SlotRef,
   settingRefusal,
   slotCardId,
@@ -47,6 +48,7 @@ import { assertDatabaseUrl, db } from "@/lib/db";
 import { failureForReader } from "@/lib/provider-key-words";
 import { composedBar } from "@/lib/realism-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
+import { providerMode } from "@/providers/mode";
 import { noteBatchEnd } from "@/server/batch-end";
 import { currentSegmenterId } from "@/server/cutout/mode";
 import { isLockTrouble } from "@/server/lock-trouble";
@@ -197,6 +199,24 @@ export async function budget(makerId: string): Promise<Budget> {
   };
 }
 
+// The saved photo of the product a project follows; null when it has no
+// product or the product is not made from one.
+async function savedPhoto(
+  maker: MakerRef,
+  projectId: string,
+  client: Tx,
+): Promise<{ productId: string; photoUrl: string } | null> {
+  const link = await client.projectProduct.findFirst({
+    where: { projectId, product: { makerId: maker.id } },
+    orderBy: { position: "asc" },
+    select: { product: { select: { id: true, source: true } } },
+  });
+  const source = ProductSource.safeParse(link?.product.source);
+  return link && source.success && source.data.kind === "photo"
+    ? { productId: link.product.id, photoUrl: source.data.assetUrl }
+    : null;
+}
+
 // Why a composed frame of this project cannot have its setting yet, or null
 // when its product's saved photo is cut out by the segmenter this Kiln runs:
 // what cannot be cut out at all in the dial's own words, else the free step
@@ -207,28 +227,18 @@ async function cutoutRefusal(
   projectId: string,
   tx: Tx,
 ): Promise<string | null> {
-  const link = await tx.projectProduct.findFirst({
-    where: { projectId, product: { makerId: maker.id } },
-    orderBy: { position: "asc" },
-    select: { product: { select: { id: true, source: true } } },
-  });
-  const source = ProductSource.safeParse(link?.product.source);
-  const photoUrl =
-    source.success && source.data.kind === "photo"
-      ? source.data.assetUrl
-      : null;
+  const photo = await savedPhoto(maker, projectId, tx);
   const segmenter = currentSegmenterId();
   const bar = composedBar({
     place: true,
-    photo: photoUrl !== null,
+    photo: photo !== null,
     cutouts: segmenter !== null,
   });
-  if (bar || !link || !photoUrl || !segmenter) return bar ?? CUT_OUT_FIRST;
+  if (bar || !photo || !segmenter) return bar ?? CUT_OUT_FIRST;
   const cutout = await tx.photoCutout.findFirst({
     where: {
       makerId: maker.id,
-      productId: link.product.id,
-      photoUrl,
+      ...photo,
       segmenter,
       status: "done",
     },
@@ -1073,9 +1083,69 @@ export interface GenerationState {
   batch: BatchProgress | null;
   // The takes its cards show that a mock run made, by address (mockTakes).
   mocks: string[];
-  // Any job of the project queued or running, settings included: the board
-  // keeps polling while one is.
+  // What Kiln does by itself for the composed frames, both empty when there
+  // are none. By the frame's card, the mount its latest setting asked for:
+  // one that is done or was skipped is not said.
+  mounts: Record<string, MountStand>;
+  // The cut-out of the product's saved photo.
+  cutout: CutoutStand | null;
+  // Any job of the project queued or running, settings included, or a mount
+  // or a cut-out of those: the board keeps polling while one is.
   active: boolean;
+}
+
+export type MountStand = "waiting" | "running" | "failed";
+export type CutoutStand = "queued" | "running" | "done" | "failed";
+
+// Where the composed frames' mounts and their photo's cut-out stand: states
+// alone, never a row's id, reason or lease. A mount of the other provider
+// mode, or of a setting that is mounted already, is not one to wait for.
+async function composedWork(
+  maker: MakerRef,
+  projectId: string,
+): Promise<Pick<GenerationState, "mounts" | "cutout">> {
+  const project = await db.project.findFirst({
+    where: { id: projectId, makerId: maker.id },
+    select: { plan: true },
+  });
+  const plan = ProjectPlan.safeParse(project?.plan);
+  const frames = plan.success ? composedCardIds(plan.data) : [];
+  if (frames.length === 0) return { mounts: {}, cutout: null };
+  // The latest finished setting, as the board picks it (setting-repository).
+  const tasks = await db.$queryRaw<{ cardId: string; status: string }[]>`
+    SELECT t."cardId", t."status"
+    FROM (
+      SELECT DISTINCT ON ("cardId") "id" FROM "GenerationJob"
+      WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
+        AND "cardId" IN (${Prisma.join(frames.map((id) => `${SETTING_CARD_PREFIX}${id}`))})
+        AND "status" = 'done' AND "outputUrl" IS NOT NULL
+      ORDER BY "cardId", "finishedAt" DESC, "createdAt" DESC
+    ) latest
+    JOIN "MountTask" t ON t."settingJobId" = latest."id"
+    WHERE t."makerId" = ${maker.id} AND t."mode" = ${providerMode()}
+      AND t."status" IN ('queued', 'running', 'failed')
+      AND NOT EXISTS (
+        SELECT 1 FROM "ProductMount" m
+        WHERE m."makerId" = ${maker.id} AND m."settingJobId" = latest."id")
+    ORDER BY t."cardId"`;
+  const photo = await savedPhoto(maker, projectId, db);
+  const segmenter = currentSegmenterId();
+  const cutout =
+    photo && segmenter
+      ? await db.photoCutout.findFirst({
+          where: { makerId: maker.id, ...photo, segmenter },
+          select: { status: true },
+        })
+      : null;
+  return {
+    mounts: Object.fromEntries(
+      tasks.map((t) => [
+        t.cardId,
+        t.status === "queued" ? "waiting" : (t.status as MountStand),
+      ]),
+    ),
+    cutout: (cutout?.status as CutoutStand | undefined) ?? null,
+  };
 }
 
 // What the board and the slot editor poll: each card's latest job, the cards'
@@ -1092,6 +1162,19 @@ export async function projectGenerationState(
   projectId: string,
 ): Promise<GenerationState> {
   assertDatabaseUrl();
+  // Read in the order the work goes, what it writes last: a setting that
+  // lands between two of these is seen as its mount, and a mount as its take,
+  // so no poll says that nothing is left and shows a frame without it.
+  const waiting = await db.generationJob.findMany({
+    where: {
+      projectId,
+      makerId: maker.id,
+      status: { in: ACTIVE_JOB_STATUSES },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { batchId: true, cardId: true },
+  });
+  const { mounts: stands, cutout } = await composedWork(maker, projectId);
   const latest = await db.$queryRaw<
     {
       cardId: string;
@@ -1159,15 +1242,6 @@ export async function projectGenerationState(
       mounts.some((m) => m.outputUrl === output)
     );
   };
-  const waiting = await db.generationJob.findMany({
-    where: {
-      projectId,
-      makerId: maker.id,
-      status: { in: ACTIVE_JOB_STATUSES },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { batchId: true, cardId: true },
-  });
   const active = waiting.find((j) => parseSettingCardId(j.cardId) === null);
   let batch: BatchProgress | null = null;
   if (active?.batchId) {
@@ -1228,11 +1302,24 @@ export async function projectGenerationState(
           : [],
       ),
     ),
-    active: waiting.length > 0,
+    mounts: stands,
+    cutout,
+    active:
+      waiting.length > 0 ||
+      Object.values(stands).some((stand) => stand !== "failed") ||
+      cutout === "queued" ||
+      cutout === "running",
   };
   const version = createHash("sha1")
     .update(
-      JSON.stringify([state.jobs, state.cards, state.batch, state.active]),
+      JSON.stringify([
+        state.jobs,
+        state.cards,
+        state.batch,
+        state.mounts,
+        state.cutout,
+        state.active,
+      ]),
     )
     .digest("hex")
     .slice(0, 16);

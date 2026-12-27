@@ -8,9 +8,19 @@ import {
   it,
   vi,
 } from "vitest";
-import { databaseClock } from "@/server/__tests__/fixtures/mount-tasks";
+import { mountRecord } from "@/server/__tests__/fixtures/mount-project";
+import {
+  cutPhoto,
+  databaseClock,
+  type Outcome,
+  outcome,
+  seenWaiting,
+  whileHeld,
+} from "@/server/__tests__/fixtures/mount-tasks";
+import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
 import {
   closeSettingStudio,
+  MASK_URL,
   markerRecord,
   plannedProject,
   SETTING_URL,
@@ -1451,6 +1461,319 @@ describe.skipIf(!enabled)(
         expect(latest?.jobId).toBe(second.jobId);
         const shown = await latestSettingJobs(a.as(a.ana), projectId);
         expect(shown.get(HERO)?.landed?.jobId).toBe(second.jobId);
+      });
+    });
+
+    describe("a page that follows what Kiln does by itself", () => {
+      const poll = (projectId: string, studio: Studio = a) =>
+        repo.projectGenerationState(studio.as(studio.ana), projectId);
+      const composed = async () => {
+        const projectId = await fresh();
+        await saveRealism(projectId, { frames: { "etsy.hero": "composed" } });
+        return projectId;
+      };
+      // A mount as the queue of mounts keeps it, for a setting that landed.
+      const mountOf = (
+        projectId: string,
+        settingJobId: string,
+        over: Record<string, unknown> = {},
+      ) =>
+        db.mountTask.create({
+          data: {
+            makerId: a.makerId,
+            projectId,
+            cardId: "etsy.hero",
+            settingJobId,
+            mode: MODE,
+            ...over,
+          },
+        });
+      const landedSetting = (projectId: string, finishedAt = new Date()) =>
+        settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: HERO,
+          status: "done",
+          outputUrl: SETTING_URL(`done-${++sku}`),
+          marker: markerRecord("found"),
+          finishedAt,
+        });
+      const takeOf = (projectId: string, settingJobId: string, url: string) =>
+        db.$transaction([
+          db.productMount.create({
+            data: {
+              makerId: a.makerId,
+              projectId,
+              cardId: "etsy.hero",
+              settingJobId,
+              cutoutId: "cutout-1",
+              outputUrl: url,
+              record: mountRecord(),
+            },
+          }),
+          db.card.update({
+            where: { projectId_cardId: { projectId, cardId: "etsy.hero" } },
+            data: { status: "done", outputs: [url] },
+          }),
+        ]);
+
+      it("a page with a composed frame follows its photo's cut-out, then stops", async () => {
+        const projectId = await composed();
+        const versions = [];
+        const none = await poll(projectId);
+        expect(none).toMatchObject({ cutout: null, active: false });
+        expect(none.mounts).toEqual({});
+        versions.push(none.version);
+        const id = await cutPhoto(a, projectId, { status: "queued" });
+        for (const [status, active] of [
+          ["queued", true],
+          ["running", true],
+          ["failed", false],
+          ["done", false],
+        ] as const) {
+          await db.photoCutout.update({
+            where: { id },
+            data: {
+              status,
+              maskUrl: status === "done" ? MASK_URL("poll") : null,
+              error: status === "failed" ? "photo" : null,
+            },
+          });
+          const state = await poll(projectId);
+          expect(state).toMatchObject({ cutout: status, active });
+          versions.push(state.version);
+          // Nothing of the row but where it stands.
+          expect(JSON.stringify(state)).not.toContain(MASK_URL("poll"));
+          expect(JSON.stringify(state)).not.toContain(id);
+        }
+        expect(new Set(versions).size).toBe(versions.length);
+      });
+
+      it("a cut-out by a segmenter this Kiln does not run, or of another photo, is not followed", async () => {
+        const projectId = await composed();
+        await cutPhoto(a, projectId, {
+          status: "running",
+          segmenter: "birefnet-lite@de15b22",
+        });
+        await cutPhoto(a, projectId, {
+          status: "running",
+          photoUrl: "https://stub.local/plaque-before.png",
+        });
+        expect(await poll(projectId)).toMatchObject({
+          cutout: null,
+          active: false,
+        });
+      });
+
+      it("from the setting to the take it never stops in between, and its version changes at every step", {
+        timeout: 30_000,
+      }, async () => {
+        const projectId = await composed();
+        await cutPhoto(a, projectId);
+        const versions: string[] = [];
+        const step = async (
+          mounts: Record<string, string>,
+          active: boolean,
+        ) => {
+          const state = await poll(projectId);
+          expect(state.active).toBe(active);
+          expect(state.mounts).toEqual(mounts);
+          versions.push(state.version);
+          return state;
+        };
+        await step({}, false);
+        const job = await settingJob(a, {
+          mode: MODE,
+          projectId,
+          cardId: HERO,
+          status: "queued",
+          request: { ...settingRequest(), mount: true },
+        });
+        await step({}, true);
+        const token = `lease-${stamp}`;
+        await db.generationJob.update({
+          where: { id: job.jobId },
+          data: {
+            status: "running",
+            attempt: 1,
+            leaseToken: token,
+            leaseUntil: new Date(Date.now() + 120_000),
+            callStartedAt: new Date(),
+          },
+        });
+        await step({}, true);
+
+        // The setting's end and its waiting mount are one commit: stopped
+        // right between the two, the page still reads a setting being made.
+        const bench = await fresh();
+        let landing: Promise<Outcome<boolean>> | undefined;
+        await whileHeld(
+          (tx) =>
+            tx.mountTask.create({
+              data: {
+                makerId: a.makerId,
+                projectId: bench,
+                cardId: "etsy.hero",
+                settingJobId: job.jobId,
+                mode: `${MODE}-in-the-way`,
+              },
+            }),
+          async (held) => {
+            landing = outcome(land({ jobId: job.jobId, token }));
+            await seenWaiting(
+              held.pid,
+              /INSERT INTO[\s\S]*"MountTask"/,
+              landing,
+            );
+            const between = await poll(projectId);
+            expect(between.active).toBe(true);
+            expect(between.mounts).toEqual({});
+            expect(between.jobs[HERO].status).toBe("running");
+            await held.undo();
+          },
+        );
+        expect(await landing).toEqual({ value: true });
+        const waits = await step({ "etsy.hero": "waiting" }, true);
+        expect(waits.jobs[HERO].status).toBe("done");
+        // It is not the scenes' batch.
+        expect(waits.batch).toBeNull();
+
+        await db.mountTask.update({
+          where: { settingJobId: job.jobId },
+          data: { status: "running", attempt: 1, startedAt: new Date() },
+        });
+        await step({ "etsy.hero": "running" }, true);
+        await takeOf(
+          projectId,
+          job.jobId,
+          `https://stub.local/mounts/poll-${stamp}.png`,
+        );
+        await db.mountTask.update({
+          where: { settingJobId: job.jobId },
+          data: { status: "done", finishedAt: new Date() },
+        });
+        await step({}, false);
+        expect(new Set(versions).size).toBe(versions.length);
+      });
+
+      it("a mount that failed is said and not waited for; one that was skipped is not said", async () => {
+        const projectId = await composed();
+        const { jobId } = await landedSetting(projectId);
+        const before = await poll(projectId);
+        const task = await mountOf(projectId, jobId, {
+          status: "failed",
+          reason: "timeout",
+          leaseToken: "lease-of-the-failed-one",
+        });
+        const failed = await poll(projectId);
+        expect(failed.mounts).toEqual({ "etsy.hero": "failed" });
+        expect(failed.active).toBe(false);
+        expect(failed.version).not.toBe(before.version);
+        await db.mountTask.update({
+          where: { id: task.id },
+          data: { status: "skipped", reason: "refused" },
+        });
+        const skipped = await poll(projectId);
+        expect(skipped.mounts).toEqual({});
+        expect(skipped.active).toBe(false);
+        // No id, no code and no lease reach the page.
+        for (const state of [failed, skipped]) {
+          for (const hidden of [
+            task.id,
+            jobId,
+            "timeout",
+            "refused",
+            "lease-of-the-failed-one",
+          ]) {
+            expect(JSON.stringify(state)).not.toContain(hidden);
+          }
+        }
+      });
+
+      it("only the mount of the frame's latest setting is followed", async () => {
+        const projectId = await composed();
+        const older = await landedSetting(
+          projectId,
+          new Date(Date.now() - 60_000),
+        );
+        const newer = await landedSetting(projectId);
+        await mountOf(projectId, older.jobId);
+        const state = await poll(projectId);
+        expect(state.mounts).toEqual({});
+        expect(state.active).toBe(false);
+        await mountOf(projectId, newer.jobId, { status: "running" });
+        expect((await poll(projectId)).mounts).toEqual({
+          "etsy.hero": "running",
+        });
+      });
+
+      it("a setting already mounted waits for nothing, whatever its row says", async () => {
+        const projectId = await composed();
+        const { jobId } = await landedSetting(projectId);
+        await mountOf(projectId, jobId);
+        expect((await poll(projectId)).active).toBe(true);
+        // The maker pressed first.
+        await takeOf(
+          projectId,
+          jobId,
+          `https://stub.local/mounts/by-hand-${stamp}.png`,
+        );
+        const state = await poll(projectId);
+        expect(state.mounts).toEqual({});
+        expect(state.active).toBe(false);
+      });
+
+      it("a mount of the other mode is not waited for", async () => {
+        const projectId = await composed();
+        const { jobId } = await landedSetting(projectId);
+        await mountOf(projectId, jobId, { mode: `${MODE}-other` });
+        const state = await poll(projectId);
+        expect(state.mounts).toEqual({});
+        expect(state.active).toBe(false);
+      });
+
+      it("a project with no composed frame reads neither", async () => {
+        const projectId = await fresh();
+        await cutPhoto(a, projectId, { status: "running" });
+        const { jobId } = await landedSetting(projectId);
+        await mountOf(projectId, jobId);
+        const state = await poll(projectId);
+        expect(state).toMatchObject({ cutout: null, active: false });
+        expect(state.mounts).toEqual({});
+        // Turned to composed, the same rows are followed.
+        await saveRealism(projectId, { frames: { "etsy.hero": "composed" } });
+        expect(await poll(projectId)).toMatchObject({
+          cutout: "running",
+          mounts: { "etsy.hero": "waiting" },
+          active: true,
+        });
+      });
+
+      it("another studio's are not seen", async () => {
+        const projectId = await composed();
+        const { jobId } = await landedSetting(projectId);
+        // Rows of the other studio on this one's project and product.
+        await mountOf(projectId, jobId, { makerId: b.makerId });
+        const { productId } = await db.projectProduct.findFirstOrThrow({
+          where: { projectId },
+          select: { productId: true },
+        });
+        const theirs = await fresh(b);
+        await cutPhoto(b, theirs, { productId, status: "running" });
+        const mine = await poll(projectId);
+        expect(mine).toMatchObject({ cutout: null, active: false });
+        expect(mine.mounts).toEqual({});
+        // Nor does the other studio read anything of this project.
+        await db.mountTask.update({
+          where: { settingJobId: jobId },
+          data: { makerId: a.makerId },
+        });
+        expect((await poll(projectId)).mounts).toEqual({
+          "etsy.hero": "waiting",
+        });
+        const read = await poll(projectId, b);
+        expect(read).toMatchObject({ cutout: null, active: false });
+        expect([read.jobs, read.mounts, read.cards]).toEqual([{}, {}, {}]);
       });
     });
   },
