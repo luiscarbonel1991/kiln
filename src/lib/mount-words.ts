@@ -59,8 +59,9 @@ export type FrameCamera = "down" | "level";
 // follows by itself; the setting alone on any other.
 export type SettingButton = "scene" | "setting";
 
-// Why the setting's marker cannot take this photo, ending on that button. A marker can come out at an
-// angle with the camera at eye level: only one that looks down is to change.
+// Why the setting's marker cannot take this photo, ending on that button. A
+// marker can come out at an angle with the camera at eye level: only one that
+// looks down is to change.
 export function mountRefusalWords(
   refusal: "angle" | "shape" | "size",
   size: string,

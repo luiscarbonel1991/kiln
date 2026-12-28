@@ -796,7 +796,8 @@ export async function estimateSetting(
 }
 
 // Queue one frame's setting, alone, as a batch of one, at no more than the
-// price the maker was shown and only while the frame is as their page had it; the queue refuses a frame's take here.
+// price the maker was shown and only while the frame is as their page had it;
+// the queue refuses a frame's take here.
 export async function enqueueSetting(
   maker: MakerRef,
   input: {
