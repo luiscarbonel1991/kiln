@@ -137,7 +137,13 @@ export interface FrameSettingView {
   ahead?: string[];
   // On a composed frame, why no scene is sold now (composedPanel); null when
   // one is.
-  held?: { lines: string[]; failed: boolean } | null;
+  held?: {
+    lines: string[];
+    failed: boolean;
+    // A kept frame has no step at its foot, so the way to the product's page
+    // is here: to its cut-out, or from the top.
+    way?: "cutout" | "product";
+  } | null;
   replaces: boolean;
   lookAgain: boolean;
   // Where the owner adds or replaces the blocked provider's key; null for a

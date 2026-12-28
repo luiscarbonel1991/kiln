@@ -33,6 +33,8 @@ interface SettingProps {
   destinationId: string;
   slotKey: string;
   setting: FrameSettingView;
+  // The product's page, with the way back to this frame.
+  productHref: string;
   // The mount section's heading, for a panel opened on it.
   mountTitle?: RefObject<HTMLHeadingElement | null>;
 }
@@ -146,6 +148,7 @@ export function SettingPanel({
   destinationId,
   slotKey,
   setting,
+  productHref,
   mountTitle,
 }: SettingProps) {
   const [pending, startTransition] = useTransition();
@@ -416,6 +419,21 @@ export function SettingPanel({
             </p>
           ))}
         </div>
+        {setting.held?.way ? (
+          <Button
+            asChild
+            variant="outline"
+            size="xs"
+            className="self-start"
+            data-testid={`${id}-product`}
+          >
+            <Link
+              href={`${productHref}${setting.held.way === "cutout" ? "#cutout" : ""}`}
+            >
+              Open the product
+            </Link>
+          </Button>
+        ) : null}
         <p
           role="alert"
           data-testid={`${id}-alert`}

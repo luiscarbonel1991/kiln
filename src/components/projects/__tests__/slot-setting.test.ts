@@ -125,7 +125,9 @@ const UNCHECKED = view({
   lookAgain: true,
 });
 
+const PRODUCT = "/products/product-1?back=%2Fprojects%2Fproject-1";
 const props = (setting: FrameSettingView) => ({
+  productHref: PRODUCT,
   projectId: "project-1",
   destinationId: "etsy",
   slotKey: "hero",
@@ -633,6 +635,30 @@ describe("the setting's control, as drawn", () => {
     expect(elementOf(markup, "setting-etsy-hero-make")).toContain(
       "Make another scene",
     );
+  });
+
+  it("an approved frame that needs the product's page has the way there, under its sentence", () => {
+    const drawn = (given: Given, photo = true) =>
+      draw(
+        composedFrame({ ...given, take: "approved", photo }, { photo }).setting,
+      );
+    for (const [markup, href] of [
+      [drawn({ cutout: "none" }), `${PRODUCT}#cutout`],
+      [drawn({ cutout: "failed" }), `${PRODUCT}#cutout`],
+      [drawn({}, false), PRODUCT],
+    ]) {
+      const way = elementOf(markup, "setting-etsy-hero-product");
+      expect(way).toContain("Open the product");
+      expect(way).toContain(`href="${href}"`);
+      expect(markup.indexOf(way)).toBeGreaterThan(
+        markup.indexOf('data-testid="setting-etsy-hero-held"'),
+      );
+    }
+    for (const cutout of ["queued", "running", "off", "done"] as const) {
+      expect(drawn({ cutout }), cutout).not.toContain(
+        "setting-etsy-hero-product",
+      );
+    }
   });
 
   it("while Kiln lays the photo on a composed frame's setting nothing is offered; once it failed, the mount alone", () => {

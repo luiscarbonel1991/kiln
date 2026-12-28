@@ -358,6 +358,15 @@ export function composedPanel(input: {
   };
 }
 
+// Where on the product's page a step is done, when it is done there.
+function productWay({
+  action,
+  cutout,
+}: ComposedStep): { way: "cutout" | "product" } | null {
+  if (cutout || action === "cutout") return { way: "cutout" };
+  return action === "product" ? { way: "product" } : null;
+}
+
 // The setting's panel of a composed frame, from its next step: the paid
 // button, the second look and the mount are offered here when the foot offers
 // them. The cut-out's button is the foot's alone; the panel says its sentence.
@@ -398,6 +407,8 @@ function scenePanel(
         : {
             lines: setting.mount ? [] : unsaid(step.lines),
             failed: step.failed === true,
+            // The mount section has its own way there.
+            ...(kept && !setting.mount ? productWay(step) : {}),
           },
     lookAgain: step.action === "look",
     providers: refusal ? setting.providers : null,

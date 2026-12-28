@@ -363,4 +363,49 @@ describe('a composed frame\'s "Empty scene" panel', () => {
       expect(JSON.stringify(setting)).not.toContain(PROMISE);
     }
   });
+
+  it("a kept frame, with no step at its foot, has a way to the product's page wherever that is the next step", () => {
+    const settings: Given[] = [
+      { state: "none" },
+      { state: "failed" },
+      { state: "missing" },
+      { state: "found" },
+      { state: "found", refusal: "angle" },
+    ];
+    for (const state of ["approved", "delivered"] as const) {
+      const view = { ...APPROVED, state };
+      const panel = (given: Given) =>
+        composedFrame({ ...given, take: "approved" }, { view }).setting;
+      for (const setting of settings) {
+        for (const [given, way] of [
+          [{ cutout: "none" }, "cutout"],
+          [{ cutout: "failed", reason: "timeout" }, "cutout"],
+          [{ cutout: "failed", reason: "photo" }, "cutout"],
+          [{ cutout: "queued" }, null],
+          [{ cutout: "running" }, null],
+          [{ cutout: "off" }, null],
+          [{ cutout: "done" }, null],
+        ] as [Given, "cutout" | null][]) {
+          const name = JSON.stringify({ state, ...setting, ...given });
+          const { held, mount } = panel({ ...setting, ...given });
+          // Said once: by the mount section when there is one, which has its
+          // own link, else under the held sentence.
+          expect(held?.way ?? null, name).toBe(mount ? null : way);
+          if (way) {
+            expect(mount?.cutoutHref ?? held?.lines[0], name).toBeTruthy();
+          }
+        }
+      }
+      // A product with no photo: its page, from the top.
+      const bare = composedFrame(
+        { photo: false, take: "approved" },
+        { view, photo: false },
+      ).setting;
+      expect(bare.held).toMatchObject({ lines: [NO_PHOTO], way: "product" });
+    }
+    // Where the foot has the step, the panel has no way of its own.
+    for (const { name, given } of ROWS) {
+      expect(composedFrame(given).setting.held?.way, name).toBeUndefined();
+    }
+  });
 });
