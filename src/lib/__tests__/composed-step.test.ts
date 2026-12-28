@@ -16,6 +16,7 @@ import {
   REPLACED,
   REPLACES,
   ROWS,
+  settingOf,
   viewOf,
   WAITS,
 } from "@/lib/__tests__/fixtures/composed-frame";
@@ -357,7 +358,15 @@ describe('a composed frame\'s "Empty scene" panel', () => {
             "It replaces this frame's approved take; you approve the new one.",
         });
         expect(panelOffers(setting)).toEqual(["pay", "mount"]);
+        // Beside that button: another one takes this setting's place, not the
+        // approved take's. A generated frame's note is its own.
         expect(setting.make).toBe("Make another scene");
+        expect(setting.lines.at(-1)).toBe(
+          "Another scene replaces this setting.",
+        );
+        expect(settingOf(approved).lines.at(-1)).toBe(
+          "The new setting replaces this one.",
+        );
       }
     }
     // The approved take is this setting's own: nothing new is ready.

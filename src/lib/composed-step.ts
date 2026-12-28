@@ -54,6 +54,9 @@ const START =
 // Beside a paid button, whose scene is laid and becomes the frame's take.
 const SCENE_REPLACES = "A new scene replaces this frame's take.";
 
+// Beside the panel's paid button when no take is replaced, only the setting.
+const SETTING_REPLACES = "Another scene replaces this setting.";
+
 // Said of a frame whose setting has no price: its model has none pinned, is
 // retired or is no longer listed.
 const SETTING_NO_MODEL =
@@ -399,7 +402,7 @@ function scenePanel(
   const lines = buys ? own : own.filter((line) => line !== blocked);
   const note = sells
     ? ((kept ? null : step.replaces) ??
-      (setting.replaces ? setting.lines.at(-1) : null))
+      (setting.replaces ? SETTING_REPLACES : null))
     : null;
   const unsaid = (words: string[]) => words.filter((w) => !lines.includes(w));
   return {
