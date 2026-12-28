@@ -27,6 +27,7 @@ import {
   parseSettingCardId,
   SETTING_CARD_PREFIX,
   type SlotRef,
+  settingCardId,
   settingRefusal,
   slotCardId,
   takeRefusal,
@@ -290,6 +291,8 @@ export async function enqueueBatch(input: {
       }
       if (ref) settings.push(ref);
     }
+    // The settings among them of a frame set to Composed.
+    const composed = new Set<string>();
     if (settings.length > 0) {
       const plan =
         project.plan === null ? null : ProjectPlan.safeParse(project.plan);
@@ -308,12 +311,13 @@ export async function enqueueBatch(input: {
       }
       // A composed frame's setting is sold only for the maker's own photo to
       // be laid on: read here, under the project's lock, whoever asks.
-      const composed = new Set(composedCardIds(plan.data));
-      if (
-        settings.some((ref) =>
-          composed.has(slotCardId(ref.destinationId, ref.slotKey)),
-        )
-      ) {
+      const dialled = new Set(composedCardIds(plan.data));
+      for (const ref of settings) {
+        if (dialled.has(slotCardId(ref.destinationId, ref.slotKey))) {
+          composed.add(settingCardId(ref.destinationId, ref.slotKey));
+        }
+      }
+      if (composed.size > 0) {
         const refusal = await cutoutRefusal({ id: makerId }, projectId, tx);
         if (refusal) throw new QueueRefusal("needs-cutout", refusal);
       }
@@ -380,6 +384,13 @@ export async function enqueueBatch(input: {
           : "Every scene asked for is already in the queue.",
       );
     }
+    // Whether Kiln lays the photo on it once it lands is the frame's dial at
+    // this moment, under the same lock, and never what the caller sent.
+    const asked = (j: NewJob): GenerationRequest => {
+      if (j.request.kind !== "setting") return j.request;
+      const { mount: _sent, ...request } = j.request;
+      return composed.has(j.cardId) ? { ...request, mount: true } : request;
+    };
     const total = fresh.reduce((t, j) => t + j.estimateMicros, 0);
     if (input.shownMaxMicros !== undefined && total > input.shownMaxMicros) {
       throw new QueueRefusal(
@@ -423,7 +434,7 @@ export async function enqueueBatch(input: {
         position,
         status: "queued",
         maxAttempts: MAX_ATTEMPTS,
-        request: j.request as unknown as Prisma.InputJsonValue,
+        request: asked(j) as unknown as Prisma.InputJsonValue,
         ...(j.next?.length
           ? {
               route: {
