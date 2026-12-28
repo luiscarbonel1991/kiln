@@ -24,6 +24,8 @@ const page = vi.hoisted(() => ({
   clicks: {} as Record<string, (() => void) | undefined>,
   answer: { queued: 1 } as unknown,
   look: { ok: true } as unknown,
+  // What the closed popover holds, not drawn.
+  content: null as unknown,
 }));
 
 vi.mock("react", async (original) => {
@@ -52,6 +54,14 @@ vi.mock("react", async (original) => {
     },
   ];
   return { ...react, useState, useTransition, useEffect: () => {} };
+});
+vi.mock("radix-ui", async (original) => {
+  const real = await original<typeof import("radix-ui")>();
+  const Portal = ({ children }: { children?: unknown }) => {
+    page.content = children;
+    return null;
+  };
+  return { ...real, Popover: { ...real.Popover, Portal } };
 });
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
@@ -658,6 +668,43 @@ describe("the setting's control, as drawn", () => {
       expect(drawn({ cutout }), cutout).not.toContain(
         "setting-etsy-hero-product",
       );
+    }
+  });
+
+  it("opened by its own button it starts at the top, but at the mount when a new setting waits on an approved frame", () => {
+    const starts = (setting: FrameSettingView) => {
+      page.at = 0;
+      renderToStaticMarkup(createElement(SlotSetting, props(setting)));
+      const { onOpenAutoFocus, children } = (
+        page.content as {
+          props: {
+            onOpenAutoFocus: (event: Event) => void;
+            children: { props: { mountTitle: { current: unknown } } };
+          };
+        }
+      ).props;
+      const focus = vi.fn();
+      children.props.mountTitle.current = { focus };
+      vi.stubGlobal("requestAnimationFrame", () => 0);
+      const event = { preventDefault: vi.fn() };
+      onOpenAutoFocus(event as unknown as Event);
+      vi.unstubAllGlobals();
+      expect(event.preventDefault).toHaveBeenCalledTimes(
+        focus.mock.calls.length,
+      );
+      return focus.mock.calls.length === 1 ? "mount" : "top";
+    };
+    const composed = (given: Given) => composedFrame(given).setting;
+    const ready = { state: "found", asks: true } as const;
+    expect(starts(composed({ ...ready, take: "approved" }))).toBe("mount");
+    for (const setting of [
+      composed(ready),
+      composed({ ...ready, take: "take" }),
+      composed({ ...ready, take: "approved", cutout: "none" }),
+      composed({ ...ready, take: "approved", mounted: true }),
+      settingOf({ ...ready, take: "approved", button: "setting" }),
+    ]) {
+      expect(starts(setting)).toBe("top");
     }
   });
 

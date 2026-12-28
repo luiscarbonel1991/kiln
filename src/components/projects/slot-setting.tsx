@@ -19,6 +19,7 @@ import { SlotMount } from "@/components/projects/slot-mount";
 import { useSlotPanel } from "@/components/projects/slot-panel-state";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
+import { MOUNT_KEPT } from "@/lib/mount-words";
 import {
   type FrameSettingView,
   SETTING_FOUND,
@@ -54,12 +55,14 @@ export function SlotSetting(props: SettingProps) {
   useEffect(() => {
     if (opened) trigger.current?.scrollIntoView({ block: "nearest" });
   }, [opened]);
-  // Opened from the foot, it starts at the mount's controls, which on a phone
-  // are below its fold; opened by its own button, at the top.
+  // Opened from the foot, or with a new setting waiting on an approved frame,
+  // it starts at the mount's controls, which on a phone are below its fold;
+  // else at the top.
   const toMount = (event: Event) => {
     opener.current = panel?.settingFrom ?? null;
     const title = mountTitle.current;
-    if (!opener.current || !title) return;
+    const waits = setting.mount?.lines.includes(MOUNT_KEPT);
+    if (!title || !(opener.current || waits)) return;
     event.preventDefault();
     title.focus({ preventScroll: true });
     // Its height, and so its scroll, is known once it is placed.
