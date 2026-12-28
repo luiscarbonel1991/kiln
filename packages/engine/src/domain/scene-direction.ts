@@ -257,6 +257,21 @@ export function scenePlaces(
   });
 }
 
+// Which side of the marker is which: "15 x 10 in" alone came back upright. A
+// side within a twentieth of the other reads as square.
+function markerSides(d: Product["dimensions"]): string {
+  const side = (n: number) => `${Number(n.toFixed(2))} ${d.unit}`;
+  const times = (n: number) => Number(n.toFixed(1));
+  const r = d.w / d.h;
+  const lies =
+    r > 1.05
+      ? `lying horizontally, its width ${times(r)} times its height`
+      : r < 1 / 1.05
+        ? `standing upright, its height ${times(1 / r)} times its width`
+        : "as wide as it is tall";
+  return `(${side(d.w)} wide and ${side(d.h)} tall, ${lies})`;
+}
+
 // What a setting (the place alone) writes where the product's cues go: one
 // blank marker of the product's shape and real size, in a colour nothing else
 // in the place has, facing the camera where the product goes, sized against
@@ -268,10 +283,12 @@ export function markerSceneCues(product: Product): ProductSceneCues {
   const thick =
     dims.d !== undefined ? `, ${reliefLabel(dims.d, dims.unit)} thick` : "";
   return {
-    inPlace: (place) => {
+    inPlace: (place, knobs) => {
       const objects = placeObjects(place);
+      // Seen from above, its sides cannot run along the picture's.
+      const level = knobs?.camera !== "above" && knobs?.camera !== "overhead";
       return [
-        `one plain, blank, flat ${product.shape} piece in solid matte magenta, ${dimensionsLabel(dims)}${thick}, set or mounted where the product goes and facing the camera squarely, completely blank: no text, no symbol, no screws`,
+        `one plain, blank, flat ${product.shape} piece in solid matte magenta, ${dimensionsLabel(dims)} ${markerSides(dims)}${thick}, set or mounted where the product goes and facing the camera squarely${level ? ", its edges parallel to the picture's" : ""}, completely blank: no text, no symbol, no screws`,
         objects.length > 0
           ? `its size ${objects.map((o) => widthAgainst(widthIn, o)).join(" and ")}`
           : `its size (${sizeComparison(dims).words}) against every object around it`,

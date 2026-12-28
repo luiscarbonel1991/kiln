@@ -28,6 +28,18 @@ import { BaseUnderstanding } from "@/domain/understanding";
 export const SETTING_NEGATIVE =
   "text, letters, numbers, logos, labels, watermarks, people, hands, any other magenta or pink object";
 
+// A frame a headline is set on: its place leaves the room the text needs.
+const HEADLINE = {
+  scene:
+    "{use}, styled and inviting: any object of the scene sits beside the marker, never in front of it",
+  composition:
+    "the marker centred low in the frame, clean calm space across the top for a short headline",
+} as const;
+// What the "close" stop asks of a setting: its own words have the product fill
+// the frame, against a marker seen whole at its real size.
+const CLOSE_COMPOSITION =
+  "the marker centred and close to the camera, its four edges well inside the frame";
+
 // sceneVariants reads only these two fields of the understanding: a slot with
 // no composition of its own sees the place whole, never the product filling
 // the frame.
@@ -92,17 +104,38 @@ export function buildSettingRequest(input: {
   const scenes = sceneSlots(plan, ref);
   if (!scenes) throw new SlotRefusal("missing", "no such frame");
   const { slots, index, slot } = scenes;
+  // The frames' own words pose the product (its angle, its design in view, how
+  // much of the frame it fills), against a blank marker that faces the camera.
+  const cues = markerSceneCues(product);
   const variant = sceneVariants(
-    slots,
-    input.defaults ?? {},
+    slots.map((s) => {
+      const close = s.knobs?.distance === "close";
+      return {
+        ...s,
+        scene: s.textTemplate && s.scene ? HEADLINE.scene : s.scene,
+        composition: s.textTemplate
+          ? HEADLINE.composition
+          : close
+            ? CLOSE_COMPOSITION
+            : undefined,
+        knobs: close ? { ...s.knobs, distance: "any" as const } : s.knobs,
+      };
+    }),
+    { ...input.defaults, composition: undefined },
     SETTING_UNDERSTANDING,
     product.useContexts,
-    markerSceneCues(product),
+    cues,
   )[index];
   const place = scenePlaces(slots, product.useContexts)[index] ?? null;
+  // sceneVariants adds the cues in a place only; a plain backdrop needs its
+  // marker described too.
+  const composition = place
+    ? variant.composition
+    : [variant.composition, ...cues.inPlace("", slots[index].knobs)].join("; ");
+  const scene = variant.scene.replaceAll("the product", "the marker");
   const prompt = [
-    `A real photograph of a place, with nothing placed in it but one marker: ${variant.scene}.`,
-    `Composition: ${variant.composition}.`,
+    `A real photograph of a place, with nothing placed in it but one marker: ${scene}.`,
+    `Composition: ${composition}.`,
     `Lighting: ${variant.lighting}.`,
     "Nothing else in the scene is magenta or pink.",
     "Photorealistic, natural, sharp.",
