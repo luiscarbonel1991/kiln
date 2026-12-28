@@ -13,6 +13,8 @@ import {
   givenOf,
   NOT_CUT,
   NOT_LAID,
+  REPLACED,
+  REPLACES,
   ROWS,
 } from "@/lib/__tests__/fixtures/composed-frame";
 import { CUTOUTS_FULL } from "@/lib/cutout-words";
@@ -259,6 +261,25 @@ describe("a composed frame's step, as drawn", () => {
       { cutout: "none", state: "running" },
     ] as Given[]) {
       expect(fetches(given), JSON.stringify(given)).toBe(0);
+    }
+  });
+
+  it("what a new take replaces is a note of its own, never part of a failure", () => {
+    for (const [name, words] of [
+      ["cut out, the setting failed", REPLACED],
+      ["the mount failed", REPLACES],
+      ["cut out, no setting", REPLACED],
+      ["the mount waits its turn", REPLACES],
+    ] as const) {
+      const markup = draw(footOf({ ...givenOf(name), take: "take" }));
+      expect(said(markup, `${ID}-alert`), name).not.toContain("replaces");
+      const status = elementOf(markup, `${ID}-status`);
+      const at = status.indexOf(words);
+      expect(at, name).toBeGreaterThan(-1);
+      expect(status.slice(status.lastIndexOf("<p", at), at), name).toContain(
+        "text-on-surface-mid",
+      );
+      expect(tagOf(markup, `${ID}-status`), name).not.toContain("-mb-2");
     }
   });
 

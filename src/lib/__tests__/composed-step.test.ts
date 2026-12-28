@@ -136,32 +136,46 @@ describe("a composed frame's next step", () => {
     }
   });
 
-  it("over a take to review, what will replace it says so", () => {
-    const over = (given: Given) => foot({ ...given, take: "take" }).said;
-    const replacing = [
-      ...ROWS.filter((r) => r.offer === "pay" && !r.given.mounted).map(
-        (r) => r.given,
-      ),
-      givenOf("the mount waits its turn"),
-      givenOf("the mount is being made"),
-      givenOf("no mount was asked for"),
-      givenOf("the mount failed"),
-    ];
-    for (const given of replacing) {
-      expect(over(given).split(REPLACES), JSON.stringify(given)).toHaveLength(
-        2,
-      );
-      expect(foot(given).said).not.toContain(REPLACES);
+  it("over a take to review, a paid step and a mount each say what replaces it, in their own words", () => {
+    const over = (given: Given, who: Over = {}) =>
+      foot({ ...given, take: "take" }, who);
+    const paid = ROWS.filter((r) => r.offer === "pay").map((r) => r.given);
+    for (const given of paid) {
+      const name = JSON.stringify(given);
+      expect(over(given).replaces, name).toBe(REPLACED);
+      // Beside the state's sentence, never in it: a failure is said in red.
+      expect(over(given).said, name).toBe(foot(given).said);
+      expect(over(given).said, name).not.toContain("replaces");
+      if (!given.mounted) {
+        expect(foot(given).replaces, name).toBeUndefined();
+      }
+      // It goes with its button.
+      for (const refused of [
+        over(given, { fits: () => false }),
+        over({ ...given, blocked: NO_KEY }),
+        over({ ...given, price: null }),
+      ]) {
+        expect(refused.action, name).toBeNull();
+        expect(refused.replaces, name).toBeUndefined();
+      }
     }
-    for (const given of [
-      givenOf("never cut out, no setting"),
-      givenOf("being cut out"),
-      givenOf("the marker was not looked at"),
+    for (const name of [
+      "the mount waits its turn",
+      "the mount is being made",
+      "no mount was asked for",
+      "the mount failed",
     ]) {
-      expect(over(given)).not.toContain(REPLACES);
+      expect(over(givenOf(name)).replaces, name).toBe(REPLACES);
+      expect(over(givenOf(name)).said, name).toBe(foot(givenOf(name)).said);
+      expect(foot(givenOf(name)).replaces, name).toBeUndefined();
     }
-    // A mounted take is replaced by the next scene, never by itself.
-    expect(over(givenOf("mounted, to review"))).toBe(`${MOUNTED} ${REPLACED}`);
+    for (const name of [
+      "never cut out, no setting",
+      "being cut out",
+      "the marker was not looked at",
+    ]) {
+      expect(over(givenOf(name)).replaces, name).toBeUndefined();
+    }
   });
 
   it("a take still to review keeps its approval beside the step, but while another is made; a test take has none", () => {
@@ -301,10 +315,7 @@ describe('a composed frame\'s "Empty scene" panel', () => {
       const { setting } = composedFrame(given);
       const { held, mount } = setting;
       const section = [...(held?.lines ?? []), ...(mount?.lines ?? [])];
-      // What a mount or a new scene replaces is said beside its button.
-      const own = (words: string) =>
-        words.replace(` ${REPLACES}`, "").replace(` ${REPLACED}`, "");
-      expect(own(section.join(" ")), name).toBe(own(said));
+      expect(section.join(" "), name).toBe(said);
       expect(mount?.cutoutHref ?? null, name).toBeNull();
     }
   });

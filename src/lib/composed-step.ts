@@ -51,8 +51,8 @@ const CUTTING =
   "Kiln is cutting out your product's photo. This page follows it.";
 const START =
   "Kiln makes the empty scene, then lays your own photo on it. You pay for the scene only.";
-// Of a mounted take, whose own sentence already says "this frame's take".
-const SCENE_REPLACES = "A new scene replaces it.";
+// Beside a paid button, whose scene is laid and becomes the frame's take.
+const SCENE_REPLACES = "A new scene replaces this frame's take.";
 
 // Said of a frame whose setting has no price: its model has none pinned, is
 // retired or is no longer listed.
@@ -83,7 +83,8 @@ interface ComposedStep {
   approve: boolean;
   // The lines say something failed.
   failed?: boolean;
-  // What becomes of the take on show, said after the lines.
+  // What becomes of the take on show: a note beside the lines, which may say
+  // that something failed.
   replaces?: string;
   // What the step's button brings with it the first time.
   note?: string;
@@ -176,7 +177,6 @@ function foundStep(s: ComposedState): Next {
   if (s.mounted) {
     return {
       ...say("again", MOUNTED),
-      replaces: SCENE_REPLACES,
       adjust: true,
       warnings: s.warnings,
     };
@@ -215,7 +215,9 @@ const settled = (view: SlotView) =>
 
 // A step that ends in another take says so over the one on show.
 const replacing = (s: ComposedState, next: Next): Next =>
-  s.take ? { replaces: MOUNT_REPLACES, ...next } : next;
+  s.take
+    ? { ...next, replaces: paid(next.action) ? SCENE_REPLACES : MOUNT_REPLACES }
+    : next;
 
 // The first that applies: what is missing, the frame's own take, an approval,
 // what is on its way, then the cut-out, then the setting and the mount.
@@ -252,8 +254,7 @@ function composedStep(s: ComposedState): ComposedStep {
   };
 }
 
-export interface ComposedFooter
-  extends Omit<ComposedStep, "ahead" | "replaces"> {
+export interface ComposedFooter extends Omit<ComposedStep, "ahead"> {
   // The price of a paid step; null for a free one.
   price: { typical: number; max: number } | null;
   refusal: string | null;
@@ -271,18 +272,17 @@ export const NO_STEP: ComposedFooter = {
 };
 
 // The step with what it takes to pay for it: a paid one that cannot run keeps
-// its sentence, says why and loses its button; a free one asks for nothing.
+// its sentence, says why and loses its button, with what it would replace; a
+// free one asks for nothing.
 function composedFooter(
-  { ahead = [], replaces, ...said }: ComposedStep,
+  { ahead = [], ...step }: ComposedStep,
   pay: PayOffer,
 ): ComposedFooter {
-  const step = {
-    ...said,
-    lines: replaces ? [...said.lines, replaces] : said.lines,
-  };
   const free = { price: null, refusal: null, providers: false };
   if (!paid(step.action)) return { ...step, ...free };
-  if ("refusal" in pay) return { ...step, ...free, ...pay, action: null };
+  if ("refusal" in pay) {
+    return { ...step, ...free, ...pay, action: null, replaces: undefined };
+  }
   return {
     ...step,
     ...free,

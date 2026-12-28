@@ -233,8 +233,7 @@ export interface Row {
 }
 
 export const REPLACES = "It replaces this frame's take.";
-// Over a mounted take, whose own sentence already says "this frame's take".
-export const REPLACED = "A new scene replaces it.";
+export const REPLACED = "A new scene replaces this frame's take.";
 export const PROMISE = "Kiln lays your photo on it when it lands.";
 export const CUT_FIRST =
   "Cut out your product's photo first; it is free. Then Kiln makes the scene, at a price you see first.";
@@ -395,7 +394,7 @@ export const ROWS: Row[] = [
   row(
     "mounted, to review",
     { state: "found", asks: true, mounted: true, take: "take" },
-    `${MOUNTED} ${REPLACED}`,
+    MOUNTED,
     "pay",
     AGAIN,
   ),

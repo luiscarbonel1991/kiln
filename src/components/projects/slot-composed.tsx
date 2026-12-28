@@ -125,9 +125,10 @@ export function SlotComposed({
     ...(footer.failed ? footer.lines : []),
     ...(error && !empty ? [error] : []),
   ];
+  const notes = [footer.replaces, footer.note].filter((line) => line != null);
   const quiet = !(
     said.length ||
-    footer.note ||
+    notes.length ||
     footer.warnings?.length ||
     footer.refusal
   );
@@ -176,14 +177,11 @@ export function SlotComposed({
           !empty && quiet && "-mb-2",
         )}
       >
-        {said.map((line) => (
+        {[...said, ...notes].map((line) => (
           <p key={line} className={cn(NOTE, "text-on-surface-mid")}>
             {line}
           </p>
         ))}
-        {footer.note ? (
-          <p className={cn(NOTE, "text-on-surface-mid")}>{footer.note}</p>
-        ) : null}
         {footer.warnings?.map((line) => (
           <p key={line} className={cn(NOTE, "text-prov-brand")}>
             {line}
