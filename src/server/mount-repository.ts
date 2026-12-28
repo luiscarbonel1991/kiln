@@ -458,6 +458,7 @@ function orRefuse(frame: FrameNow | null): ReadyMount {
         frame.refusal,
         `${asked.w} x ${asked.h} ${asked.unit}`,
         frame.camera,
+        frame.realism === "composed" ? "scene" : "setting",
       ),
     );
   }

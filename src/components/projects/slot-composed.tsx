@@ -27,8 +27,8 @@ const PILL = "rounded-pill font-semibold";
 // The step's button, by what it does: its place in the page, its words and
 // what it says while its answer is on its way.
 const RUNS = {
-  make: { key: "make", label: "Make the setting", waits: "Queuing…" },
-  again: { key: "make", label: "Make another setting", waits: "Queuing…" },
+  make: { key: "make", label: "Make this scene", waits: "Queuing…" },
+  again: { key: "make", label: "Make another scene", waits: "Queuing…" },
   look: { key: "look", label: "Look again", waits: "Looking…" },
   mount: { key: "mount", label: MOUNT_START, waits: MOUNTING },
 } as const;

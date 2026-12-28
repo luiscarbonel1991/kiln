@@ -157,6 +157,34 @@ describe("the mount section's words", () => {
     }
   });
 
+  it("an angle at eye level ends on the button its frame has; no other sentence changes with it", () => {
+    const words: (
+      refusal: "angle" | "shape" | "size",
+      size: string,
+      camera?: "down" | "level",
+      button?: "scene" | "setting",
+    ) => string = mountRefusalWords;
+    const angle =
+      "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right.";
+    expect(words("angle", "5 x 3 in", "level", "scene")).toBe(
+      `${angle} Make another scene.`,
+    );
+    for (const button of [undefined, "setting"] as const) {
+      expect(words("angle", "5 x 3 in", "level", button)).toBe(
+        `${angle} Make another setting.`,
+      );
+    }
+    for (const [refusal, camera] of [
+      ["angle", "down"],
+      ["shape", "level"],
+      ["size", "level"],
+    ] as const) {
+      expect(words(refusal, "5 x 3 in", camera, "scene"), refusal).toBe(
+        words(refusal, "5 x 3 in", camera, "setting"),
+      );
+    }
+  });
+
   it("the mount Kiln makes is handed on as how far it is, and changes no word of the section's own", () => {
     for (const making of ["waiting", "running", "failed", null] as const) {
       const about = { ...base, making };

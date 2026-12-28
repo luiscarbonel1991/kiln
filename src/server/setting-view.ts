@@ -16,6 +16,7 @@ import {
   type FrameCamera,
   type MountView,
   mountSection,
+  type SettingButton,
 } from "@/lib/mount-words";
 import { providerBlock } from "@/lib/provider-block";
 import { failureForReader } from "@/lib/provider-key-words";
@@ -201,6 +202,7 @@ export async function frameSettings(
             productHref: `/products/${product.id}`,
             refusal,
             camera,
+            button: composedIds.has(frameId) ? "scene" : "setting",
             frameBusy: busy.has(frameId),
             outputs: card.outputs,
             approved: slot?.approvedOutput ?? null,
@@ -236,6 +238,7 @@ async function mountView(input: {
   productHref: string;
   refusal: "size" | "angle" | "shape" | null;
   camera: FrameCamera;
+  button: SettingButton;
   frameBusy: boolean;
   outputs: string[];
   approved: string | null;
@@ -258,6 +261,7 @@ async function mountView(input: {
     cutout: input.cutout,
     refusal: input.refusal,
     camera: input.camera,
+    button: input.button,
     frameBusy: input.frameBusy,
     take: !shown ? "none" : shown === input.approved ? "approved" : "take",
     mounted,

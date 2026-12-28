@@ -119,7 +119,7 @@ const footer = (over: Partial<Footer> = {}): Footer => ({
 });
 const MAKE = footer({
   lines: [
-    "Kiln makes the empty scene first. Laying your photo on it after is free.",
+    "Kiln makes the empty scene, then lays your own photo on it. You pay for the scene only.",
   ],
   action: "make",
   price: PRICE,
@@ -205,8 +205,8 @@ const shared = (over: Partial<Panel> = {}): Panel => ({
 
 describe("a composed frame's step, as drawn", () => {
   it.each<[string, Footer, string, string, string]>([
-    ["make the setting", MAKE, "make", "Make the setting", "button"],
-    ["make another setting", AGAIN, "make", "Make another setting", "button"],
+    ["make this scene", MAKE, "make", "Make this scene", "button"],
+    ["make another scene", AGAIN, "make", "Make another scene", "button"],
     ["look again", LOOK, "look", "Look again", "button"],
     ["mount", MOUNT, "mount", "Mount my product", "button"],
     ["the product's page", PRODUCT, "product", "Open the product", "a"],

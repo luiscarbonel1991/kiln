@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { START } from "@/lib/__tests__/fixtures/composed-frame";
 import {
   cutoutRow,
   mountRecord,
@@ -427,7 +428,7 @@ describe.skipIf(!enabled)(
       expect(failed.footer).toContain("503");
       for (const frame of ["etsy.in-use", "etsy.lifestyle", "instagram.hook"]) {
         expect(lost(frame).step, frame).toEqual(["make"]);
-        expect(lost(frame).footer, frame).toContain("Make another setting");
+        expect(lost(frame).footer, frame).toContain("Make another scene");
       }
 
       const found = markerRecord("found") as Prisma.InputJsonObject & {
@@ -477,7 +478,7 @@ describe.skipIf(!enabled)(
       expect(resized.footer).toContain(
         "Your product's size changed since this setting was made; make another setting.",
       );
-      expect(resized.footer).toContain("Make another setting");
+      expect(resized.footer).toContain("Make another scene");
     });
 
     it("a mounted take over a test take is approved from the footer", async () => {
@@ -536,9 +537,7 @@ describe.skipIf(!enabled)(
         for (const markup of [owner, member]) {
           // The state's own sentence stays.
           const { footer, panel } = heroOf(markup);
-          expect(footer).toContain(
-            "Kiln makes the empty scene first. Laying your photo on it after is free.",
-          );
+          expect(footer).toContain(START);
           expect(panel).not.toContain('data-testid="setting-etsy-hero-make"');
           // The mount is free: no key is asked for.
           expect(frameOf(markup, "etsy.in-use").step).toEqual(["mount"]);

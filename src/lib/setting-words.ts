@@ -63,6 +63,9 @@ export const SETTING_SAID: Partial<Record<SettingState, string>> = {
     "Kiln could not look for the marker this time. Looking again is free.",
   canceled: "The setting was canceled before it started; nothing was spent.",
 };
+// Said after the queued and the running sentence of a setting that asks for
+// its mount, at a composed frame's foot.
+export const SETTING_THEN_MOUNT = "Kiln lays your photo on it when it lands.";
 
 // The states of a finished setting, which show its image.
 const LANDED: SettingState[] = [

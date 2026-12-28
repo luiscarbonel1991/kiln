@@ -17,6 +17,7 @@ import {
   platePhoto,
   settingBytes,
 } from "@/server/__tests__/fixtures/mount-project";
+import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
 import {
   closeSettingStudio,
   markerRecord,
@@ -682,14 +683,20 @@ describe.skipIf(!enabled)(
         },
       });
 
-    it("a marker seen from an angle is refused: the photo was taken from the front; with the camera at eye level it does not say to set it", async () => {
+    it("a marker seen from an angle is refused: the photo was taken from the front; with the camera at eye level it does not say to set it, and names the button the frame has", async () => {
       const { mountProduct } = await mod();
       const f = await angled("angle");
-      await refused(
-        a,
-        () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
-        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.",
-      );
+      for (const [realism, words] of [
+        ["generated", "Make another setting."],
+        ["composed", "Make another scene."],
+      ] as const) {
+        await saveRealism(f.projectId, { frames: { "etsy.hero": realism } });
+        await refused(
+          a,
+          () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
+          `Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. ${words}`,
+        );
+      }
     });
 
     it("a marker seen from an angle on a frame whose camera looks down is refused, saying to set it to eye level first", async () => {

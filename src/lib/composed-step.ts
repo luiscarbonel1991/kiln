@@ -1,11 +1,15 @@
+import type { MountStand } from "@/domain/frame-view";
 import { toMicros } from "@/domain/generation-cost";
 import type { SlotView } from "@/domain/plan";
 import { boardFailureWords, CUT_OUT_FIRST } from "@/lib/cutout-words";
 import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import {
   type FrameCamera,
+  MOUNT_NOT_LAID,
   MOUNT_READY,
   MOUNT_REPLACES,
+  MOUNT_RUNS,
+  MOUNT_WAITS,
   MOUNTED,
   mountRefusalWords,
 } from "@/lib/mount-words";
@@ -15,14 +19,16 @@ import {
   type FrameSettingView,
   SETTING_FAILED,
   SETTING_SAID,
+  SETTING_THEN_MOUNT,
   type SettingState,
   settingOnItsWay,
 } from "@/lib/setting-words";
 
-// A composed frame's next step: cut the product's photo out (free), make the
-// setting (paid), mount the photo on it (free). The step comes from the
-// frame's state alone and whether a paid one can run from the key, the limit
-// and the price alone, so no state can offer what the server would refuse.
+// A composed frame's next step: cut the product's photo out (free), then make
+// the scene (paid once), which Kiln finishes by laying the photo on it (free).
+// The step comes from the frame's state alone and whether a paid one can run
+// from the key, the limit and the price alone, so no state can offer what the
+// server would refuse.
 
 // Why it cannot be composed is said under its dial; here, only the way out.
 const PHOTO_WAYS_OUT =
@@ -32,14 +38,16 @@ const CUT_THEN_MAKE = `${CUT_OUT_FIRST} Then Kiln makes the scene, at a price yo
 const CUTTING =
   "Your product's photo is being cut out. Come back when it is done.";
 const START =
-  "Kiln makes the empty scene first. Laying your photo on it after is free.";
+  "Kiln makes the empty scene, then lays your own photo on it. You pay for the scene only.";
+// Of a mounted take, whose own sentence already says "this frame's take".
+const SCENE_REPLACES = "A new scene replaces it.";
 
 // Said of a frame whose setting has no price: its model has none pinned, is
 // retired or is no longer listed.
 export const SETTING_NO_MODEL =
   "This frame's model cannot make a setting now; pick another under Model.";
 
-// What the step's button does: open the product's page, make the setting or
+// What the step's button does: open the product's page, make the scene or
 // another one (both paid), look for the marker again, or mount.
 export type ComposedAction = "product" | "make" | "again" | "look" | "mount";
 
@@ -50,6 +58,8 @@ export interface ComposedStep {
   approve: boolean;
   // The lines say something failed.
   failed?: boolean;
+  // What becomes of the take on show, said after the lines.
+  replaces?: string;
   // The step waits on the photo's cut-out, a place of its own on the
   // product's page.
   cutout?: boolean;
@@ -69,6 +79,10 @@ export interface ComposedState {
   // The product is made from a photo.
   photo: boolean;
   setting: SettingState;
+  // Kiln lays the photo on the setting when it lands.
+  asks: boolean;
+  // How the mount Kiln makes of it stands.
+  making: MountStand | null;
   // Why the setting failed, in the reader's words.
   failure: string | null;
   cutout: FrameCutout;
@@ -128,13 +142,21 @@ function cutoutStep(s: ComposedState): Next | null {
 
 function foundStep(s: ComposedState): Next {
   if (s.refusal) {
-    return say("again", mountRefusalWords(s.refusal, s.size, s.camera));
+    return say(
+      "again",
+      mountRefusalWords(s.refusal, s.size, s.camera, "scene"),
+    );
   }
   if (s.mounted) {
-    return { ...say("again", MOUNTED), adjust: true, warnings: s.warnings };
+    return {
+      ...say("again", MOUNTED),
+      replaces: SCENE_REPLACES,
+      adjust: true,
+      warnings: s.warnings,
+    };
   }
-  return s.take
-    ? say("mount", MOUNT_READY, MOUNT_REPLACES)
+  return s.making === "failed"
+    ? { ...say("mount", MOUNT_NOT_LAID), failed: true }
     : say("mount", MOUNT_READY);
 }
 
@@ -162,23 +184,40 @@ function settingStep(s: ComposedState): Next {
 const paid = (action: ComposedAction | null) =>
   action === "make" || action === "again";
 
-// The first that applies: what is missing or on its way, then the cut-out,
-// then the setting and the mount.
+const settled = (view: SlotView) =>
+  view.state === "approved" || view.state === "delivered";
+
+// A step that ends in another take says so over the one on show.
+const replacing = (s: ComposedState, next: Next): Next =>
+  s.take ? { replaces: MOUNT_REPLACES, ...next } : next;
+
+// The first that applies: what is missing, the frame's own take, an approval,
+// what is on its way, then the cut-out, then the setting and the mount.
 function nextStep(s: ComposedState): Next {
   if (!s.reference) return say(null, NO_REFERENCE);
   if (s.inBatch) return say(null, IN_PROGRESS);
   if (!s.photo) return say("product", PHOTO_WAYS_OUT);
+  // A take approved or delivered shows its approval and no step.
+  if (settled(s.view)) return say(null);
   if (settingOnItsWay(s.setting)) {
-    return say(null, SETTING_SAID[s.setting] ?? "");
+    // A first try that failed is told as it is, with no promise after it.
+    const then = s.asks && s.setting !== "retrying" ? [SETTING_THEN_MOUNT] : [];
+    return say(null, SETTING_SAID[s.setting] ?? "", ...then);
   }
-  return cutoutStep(s) ?? settingStep(s);
+  // A setting that is mounted reads so, whatever its row still says.
+  if (!s.mounted && (s.making === "waiting" || s.making === "running")) {
+    return replacing(
+      s,
+      say(null, s.making === "waiting" ? MOUNT_WAITS : MOUNT_RUNS),
+    );
+  }
+  const first = cutoutStep(s);
+  if (first) return first;
+  const next = settingStep(s);
+  return next.action === "look" ? next : replacing(s, next);
 }
 
-// A frame whose take is approved or delivered shows its approval and no step.
-export function composedStep(s: ComposedState): ComposedStep {
-  if (s.view.state === "approved" || s.view.state === "delivered") {
-    return { lines: [], action: null, approve: false };
-  }
+function composedStep(s: ComposedState): ComposedStep {
   const next = nextStep(s);
   return {
     ...next,
@@ -187,7 +226,8 @@ export function composedStep(s: ComposedState): ComposedStep {
   };
 }
 
-export interface ComposedFooter extends Omit<ComposedStep, "ahead"> {
+export interface ComposedFooter
+  extends Omit<ComposedStep, "ahead" | "replaces"> {
   // The price of a paid step; null for a free one.
   price: { typical: number; max: number } | null;
   refusal: string | null;
@@ -206,10 +246,14 @@ export const NO_STEP: ComposedFooter = {
 
 // The step with what it takes to pay for it: a paid one that cannot run keeps
 // its sentence, says why and loses its button; a free one asks for nothing.
-export function composedFooter(
-  { ahead = [], ...step }: ComposedStep,
+function composedFooter(
+  { ahead = [], replaces, ...said }: ComposedStep,
   pay: PayOffer,
 ): ComposedFooter {
+  const step = {
+    ...said,
+    lines: replaces ? [...said.lines, replaces] : said.lines,
+  };
   const free = { price: null, refusal: null, providers: false };
   if (!paid(step.action)) return { ...step, ...free };
   if ("refusal" in pay) return { ...step, ...free, ...pay, action: null };
@@ -261,6 +305,8 @@ export function composedPanel(input: {
     inBatch,
     photo,
     setting: setting?.state ?? "none",
+    asks: setting?.asks ?? false,
+    making: setting?.mount?.making ?? null,
     failure: setting?.failure ?? null,
     cutout,
     refusal: setting?.refusal ?? null,

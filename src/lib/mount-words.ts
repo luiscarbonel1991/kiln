@@ -25,6 +25,14 @@ export const MOUNT_READY =
 export const MOUNT_START = "Mount my product";
 export const MOUNTING = "Mounting your product…";
 export const MOUNTED = "Your product is mounted: it is this frame's take now.";
+// At a composed frame's foot, while the mount Kiln makes by itself waits its
+// turn, is being made, or failed.
+export const MOUNT_WAITS =
+  "Your setting is ready and waits its turn: Kiln lays your photo on it by itself. You can leave this page.";
+export const MOUNT_RUNS =
+  "Your setting is ready. Kiln is laying your photo on it…";
+export const MOUNT_NOT_LAID =
+  "Your setting is ready, but Kiln could not lay your photo on it this time. The scene is paid for; trying again is free.";
 export const MOUNT_REPLACES = "It replaces this frame's take.";
 const REPLACES_APPROVED =
   "It replaces this frame's approved take; you approve the new one.";
@@ -47,17 +55,22 @@ export const mountShapeWords = (size: string) =>
 // Where the frame's camera is now: looking down on the product, or not.
 export type FrameCamera = "down" | "level";
 
+// What the frame's paid button makes: a scene on a composed frame, whose mount
+// follows by itself; the setting alone on any other.
+export type SettingButton = "scene" | "setting";
+
 // Why the setting's marker cannot take this photo. A marker can come out at an
 // angle with the camera at eye level: only one that looks down is to change.
 export function mountRefusalWords(
   refusal: "angle" | "shape" | "size",
   size: string,
   camera?: FrameCamera,
+  button: SettingButton = "setting",
 ): string {
   if (refusal === "angle") {
     return camera === "down"
       ? `${MOUNT_ANGLE} Set the camera to eye level, then make another setting.`
-      : `${MOUNT_ANGLE} Make another setting.`;
+      : `${MOUNT_ANGLE} Make another ${button}.`;
   }
   return refusal === "shape" ? mountShapeWords(size) : MOUNT_SIZE_CHANGED;
 }
@@ -132,6 +145,7 @@ export function mountSection(input: {
   // Why the setting's marker cannot take this photo.
   refusal: "angle" | "shape" | "size" | null;
   camera?: FrameCamera;
+  button?: SettingButton;
   // A job queued or running on the frame.
   frameBusy: boolean;
   take: "none" | "take" | "approved";
@@ -202,7 +216,14 @@ export function mountSection(input: {
     return {
       ...view,
       state: "refused",
-      lines: [mountRefusalWords(input.refusal, input.size, input.camera)],
+      lines: [
+        mountRefusalWords(
+          input.refusal,
+          input.size,
+          input.camera,
+          input.button,
+        ),
+      ],
     };
   }
   if (input.frameBusy) {

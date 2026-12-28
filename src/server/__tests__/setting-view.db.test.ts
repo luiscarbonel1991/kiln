@@ -569,7 +569,7 @@ describe.skipIf(!enabled)(
       const DOWN =
         "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.";
       const LEVEL =
-        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.";
+        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another scene.";
       const { withSlotTuning } = await import("@/domain/plan");
       const { retuneSlot } = await import("@/server/slot-tuning");
       const { mountProduct } = await import("@/server/mount-repository");
@@ -657,6 +657,11 @@ describe.skipIf(!enabled)(
           }),
         ).rejects.toThrow(words);
       }
+      // Set to Generated, its button is still the setting's.
+      await saveRealism(project, { project: "generated" });
+      expect(
+        (await settingsOf(a, a.ana, project))["etsy.hero"].mount?.lines,
+      ).toEqual([LEVEL.replace("another scene", "another setting")]);
     });
 
     it("a newer setting that lands after a mount starts from zero: the button, what it replaces, no steps", async () => {
