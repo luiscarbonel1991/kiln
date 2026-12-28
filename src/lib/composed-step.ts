@@ -260,6 +260,8 @@ function composedStep(s: ComposedState): ComposedStep {
 export interface ComposedFooter extends Omit<ComposedStep, "ahead"> {
   // The price of a paid step; null for a free one.
   price: { typical: number; max: number } | null;
+  // When the frame's latest setting ended: a paid step sends it back.
+  ended: string | null;
   refusal: string | null;
   providers: boolean;
 }
@@ -270,6 +272,7 @@ export const NO_STEP: ComposedFooter = {
   action: null,
   approve: false,
   price: null,
+  ended: null,
   refusal: null,
   providers: false,
 };
@@ -280,8 +283,9 @@ export const NO_STEP: ComposedFooter = {
 function composedFooter(
   { ahead = [], ...step }: ComposedStep,
   pay: PayOffer,
+  ended: string | null,
 ): ComposedFooter {
-  const free = { price: null, refusal: null, providers: false };
+  const free = { price: null, ended, refusal: null, providers: false };
   if (!paid(step.action)) return { ...step, ...free };
   if ("refusal" in pay) {
     return { ...step, ...free, ...pay, action: null, replaces: undefined };
@@ -356,7 +360,7 @@ export function composedPanel(input: {
   const step = composedStep(state);
   const next = kept ? composedStep({ ...state, view: OPEN }) : step;
   return {
-    footer: composedFooter(step, pay),
+    footer: composedFooter(step, pay, setting?.ended ?? null),
     setting: setting && scenePanel(setting, next, pay, { kept, blocked }),
   };
 }
@@ -400,6 +404,7 @@ function scenePanel(
   const unsaid = (words: string[]) => words.filter((w) => !lines.includes(w));
   return {
     ...setting,
+    mounts: true,
     lines: note ? [...lines, note] : lines,
     replaces: Boolean(note),
     make: sells ? SCENE_BUTTON[buys] : null,

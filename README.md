@@ -1001,6 +1001,11 @@ already paid for, and mounting it is free. A take that is approved or delivered 
 replaced by itself: the new setting waits, in the "Empty scene" panel, until the maker
 mounts it. A setting asked for from a Generated frame is only a setting, as before.
 
+A page left open never buys twice by surprise. The paid button sends what the page showed:
+that Kiln would lay the photo on the setting, and when the frame's latest one ended. If the
+frame was turned to Generated or Composed since, or a newer setting landed or failed, the
+queue refuses, nothing is queued or charged, and the page shows the frame as it is now.
+
 ## Optional modules
 
 Features outside Kiln's core live in `src/modules/<id>` and stay off unless the

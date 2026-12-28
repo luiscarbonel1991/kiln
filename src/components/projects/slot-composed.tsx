@@ -19,7 +19,7 @@ import {
   type MountView,
   mountRequest,
 } from "@/lib/mount-words";
-import { PROVIDERS_HREF } from "@/lib/setting-words";
+import { PROVIDERS_HREF, SETTING_STALE } from "@/lib/setting-words";
 import { cn } from "@/lib/utils";
 
 const NOTE = "font-sans text-[0.78rem] leading-snug [overflow-wrap:anywhere]";
@@ -50,20 +50,23 @@ const OVERTAKEN = {
   off: "This frame is switched off now, so no take was made.",
 } as const;
 
-// A drawn take was refused because its frame changed under the page: once the
-// board catches up its button is gone, so the foot says it, from what the
-// frame is now. In the page, empty, on every scene, so it is announced.
+// A take, or a composed frame's scene, was refused because its frame changed
+// under the page: once the board catches up its button is gone, so the foot
+// says it, from what the frame is now. In the page, empty, on every scene, so
+// it is announced.
 export function SlotOvertaken({
   id,
   now,
 }: {
   id: string;
-  // Null while the model still draws the frame's takes.
+  // Null while the model draws the frame's takes: a take's refusal is still
+  // beside its button, and a scene's has none any more.
   now: keyof typeof OVERTAKEN | null;
 }) {
   const panel = useSlotPanel();
   const ref = useRef<HTMLDivElement>(null);
-  const said = panel?.overtaken && now ? OVERTAKEN[now] : null;
+  const turned = panel?.overtaken === "scene" ? SETTING_STALE : null;
+  const said = panel?.overtaken ? (now ? OVERTAKEN[now] : turned) : null;
   const setOvertaken = panel?.setOvertaken;
   useEffect(() => {
     if (!said) return;
@@ -147,6 +150,9 @@ export function SlotComposed({
           ...frame,
           // The price on the button: the queue refuses if its own is higher.
           shownMaxMicros: toMicros(price.max),
+          // And whether the frame is still as it was shown.
+          mounts: true,
+          ended: footer.ended,
         })
       : null;
   };
@@ -157,6 +163,7 @@ export function SlotComposed({
       const result = await ask();
       setDoing(false);
       setError(result && "error" in result ? result.error : null);
+      if (result && "planChanged" in result) panel?.setOvertaken("scene");
       keepFocus(statusRef.current);
     });
   };

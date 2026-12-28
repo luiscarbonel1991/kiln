@@ -8,6 +8,8 @@ import {
   useState,
 } from "react";
 
+type Overtaken = boolean | "scene";
+
 // What the parts of one frame's panel share, drawn apart by the server.
 interface Shared {
   // The "Empty scene" panel, and the button at the foot that opened it on its
@@ -15,10 +17,11 @@ interface Shared {
   settingOpen: boolean;
   settingFrom: HTMLElement | null;
   openSetting: (open: boolean, from?: HTMLElement) => void;
-  // A take was refused because the plan changed under the page. Its button
-  // goes when the board catches up, so the foot says it (SlotOvertaken).
-  overtaken: boolean;
-  setOvertaken: (overtaken: boolean) => void;
+  // A take was refused because the plan changed under the page, or the scene
+  // of a composed frame was. Its button goes when the board catches up, so the
+  // foot says it (SlotOvertaken).
+  overtaken: Overtaken;
+  setOvertaken: (overtaken: Overtaken) => void;
 }
 
 const Panel = createContext<Shared | null>(null);
@@ -32,7 +35,7 @@ export function SlotPanelSection(props: ComponentProps<"section">) {
     settingOpen: boolean;
     settingFrom: HTMLElement | null;
   }>({ settingOpen: false, settingFrom: null });
-  const [overtaken, setOvertaken] = useState(false);
+  const [overtaken, setOvertaken] = useState<Overtaken>(false);
   const shared = useMemo<Shared>(
     () => ({
       ...setting,

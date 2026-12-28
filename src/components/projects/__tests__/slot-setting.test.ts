@@ -23,6 +23,7 @@ const page = vi.hoisted(() => ({
   asked: [] as Promise<unknown>[],
   clicks: {} as Record<string, (() => void) | undefined>,
   answer: { queued: 1 } as unknown,
+  sent: [] as unknown[],
   look: { ok: true } as unknown,
   // What the closed popover holds, not drawn.
   content: null as unknown,
@@ -67,7 +68,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 vi.mock("@/app/actions/frame-setting", () => ({
-  makeSettingAction: async () => page.answer,
+  makeSettingAction: async (input: unknown) => {
+    page.sent.push(input);
+    return page.answer;
+  },
   lookAgainSettingAction: async () => page.look,
 }));
 vi.mock("@/app/actions/frame-mount", () => ({
@@ -250,6 +254,31 @@ describe("the setting's control, as drawn", () => {
     expect(times(draw({ ...failed, make: null }), CAMERA)).toBe(0);
     const held = { lines: ["Cut it out first."], failed: false };
     expect(times(draw({ ...failed, held }), CAMERA)).toBe(0);
+  });
+
+  it("the paid button sends what the panel showed: its price, whether Kiln mounts it, and when the last one ended", async () => {
+    const ended = "2026-12-28T10:00:00.123Z";
+    const given: Given = { state: "missing", ended };
+    for (const [setting, mounts] of [
+      [settingOf({ ...given, button: "setting" }), false],
+      [composedFrame(given).setting, true],
+      [composedFrame({ ...given, take: "approved" }).setting, true],
+    ] as const) {
+      page.sent = [];
+      draw(setting);
+      page.clicks["setting-etsy-hero-make"]?.();
+      await Promise.all(page.asked);
+      expect(page.sent).toEqual([
+        {
+          projectId: "project-1",
+          destinationId: "etsy",
+          slotKey: "hero",
+          shownMaxMicros: 127_000,
+          mounts,
+          ended,
+        },
+      ]);
+    }
   });
 
   it("a refusal is announced as an alert", async () => {

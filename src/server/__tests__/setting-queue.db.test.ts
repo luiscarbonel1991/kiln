@@ -78,7 +78,10 @@ describe.skipIf(!enabled)(
     const { roleRoute, takeEstimate } = await import("@/domain/model-routing");
     const { getMakerRoutes } = await import("@/server/maker-repository");
     const { KNOBS } = await import("@/domain/scene-knobs");
-    const { ProjectPlan, withSlotTuning } = await import("@/domain/plan");
+    const { composedCardIds, ProjectPlan, withSlotTuning } = await import(
+      "@/domain/plan"
+    );
+    const { frameSettings } = await import("@/server/setting-view");
     mode.current = MODE;
 
     let a: Studio;
@@ -119,7 +122,13 @@ describe.skipIf(!enabled)(
         strength: 0.65,
       },
     };
-    const batch = (projectId: string, cardId: string, request: unknown) =>
+    type Seen = { mounts: boolean; ended: string | null };
+    const batch = (
+      projectId: string,
+      cardId: string,
+      request: unknown,
+      seen?: Seen,
+    ) =>
       repo.enqueueBatch({
         makerId: a.makerId,
         projectId,
@@ -132,21 +141,41 @@ describe.skipIf(!enabled)(
               typeof repo.enqueueBatch
             >[0]["jobs"][number]["request"],
             estimateMicros: 70_000,
+            seen,
           },
         ],
       });
     const asked = (studio: Studio, person = studio.ana) => studio.as(person);
-    const make = (
+    // What a page opened now shows of a frame: that Kiln mounts its setting,
+    // and when its latest one ended.
+    const pageOf = async (
+      studio: Studio,
+      projectId: string,
+      slot = hero,
+    ): Promise<Seen> => {
+      const frame = `${slot.destinationId}.${slot.slotKey}`;
+      const row = await db.project.findUnique({ where: { id: projectId } });
+      const plan = ProjectPlan.safeParse(row?.plan);
+      const settings = await frameSettings(asked(studio), projectId);
+      return {
+        mounts: plan.success && composedCardIds(plan.data).includes(frame),
+        ended: settings[frame]?.ended ?? null,
+      };
+    };
+    // The button pressed on a page just opened, or on the one given.
+    const make = async (
       studio: Studio,
       projectId: string,
       slot = hero,
       shownMaxMicros = 10_000_000,
       person = studio.ana,
+      page?: Seen,
     ) =>
       queue.enqueueSetting(asked(studio, person), {
         projectId,
         ...slot,
         shownMaxMicros,
+        ...(page ?? (await pageOf(studio, projectId, slot))),
       });
 
     // The hero's setting asked for while another connection holds the
@@ -155,6 +184,7 @@ describe.skipIf(!enabled)(
     const askedWhileTurned = async (
       projectId: string,
       to: "composed" | "generated",
+      seen?: Seen,
     ): Promise<Outcome<{ queued: number }>> => {
       const turned = withRealism(await savedPlan(projectId), {
         frames: { "etsy.hero": to },
@@ -171,7 +201,7 @@ describe.skipIf(!enabled)(
         },
         async (held) => {
           const asked = outcome(
-            batch(projectId, "setting:etsy.hero", settingRequest()),
+            batch(projectId, "setting:etsy.hero", settingRequest(), seen),
           );
           await seenWaiting(held.pid, /FROM "Project"[\s\S]*FOR UPDATE/, asked);
           await held.release();
@@ -294,6 +324,121 @@ describe.skipIf(!enabled)(
           maxMicros: expect.any(Number),
         });
         expect(await jobsOf(projectId)).toEqual([]);
+      });
+    });
+
+    describe("asked for from a page that has gone stale", () => {
+      const STALE =
+        "This frame changed since you opened this page, so nothing was made or charged. See how it is now, then ask again.";
+      const press = (projectId: string, page: Seen) =>
+        make(a, projectId, hero, 10_000_000, a.ana, page);
+      // The frame's waiting setting ends as its worker writes it.
+      const end = (
+        projectId: string,
+        status: "done" | "failed" | "canceled",
+        cardId = "setting:etsy.hero",
+      ) =>
+        db.$executeRaw`
+          UPDATE "GenerationJob" SET "status" = ${status}, "finishedAt" = now(),
+            "outputUrl" = ${status === "done" ? SETTING_URL("stale") : null}
+          WHERE "projectId" = ${projectId} AND "cardId" = ${cardId}
+            AND "status" = 'queued'`;
+      const composed = async () => {
+        const { projectId } = await fresh();
+        await saveRealism(projectId, { project: "composed" });
+        await cutPhoto(a, projectId);
+        return projectId;
+      };
+
+      it.each(["done", "failed"] as const)(
+        "a setting that ended %s since is not bought again unseen; from the page as it is now it is",
+        async (status) => {
+          const projectId = await composed();
+          const old = await pageOf(a, projectId);
+          expect(old).toEqual({ mounts: true, ended: null });
+          await press(projectId, old);
+          await end(projectId, status);
+          const before = await repo.budget(a.makerId);
+          await expect(press(projectId, old)).rejects.toMatchObject({
+            reason: "setting-ended",
+            message: STALE,
+          });
+          expect(await jobsOf(projectId)).toHaveLength(1);
+          expect(await repo.budget(a.makerId)).toEqual(before);
+
+          // The normal second click, then a tab left on the first one.
+          const now = await pageOf(a, projectId);
+          expect(now.ended).toBe(
+            (await jobsOf(projectId))[0].finishedAt?.toISOString(),
+          );
+          expect((await press(projectId, now)).queued).toBe(1);
+          await end(projectId, status);
+          await expect(press(projectId, now)).rejects.toMatchObject({
+            reason: "setting-ended",
+          });
+          expect(await jobsOf(projectId)).toHaveLength(2);
+        },
+      );
+
+      it("one still on its way says so, one canceled before its call cost nothing, and another frame's is its own", async () => {
+        const projectId = await composed();
+        const page = await pageOf(a, projectId);
+        await press(projectId, page);
+        await expect(press(projectId, page)).rejects.toMatchObject({
+          reason: "already-queued",
+        });
+        await end(projectId, "canceled");
+        expect(await pageOf(a, projectId)).toEqual(page);
+        await make(a, projectId, { ...hero, slotKey: "in-use" });
+        await end(projectId, "done", "setting:etsy.in-use");
+        expect((await press(projectId, page)).queued).toBe(1);
+      });
+
+      it("a generated frame's setting is held to its page too", async () => {
+        const { projectId } = await fresh();
+        const page = await pageOf(a, projectId);
+        expect(page).toEqual({ mounts: false, ended: null });
+        await press(projectId, page);
+        await end(projectId, "done");
+        await expect(press(projectId, page)).rejects.toMatchObject({
+          reason: "setting-ended",
+        });
+        expect(
+          (await press(projectId, await pageOf(a, projectId))).queued,
+        ).toBe(1);
+      });
+
+      it("turned to Generated or to Composed since, nothing is bought", async () => {
+        const turned = { reason: "dial-turned", message: STALE };
+        const projectId = await composed();
+        const wasComposed = await pageOf(a, projectId);
+        await saveRealism(projectId, { project: "generated" });
+        await expect(press(projectId, wasComposed)).rejects.toMatchObject(
+          turned,
+        );
+        // The other way, whether or not the photo is cut out.
+        const wasGenerated = await pageOf(a, projectId);
+        const bare = (await fresh()).projectId;
+        for (const id of [projectId, bare]) {
+          await saveRealism(id, { project: "composed" });
+          await expect(press(id, wasGenerated)).rejects.toMatchObject(turned);
+          expect(await jobsOf(id)).toEqual([]);
+        }
+        expect((await press(projectId, wasComposed)).queued).toBe(1);
+      });
+
+      it("a dial turned while the click waits for the project is what it is held to", async () => {
+        for (const to of ["generated", "composed"] as const) {
+          const projectId = await composed();
+          const was = to === "generated" ? "composed" : "generated";
+          await saveRealism(projectId, { frames: { "etsy.hero": was } });
+          const page = await pageOf(a, projectId);
+          const answer = await askedWhileTurned(projectId, to, page);
+          expect(answer, to).toMatchObject({
+            error: { reason: "dial-turned", message: STALE },
+          });
+          expect(await jobsOf(projectId)).toEqual([]);
+        }
       });
     });
 

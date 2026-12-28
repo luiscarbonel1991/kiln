@@ -10,6 +10,8 @@ const enqueueSetting = vi.fn(
       destinationId: string;
       slotKey: string;
       shownMaxMicros: number;
+      mounts: boolean;
+      ended: string | null;
     },
   ) => ({ batchId: "batch-1", queued: 1, skipped: [] as string[] }),
 );
@@ -43,6 +45,8 @@ const ask = {
   destinationId: "etsy",
   slotKey: "hero",
   shownMaxMicros: 270_000,
+  mounts: true,
+  ended: "2026-12-28T10:00:00.123Z",
 };
 
 beforeEach(() => {
@@ -77,10 +81,26 @@ describe("makeSettingAction", () => {
       );
       expect(await makeSettingAction(ask)).toEqual({ error: words });
     }
+    expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("a frame id with a dot, a missing price or an unknown field is refused before anything runs", async () => {
+  it("a page gone stale is brought up to date with its refusal, and told when the dial was turned", async () => {
+    const words = "This frame changed.";
+    for (const [reason, answer] of [
+      ["setting-ended", { error: words }],
+      ["dial-turned", { error: words, planChanged: true }],
+    ] as const) {
+      refresh.mockClear();
+      enqueueSetting.mockRejectedValueOnce(new QueueRefusal(reason, words));
+      expect(await makeSettingAction(ask)).toEqual(answer);
+      expect(refresh, reason).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("a frame id with a dot, a missing price or page, or an unknown field is refused before anything runs", async () => {
     const { shownMaxMicros: _, ...noPrice } = ask;
+    const { mounts: _m, ...noDial } = ask;
+    const { ended: _e, ...noEnd } = ask;
     for (const input of [
       { ...ask, destinationId: "etsy.hero" },
       { ...ask, destinationId: "" },
@@ -89,6 +109,9 @@ describe("makeSettingAction", () => {
       { ...ask, slotKey: "x".repeat(65) },
       { ...ask, projectId: "" },
       noPrice,
+      noDial,
+      noEnd,
+      { ...ask, ended: "yesterday" },
       { ...ask, shownMaxMicros: -1 },
       { ...ask, shownMaxMicros: 1.5 },
       { ...ask, promptOverride: "a prompt of the client's" },

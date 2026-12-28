@@ -40,7 +40,7 @@ import {
   mountSize,
 } from "@/server/mount-repository";
 import { loadProjectBoard } from "@/server/project-repository";
-import { latestSettingJobs } from "@/server/setting-repository";
+import { latestSettingJobs, settingsEnded } from "@/server/setting-repository";
 
 // The product photo's cut-out that counts (currentCutout), as the mount
 // section reads it.
@@ -94,6 +94,9 @@ export async function frameSettings(
   const plan = loaded?.board.plan;
   const product = loaded?.product;
   if (!loaded || !plan || !product) return {};
+  // Before the settings themselves: one that ends in between leaves this page
+  // with the older time, and its paid button is refused, never the reverse.
+  const ended = await settingsEnded(maker, projectId);
   const jobs = await latestSettingJobs(maker, projectId);
   const size = dimensionsLabel(product.dimensions);
   const photo = product.source.kind === "photo";
@@ -182,6 +185,7 @@ export async function frameSettings(
             0,
             context.route,
           ),
+      ended: ended[settingCardId(ref.destinationId, ref.slotKey)] ?? null,
       photo,
       cameraAbove: cameraOf(asked) === "down",
       nextAbove: camera === "down",

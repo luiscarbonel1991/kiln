@@ -102,6 +102,12 @@ export function settingState(
   }
 }
 
+// What a paid button's click is held to: what its page showed.
+export type SettingPage = Pick<FrameSettingView, "mounts" | "ended">;
+
+export const SETTING_STALE =
+  "This frame changed since you opened this page, so nothing was made or charged. See how it is now, then ask again.";
+
 type Corners = {
   tl: [number, number];
   tr: [number, number];
@@ -135,6 +141,11 @@ export interface FrameSettingView {
   // it is now: its camera looks down, or its model makes 1K. The lines may
   // already say it, of the setting that landed.
   ahead?: string[];
+  // What the paid button is pressed on, sent back with it, so a page that has
+  // gone stale buys nothing: Kiln mounts the setting when it lands
+  // (composedPanel), and when the frame's latest one ended.
+  mounts: boolean;
+  ended: string | null;
   // On a composed frame, why no scene is sold now (composedPanel); null when
   // one is.
   held?: {
@@ -185,6 +196,7 @@ export function settingPanel(input: {
   // Whether the reader is the studio's owner, who can add or replace a key.
   owner?: boolean;
   price: { typical: number; max: number } | null;
+  ended: string | null;
   // A product made from a photo, which a mount lays on the setting: whether
   // the setting the panel tells of is seen from above, whether a new one
   // would be, and whether its model makes it at 1K.
@@ -224,6 +236,8 @@ export function settingPanel(input: {
       : [];
   return {
     state,
+    mounts: false,
+    ended: input.ended,
     button: SETTING_BUTTON[state],
     lines: [SETTING_INTRO, ...said, ...seen, ...(replaces ? [REPLACES] : [])],
     sizeLine: [`marker ${input.size}`, "facing the camera", input.place]

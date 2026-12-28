@@ -86,6 +86,8 @@ export interface Given {
   blocked?: string | null;
   owner?: boolean;
   failure?: string | null;
+  // When the frame's latest setting ended.
+  ended?: string | null;
   // The setting's own cautions, and the mount's.
   cameraAbove?: boolean;
   nextAbove?: boolean;
@@ -127,6 +129,7 @@ export function settingOf(given: Given = {}) {
     cameraAbove: given.cameraAbove,
     nextAbove: given.nextAbove,
     oneK: given.oneK,
+    ended: given.ended ?? null,
   });
   const about = {
     photo,

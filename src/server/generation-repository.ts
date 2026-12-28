@@ -49,6 +49,7 @@ import { CUT_OUT_FIRST } from "@/lib/cutout-words";
 import { assertDatabaseUrl, db } from "@/lib/db";
 import { failureForReader } from "@/lib/provider-key-words";
 import { composedBar } from "@/lib/realism-words";
+import { SETTING_STALE, type SettingPage } from "@/lib/setting-words";
 import { currentProviderKeyIds, inProviderKeyScope } from "@/providers/keys";
 import { providerMode } from "@/providers/mode";
 import { noteBatchEnd } from "@/server/batch-end";
@@ -58,6 +59,7 @@ import { isLockTrouble } from "@/server/lock-trouble";
 import type { MakerRef } from "@/server/maker-repository";
 import { mountsOf } from "@/server/mount-records";
 import { holdProject, queueMount } from "@/server/mount-task-repository";
+import { settingsEnded } from "@/server/setting-repository";
 import { memberAsk } from "@/server/studio-owner";
 
 // Persistence for the background generation queue. Every closing write on a
@@ -77,6 +79,8 @@ export class QueueRefusal extends Error {
       | "cap"
       | "estimate-changed"
       | "already-queued"
+      | "dial-turned"
+      | "setting-ended"
       | "not-in-plan"
       | "needs-scene"
       | "needs-cutout"
@@ -95,6 +99,8 @@ export interface NewJob {
   estimateMicros: number;
   // The models it may move to, in order (empty: it runs its one model).
   next?: RouteEntry[];
+  // Of a setting asked for from a page: what the page showed of its frame.
+  seen?: SettingPage;
 }
 
 export interface ClaimedJob {
@@ -318,6 +324,15 @@ export async function enqueueBatch(input: {
           composed.add(settingCardId(ref.destinationId, ref.slotKey));
         }
       }
+      // The page sold a setting Kiln mounts, or one it does not: another one
+      // is not bought in its place.
+      if (
+        input.jobs.some(
+          (j) => j.seen && j.seen.mounts !== composed.has(j.cardId),
+        )
+      ) {
+        throw new QueueRefusal("dial-turned", SETTING_STALE);
+      }
       if (composed.size > 0) {
         const refusal = await cutoutRefusal({ id: makerId }, projectId, tx);
         if (refusal) throw new QueueRefusal("needs-cutout", refusal);
@@ -384,6 +399,16 @@ export async function enqueueBatch(input: {
           ? "The setting for this frame is already in the queue."
           : "Every scene asked for is already in the queue.",
       );
+    }
+    // A page that never saw the latest setting end would buy it twice. Read
+    // after the ones on their way: one that ended in between is seen here.
+    if (fresh.some((j) => j.seen)) {
+      const ended = await settingsEnded({ id: makerId }, projectId, tx);
+      if (
+        fresh.some((j) => j.seen && j.seen.ended !== (ended[j.cardId] ?? null))
+      ) {
+        throw new QueueRefusal("setting-ended", SETTING_STALE);
+      }
     }
     // Whether Kiln lays the photo on it once it lands is the frame's dial at
     // this moment, under the same lock, and never what the caller sent.

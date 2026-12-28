@@ -514,6 +514,8 @@ describe.skipIf(!enabled)(
           projectId,
           ...hero,
           shownMaxMicros: maxMicros,
+          mounts: true,
+          ended: null,
         });
         await approveAll(projectId);
         await queue.enqueueProjectCards(ana(), {
@@ -568,6 +570,8 @@ describe.skipIf(!enabled)(
                 destinationId: "etsy",
                 slotKey: "hero",
                 shownMaxMicros: 10_000_000,
+                mounts: true,
+                ended: null,
               }),
             ).rejects.toMatchObject({ reason: "cap", message: words });
             // The dial answers before the cap, which a take of it never meets.

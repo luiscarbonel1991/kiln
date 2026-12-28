@@ -161,6 +161,23 @@ describe.skipIf(!enabled)(
         sizeLine: "marker 5 x 3 in · facing the camera · on a plain backdrop",
       });
       expect(hero.lines).toContain("Kiln found where your product goes.");
+      // When each frame's latest setting ended, whatever became of it.
+      const ended = async (cardId: string) =>
+        (
+          await db.generationJob.findFirstOrThrow({
+            where: { projectId, cardId },
+            orderBy: { finishedAt: "desc" },
+          })
+        ).finishedAt?.toISOString();
+      expect(hero.ended).toBe(await ended("setting:etsy.hero"));
+      expect(settings["etsy.in-use"]).toMatchObject({
+        state: "failed",
+        ended: await ended("setting:etsy.in-use"),
+      });
+      expect(settings["etsy.lifestyle"]).toMatchObject({
+        state: "none",
+        ended: null,
+      });
 
       // The price is the frame's model at 2K along no route, with no look.
       const card = await db.card.findUniqueOrThrow({

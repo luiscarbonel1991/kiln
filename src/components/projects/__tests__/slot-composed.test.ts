@@ -129,6 +129,7 @@ const footer = (over: Partial<Footer> = {}): Footer => ({
   action: null,
   approve: false,
   price: null,
+  ended: null,
   refusal: null,
   providers: false,
   ...over,
@@ -398,8 +399,13 @@ describe("a composed frame's step, as drawn", () => {
 describe("a composed frame's step, clicked", () => {
   const settled = () => Promise.all(page.asked);
 
-  it("making a setting, or another, sends the price shown as the most it may cost", async () => {
-    for (const shown of [MAKE, AGAIN]) {
+  it("making a setting, or another, sends what the page showed: the most it may cost, that Kiln mounts it, and when the last one ended", async () => {
+    const ENDED = "2026-12-28T10:00:00.123Z";
+    for (const [shown, ended] of [
+      [MAKE, null],
+      [AGAIN, null],
+      [footOf({ state: "cut-off", ended: ENDED }), ENDED],
+    ] as const) {
       page.sent = [];
       page.slots = [];
       page.answer = { queued: 1 };
@@ -407,7 +413,7 @@ describe("a composed frame's step, clicked", () => {
       page.clicks[`${ID}-make`]?.();
       await settled();
       expect(page.sent).toEqual([
-        ["make", { ...FRAME, shownMaxMicros: 127_000 }],
+        ["make", { ...FRAME, shownMaxMicros: 127_000, mounts: true, ended }],
       ]);
     }
   });
@@ -616,6 +622,31 @@ describe("a drawn take refused after the plan changed under the page", () => {
       expect(region).toContain('role="alert"');
       expect(region).not.toMatch(/hidden/);
     }
+  });
+
+  it("a scene refused because the frame was turned to Generated is said there, where its button was", async () => {
+    const STALE =
+      "This frame changed since you opened this page, so nothing was made or charged. See how it is now, then ask again.";
+    page.panel = shared();
+    for (const [answer, told] of [
+      [{ error: STALE, planChanged: true }, [["overtaken", "scene"]]],
+      [{ error: STALE }, []],
+    ] as const) {
+      page.slots = [];
+      page.told = [];
+      page.answer = answer;
+      draw(MAKE);
+      page.clicks[`${ID}-make`]?.();
+      await Promise.all(page.asked);
+      expect(page.told).toEqual([["overtaken", false], ...told]);
+      // While the step is there, it is said beside its button.
+      expect(said(draw(MAKE), `${ID}-alert`)).toBe(STALE);
+    }
+    page.panel = shared({ overtaken: "scene" });
+    expect(said(foot(null), "slot-etsy-hero-overtaken")).toBe(STALE);
+    expect(said(foot("off"), "slot-etsy-hero-overtaken")).toBe(
+      "This frame is switched off now, so no take was made.",
+    );
   });
 
   it("once it stops being true it is forgotten", () => {

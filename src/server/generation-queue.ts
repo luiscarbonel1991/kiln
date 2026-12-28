@@ -51,6 +51,7 @@ import { env } from "@/lib/env";
 import { queueNoKeyLine } from "@/lib/provider-key-words";
 import { CATALOG, findRecipe, SEED_RECIPES } from "@/lib/recipes";
 import type { SceneQuote } from "@/lib/scene-offer";
+import type { SettingPage } from "@/lib/setting-words";
 import { storeAsset } from "@/providers/asset-bytes";
 import { hasProviderKey, providerKeyId } from "@/providers/keys";
 import { providerMode } from "@/providers/mode";
@@ -795,7 +796,7 @@ export async function estimateSetting(
 }
 
 // Queue one frame's setting, alone, as a batch of one, at no more than the
-// price the maker was shown; the queue refuses a frame's take here.
+// price the maker was shown and only while the frame is as their page had it; the queue refuses a frame's take here.
 export async function enqueueSetting(
   maker: MakerRef,
   input: {
@@ -803,7 +804,7 @@ export async function enqueueSetting(
     destinationId: string;
     slotKey: string;
     shownMaxMicros: number;
-  },
+  } & SettingPage,
 ): Promise<{ batchId: string; queued: number; skipped: string[] }> {
   const result = await settingEstimate(maker, input)
     .then((estimate) =>
@@ -818,6 +819,7 @@ export async function enqueueSetting(
             request: estimate.request,
             estimateMicros: estimate.maxMicros,
             next: estimate.next,
+            seen: { mounts: input.mounts, ended: input.ended },
           },
         ],
         shownMaxMicros: input.shownMaxMicros,

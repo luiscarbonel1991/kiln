@@ -195,6 +195,25 @@ async function lookInTime<T>(look: () => Promise<T>): Promise<T> {
   }
 }
 
+// When each frame's latest setting ended, landed or failed, by the setting's
+// card id. One canceled never went out: it cost nothing and is not counted.
+// A page hands it back with its paid button, and it is compared as it was
+// given (the column keeps milliseconds, as the text does).
+export async function settingsEnded(
+  maker: MakerRef,
+  projectId: string,
+  client: Prisma.TransactionClient = db,
+): Promise<Record<string, string>> {
+  const rows = await client.$queryRaw<{ cardId: string; ended: Date }[]>`
+    SELECT "cardId", MAX("finishedAt") AS "ended"
+    FROM "GenerationJob"
+    WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
+      AND "cardId" LIKE ${`${SETTING_CARD_PREFIX}%`}
+      AND "status" IN ('done', 'failed') AND "finishedAt" IS NOT NULL
+    GROUP BY "cardId"`;
+  return Object.fromEntries(rows.map((r) => [r.cardId, r.ended.toISOString()]));
+}
+
 // Each frame's latest setting job (whatever its state), with its latest
 // finished one, keyed by the setting's card id: what the board shows.
 export interface SettingJobRow {

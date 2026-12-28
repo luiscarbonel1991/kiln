@@ -172,6 +172,9 @@ export function SettingPanel({
         ...frame,
         // The price on the button: the queue refuses if its own is higher.
         shownMaxMicros: toMicros(price.max),
+        // And whether the frame is still as it was shown.
+        mounts: setting.mounts,
+        ended: setting.ended,
       });
       setDoing(null);
       if ("error" in result) {
