@@ -5,9 +5,11 @@ import {
   type JobLike,
   type PlanSlot,
   type ProjectPlan,
+  queuedState,
   type Realism,
   type SlotState,
   type SlotView,
+  settingCardId,
   slotCardId,
   slotState,
 } from "@/domain/plan";
@@ -32,6 +34,10 @@ export interface FrameView {
   fill: SlotFill;
   aspect: string | null;
   state: SlotState;
+  // Being made now, its own take or a composed frame's setting or mount: what
+  // tells a frame in the queue from one that waits for the maker, both
+  // "queued". Absent otherwise.
+  inBatch?: boolean;
   failed: boolean;
   error?: string;
   // A finished take of a scene or video, the maker's photo, or the approved
@@ -113,6 +119,62 @@ function outputOf(
   return card.outputs[0] ?? null;
 }
 
+// How the mount a composed frame's setting asked for stands, while it is not
+// over or it failed.
+export type MountStand = "waiting" | "running" | "failed";
+
+// A composed frame has no take of the model's in the queue: its setting, then
+// the mount Kiln makes of it, are what is being made. Its own take in the queue
+// is said first, and an approved or delivered one keeps its word, since Kiln
+// never replaces it by itself.
+function withComposing(
+  view: SlotView,
+  { setting, mount }: { setting?: JobLike; mount?: MountStand },
+): SlotView {
+  if (
+    view.inBatch ||
+    ["off", "generating", "approved", "delivered"].includes(view.state)
+  ) {
+    return view;
+  }
+  const making = queuedState(setting);
+  if (making) {
+    return {
+      state: making,
+      failed: false,
+      inBatch: true,
+      composing: setting?.status === "queued" ? "waiting" : "running",
+    };
+  }
+  if (mount !== "waiting" && mount !== "running") return view;
+  return {
+    state: mount === "running" ? "mounting" : "queued",
+    failed: false,
+    inBatch: true,
+    composing: mount,
+  };
+}
+
+// A frame's state wherever it is read, the board's and an agent's: its own
+// (slotState), and what is made for a composed one. `mounts` is by the frame's
+// card, and `jobs` holds its setting under the setting's.
+export function frameState(
+  plan: ProjectPlan,
+  destinationId: string,
+  slot: PlanSlot,
+  card: CardLike | undefined,
+  jobs: Record<string, JobLike>,
+  mounts: Record<string, MountStand> = {},
+): SlotView {
+  const frame = slotCardId(destinationId, slot.key);
+  const view = slotState(slot, card, jobs[frame]);
+  if (frameRealism(plan, slot) !== "composed") return view;
+  return withComposing(view, {
+    setting: jobs[settingCardId(destinationId, slot.key)],
+    mount: mounts[frame],
+  });
+}
+
 export function frameViews(
   plan: ProjectPlan,
   cards: Record<string, CardLike>,
@@ -121,6 +183,7 @@ export function frameViews(
   product?: Product,
   // What Kiln read in each frame's shown take (null: never checked).
   checks: Record<string, TakeCheck | null> = {},
+  mounts: Record<string, MountStand> = {},
 ): FrameView[] {
   const looks =
     product && (product.colours.length > 1 || productStyles(product).length > 0)
@@ -130,7 +193,7 @@ export function frameViews(
     d.slots.map((slot): FrameView => {
       const frame = slotCardId(d.destinationId, slot.key);
       const card = cards[frame];
-      const view = slotState(slot, card, jobs[frame]);
+      const view = frameState(plan, d.destinationId, slot, card, jobs, mounts);
       const look =
         looks && slot.fill === "scene" ? slotLook(plan, slot, looks) : null;
       const output = outputOf(slot, card);
@@ -143,6 +206,7 @@ export function frameViews(
         fill: slot.fill,
         aspect: slot.aspect ?? null,
         state: view.state,
+        ...(view.inBatch ? { inBatch: true } : {}),
         failed: view.failed,
         ...(view.error ? { error: view.error } : {}),
         output,
@@ -184,6 +248,7 @@ export function frameSlots(
   plan: ProjectPlan,
   cards: Record<string, CardLike>,
   jobs: Record<string, JobLike>,
+  mounts: Record<string, MountStand> = {},
 ): FrameSlot[] {
   return plan.destinations.flatMap((d) =>
     d.slots.map((slot) => {
@@ -193,7 +258,7 @@ export function frameSlots(
         cardId,
         slot,
         card,
-        view: slotState(slot, card, jobs[cardId]),
+        view: frameState(plan, d.destinationId, slot, card, jobs, mounts),
         realism: frameRealism(plan, slot),
       };
     }),

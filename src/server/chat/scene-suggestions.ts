@@ -108,13 +108,19 @@ async function onProject(
   const loaded = await loadProjectBoard(maker, project);
   const plan = loaded?.board.plan;
   if (!plan) return suggested.map((s) => [s.id, GONE]);
-  const { jobs, version } = await projectGenerationState(maker, project);
+  const { jobs, mounts, version } = await projectGenerationState(
+    maker,
+    project,
+  );
   const { cards, master } = loaded.board;
   const product = followedProduct(loaded);
   const slots = new Map(
-    frameSlots(plan, Object.fromEntries(cards.map((c) => [c.id, c])), jobs).map(
-      (s) => [s.cardId, s],
-    ),
+    frameSlots(
+      plan,
+      Object.fromEntries(cards.map((c) => [c.id, c])),
+      jobs,
+      mounts,
+    ).map((s) => [s.cardId, s]),
   );
   const standing = suggested.map((s) => {
     const at = slots.get(s.frame);

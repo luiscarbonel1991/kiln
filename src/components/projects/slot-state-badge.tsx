@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 // Slot states in the provenance hues (globals.css): pine = exact / approved
 // (true to the spec), terracotta = the maker's own photo, slate = to review,
-// primary = generating, amber = retrying.
+// primary = generating or mounting, amber = retrying.
 const STYLE: Record<SlotView["state"], { label: string; className: string }> = {
   off: {
     label: "off",
@@ -19,6 +19,10 @@ const STYLE: Record<SlotView["state"], { label: string; className: string }> = {
   retrying: {
     label: "retrying",
     className: "text-prov-brand bg-prov-brand/10",
+  },
+  mounting: {
+    label: "mounting",
+    className: "text-primary bg-primary/10 animate-pulse",
   },
   "to-review": {
     label: "to review",

@@ -89,6 +89,7 @@ async function loadFrames(maker: MakerRef, projectId: string) {
     product,
     cards,
     jobs: state.jobs,
+    mounts: state.mounts,
     checks,
     reference: master !== null,
   };
@@ -100,8 +101,11 @@ export async function projectFrames(
 ): Promise<ProjectFrames | null> {
   const loaded = await loadFrames(maker, projectId);
   if (!loaded) return null;
-  const { project, plan, cards, jobs, product, checks } = loaded;
-  return { project, frames: frameViews(plan, cards, jobs, product, checks) };
+  const { project, plan, cards, jobs, product, checks, mounts } = loaded;
+  return {
+    project,
+    frames: frameViews(plan, cards, jobs, product, checks, mounts),
+  };
 }
 
 // The scene frames a batch would generate now, as the board's Generate picks
@@ -118,7 +122,8 @@ export async function waitingProjectFrames(
 } | null> {
   const loaded = await loadFrames(maker, projectId);
   if (!loaded) return null;
-  const slots = frameSlots(loaded.plan, loaded.cards, loaded.jobs);
+  const { plan, cards, jobs, mounts } = loaded;
+  const slots = frameSlots(plan, cards, jobs, mounts);
   return {
     waiting: waitingFrames(slots),
     composed: waitingComposed(slots),

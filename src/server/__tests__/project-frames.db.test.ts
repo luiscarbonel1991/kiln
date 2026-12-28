@@ -3,6 +3,8 @@ import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
 import {
   closeSettingStudio,
   plannedProject,
+  SETTING_URL,
+  settingJob,
   settingProduct,
 } from "@/server/__tests__/fixtures/setting-project";
 import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
@@ -197,6 +199,79 @@ describe.skipIf(!enabled)("a frame's realism (database)", async () => {
         composed: ["etsy.hero", "etsy.lifestyle", "instagram.hook"],
       });
     }
+  });
+
+  it("a composed frame being made says so, to whoever reads it, and nobody is told that it waits", async () => {
+    const { db } = await import("@/lib/db");
+    const { providerMode } = await import("@/providers/mode");
+    const id = await plannedProject(
+      studio,
+      await settingProduct(studio, `FR-MADE-${stamp}`),
+    );
+    await saveRealism(id, { frames: { "etsy.hero": "composed" } });
+    const setting = await settingJob(studio, {
+      mode: `frames-made-${stamp}`,
+      projectId: id,
+      cardId: "setting:etsy.hero",
+      status: "queued",
+    });
+    const reads = async (expected: Record<string, unknown>) => {
+      for (const reader of [
+        studio.as(studio.ana),
+        studio.as(studio.bob),
+        studio.as(),
+      ]) {
+        const read = await projectFrames(reader, id);
+        const at = (frame: string) =>
+          read?.frames.find((f) => f.frame === frame);
+        expect(at("etsy.hero")).toMatchObject({ failed: false, ...expected });
+        // One that waits for the maker says the same state, and not this.
+        expect(at("etsy.in-use")).toMatchObject({ state: "queued" });
+        expect(at("etsy.in-use")?.inBatch).not.toBe(true);
+        expect((await waitingProjectFrames(reader, id))?.composed).toEqual([]);
+      }
+    };
+    await reads({ state: "queued", inBatch: true });
+    await db.generationJob.update({
+      where: { id: setting.jobId },
+      data: { status: "running", attempt: 1 },
+    });
+    await reads({ state: "generating", inBatch: true });
+
+    await db.generationJob.update({
+      where: { id: setting.jobId },
+      data: {
+        status: "done",
+        outputUrl: SETTING_URL(`made-${stamp}`),
+        finishedAt: new Date(),
+      },
+    });
+    const task = await db.mountTask.create({
+      data: {
+        makerId: studio.makerId,
+        projectId: id,
+        cardId: "etsy.hero",
+        settingJobId: setting.jobId,
+        mode: providerMode(),
+      },
+    });
+    await reads({ state: "queued", inBatch: true });
+    await db.mountTask.update({
+      where: { id: task.id },
+      data: { status: "running", attempt: 1, startedAt: new Date() },
+    });
+    await reads({ state: "mounting", inBatch: true });
+    const sent = JSON.stringify(await projectFrames(studio.as(), id));
+    expect(sent).not.toContain(task.id);
+    expect(sent).not.toContain(setting.jobId);
+
+    // Over, it waits for the maker again.
+    await db.mountTask.update({
+      where: { id: task.id },
+      data: { status: "failed", reason: "timeout", finishedAt: new Date() },
+    });
+    const over = await waitingProjectFrames(studio.as(studio.ana), id);
+    expect(over?.composed).toEqual(["etsy.hero"]);
   });
 
   it("another studio reads none of it", async () => {

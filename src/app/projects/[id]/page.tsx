@@ -224,7 +224,9 @@ export default makerPage(async function ProjectBoardPage(
   const spend = plan ? await projectSpend(maker, board.id) : null;
   const cost =
     plan && spend ? projectCost(plan, spend.byCard, spend.directMicros) : null;
-  const rows = plan ? boardRows({ ...board, plan }, generation.jobs) : [];
+  const rows = plan
+    ? boardRows({ ...board, plan }, generation.jobs, generation.mounts)
+    : [];
   const ready = plan && board.master;
   const [estimate, quotes, fits] = await Promise.all([
     ready

@@ -135,6 +135,8 @@ export const SlotState = z.enum([
   "queued",
   "generating",
   "retrying",
+  // Kiln lays the product's photo on a composed frame's setting.
+  "mounting",
   "to-review",
   "approved",
   "delivered",
@@ -734,8 +736,12 @@ export interface SlotView {
   failed: boolean;
   // Why the last try failed (the provider's words), when it did.
   error?: string;
-  // Queued or running in the background generation queue.
+  // Being made: queued or running, its own take or a composed frame's setting
+  // or mount.
   inBatch?: boolean;
+  // What is being made is a composed frame's setting or its mount, not a take
+  // of its own: whether it waits its turn or runs.
+  composing?: "waiting" | "running";
   // The take to review is a test take: a check, never approved.
   test?: boolean;
 }
@@ -748,6 +754,16 @@ export interface JobLike {
   ranOn?: { label: string; from: string; reason: string };
   // A finished test take.
   test?: boolean;
+}
+
+// What a job in the queue says while it waits or runs, retrying on its second
+// attempt; null for one that is over.
+export function queuedState(job?: JobLike): SlotState | null {
+  if (job?.status === "running") {
+    return job.attempt >= 2 ? "retrying" : "generating";
+  }
+  if (job?.status === "queued") return job.attempt >= 1 ? "retrying" : "queued";
+  return null;
 }
 
 // The state the board shows for a slot, from its card and its latest job. A
@@ -775,20 +791,8 @@ export function slotState(
       failed: false,
     };
   }
-  if (job?.status === "running") {
-    return {
-      state: job.attempt >= 2 ? "retrying" : "generating",
-      failed: false,
-      inBatch: true,
-    };
-  }
-  if (job?.status === "queued") {
-    return {
-      state: job.attempt >= 1 ? "retrying" : "queued",
-      failed: false,
-      inBatch: true,
-    };
-  }
+  const making = queuedState(job);
+  if (making) return { state: making, failed: false, inBatch: true };
   const jobFailed = job?.status === "failed";
   const why = jobFailed && job?.error ? { error: job.error } : {};
   if (!card || card.status === "draft") {

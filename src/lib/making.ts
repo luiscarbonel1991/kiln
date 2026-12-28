@@ -4,7 +4,9 @@ import type { JobLike, SlotView } from "@/domain/plan";
 export type Making = "waiting" | "running";
 
 // A second try waiting its turn is "retrying" to the maker, but nothing runs.
+// A composed frame has no job of its own in the queue: its view says which.
 export function makingOf(view: SlotView, job?: JobLike): Making | null {
+  if (view.composing) return view.composing;
   const made =
     view.state === "generating" ||
     view.state === "retrying" ||

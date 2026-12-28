@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
+import type { MountStand } from "@/domain/frame-view";
 import { canAfford } from "@/domain/generation-cost";
 import {
   GenerationRequest,
@@ -1120,8 +1121,6 @@ export interface GenerationState {
   // or a cut-out of those: the board keeps polling while one is.
   active: boolean;
 }
-
-export type MountStand = "waiting" | "running" | "failed";
 
 // Where the composed frames' mounts and their photo's cut-out stand: states
 // alone, never a row's id, reason or lease. A mount of the other provider

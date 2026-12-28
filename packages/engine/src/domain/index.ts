@@ -55,6 +55,7 @@ export {
   type FrameCheck,
   type FrameView,
   frameViews,
+  type MountStand,
 } from "@/domain/frame-view";
 export {
   canAfford,

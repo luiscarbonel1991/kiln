@@ -57,6 +57,7 @@ export function standing(slots: BoardSlot[]) {
       (s) =>
         s.view.state === "generating" ||
         s.view.state === "retrying" ||
+        s.view.state === "mounting" ||
         (s.view.state === "queued" && s.view.inBatch),
     ).length,
   };

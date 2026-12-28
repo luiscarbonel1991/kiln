@@ -6,7 +6,7 @@ type Context = { params: Promise<{ id: string }> };
 
 // GET /api/projects/:id/frames — each frame as the board shows it: { project,
 // frames: [{ frame, destinationId, slotKey, label, fill, aspect, state,
-// failed, error?, output, approvedOutput, approvable, versionOf? }] }.
+// inBatch?, failed, error?, output, approvedOutput, approvable, versionOf? }] }.
 // `output` is the take an approval approves. 404 for a project of another
 // maker, or one with no frames (a studio project).
 export const GET = tokenRoute(
