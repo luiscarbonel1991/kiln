@@ -294,7 +294,7 @@ export const googleImageProvider: ImageProvider = {
         bytes: drawMockSetting({
           ...mockSettingSize(input.model),
           marker: input.marker ?? { w: 1, h: 1 },
-          variant: env.KILN_MOCK_MARKER,
+          variant: mock ? env.KILN_MOCK_MARKER : undefined,
         }).png,
         mime: "image/png",
         model,

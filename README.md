@@ -975,8 +975,10 @@ mask with the job (`GenerationJob.marker`); "Look again" runs the finder again
 at no cost. On a 2048 x 2048 setting (Apple M2 Max, Node 26), the median of 10
 runs is 184 ms to decode, 25 ms to find and 10 ms to write the mask. A mock
 setting is a plain room with one marker; `KILN_MOCK_MARKER` draws the cases
-Kiln refuses: `missing` (no marker), `two` (a second magenta shape) or `edge`
-(the marker runs off the frame).
+Kiln refuses: `missing` (no marker), `two` (a second magenta shape), `edge`
+(the marker runs off the frame), `tilted` (turned 12 degrees) or `wide` (1.4
+times the product's width). In a mock run the mount Kiln makes by itself takes
+the stubs' delay too, and `KILN_MOCK_MOUNT=fail` makes it fail.
 
 ```bash
 KILN_MOCK_MARKER=two pnpm dev:mock

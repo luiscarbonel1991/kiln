@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hasDatabase } from "@/lib/db";
-import { providerMode } from "@/providers/mode";
+import { mockMount, providerMode } from "@/providers/mode";
 import {
   type MountTurn,
   mountTurn,
@@ -302,7 +302,10 @@ export function ensureMountWorker(): MountLoop | null {
       giveBackMount,
       failMount,
       requeueExpiredMounts,
-      mountWaitingSetting,
+      mountWaitingSetting: async (maker, task, deps) => {
+        await mockMount();
+        return mountWaitingSetting(maker, task, deps);
+      },
       takeMountGuard,
       mountingMakers,
       serverFull,

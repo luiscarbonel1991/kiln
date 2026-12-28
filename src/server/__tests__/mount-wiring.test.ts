@@ -38,7 +38,9 @@ const repository = vi.hoisted(() => ({
   ),
   renewMountLease: vi.fn(async () => true),
   giveBackMount: vi.fn(async (_id: string, _token: string) => true),
-  failMount: vi.fn(async () => "failed"),
+  failMount: vi.fn(
+    async (_id: string, _token: string, _code: string) => "failed",
+  ),
   skipMount: vi.fn(async () => true),
   requeueExpiredMounts: vi.fn(async () => 0),
   closeMount: vi.fn(async () => true),
@@ -309,6 +311,49 @@ describe("the server's mount loop", () => {
     for (const key of [b1, b2]) {
       expect([undefined, "key-of-studio-of-b"]).toContain(key);
     }
+  });
+
+  it("a mock run told to fail its mounts fails them, and lands none; a live one does not listen", async () => {
+    vi.stubEnv("KILN_MOCK_MOUNT", "fail");
+    vi.stubEnv("KILN_PROVIDERS", "mock");
+    world.rows = [claimed("a")];
+    await ensure();
+    await settle();
+    expect(repository.claimMount.mock.calls[0][0]).toBe("mock");
+    expect(repository.failMount.mock.calls).toEqual([
+      ["row-a", "t-a", "other"],
+    ]);
+    expect(world.keysInReach).toEqual([]);
+
+    vi.stubEnv("KILN_PROVIDERS", "live");
+    vi.resetModules();
+    repository.failMount.mockClear();
+    world.rows = [claimed("b")];
+    await ensure();
+    await settle();
+    expect(repository.failMount).not.toHaveBeenCalled();
+    expect(world.keysInReach).toHaveLength(2);
+  });
+
+  it("a mock run takes its usual time before it mounts, the row already running; a live one does not wait", async () => {
+    vi.stubEnv("KILN_MOCK_DELAY_MS", "8000");
+    vi.stubEnv("KILN_PROVIDERS", "mock");
+    world.rows = [claimed("a")];
+    await ensure();
+    await settle();
+    expect(world.rows).toEqual([]);
+    await vi.advanceTimersByTimeAsync(7_900);
+    expect(world.keysInReach).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(world.keysInReach).toHaveLength(2);
+
+    vi.stubEnv("KILN_PROVIDERS", "live");
+    vi.resetModules();
+    world.keysInReach = [];
+    world.rows = [claimed("b")];
+    await ensure();
+    await settle();
+    expect(world.keysInReach).toHaveLength(2);
   });
 
   it("told to end, the server gives the row it mounts back at once, whichever code started the loop, and takes no more", async () => {
