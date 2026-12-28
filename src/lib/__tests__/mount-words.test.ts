@@ -157,6 +157,13 @@ describe("the mount section's words", () => {
     }
   });
 
+  it("the mount Kiln makes is handed on as how far it is, and changes no word of the section's own", () => {
+    for (const making of ["waiting", "running", "failed", null] as const) {
+      const about = { ...base, making };
+      expect(mountSection(about)).toEqual({ ...section(), making });
+    }
+  });
+
   it("a product whose size changed since the setting says so, with no mount button", () => {
     const view = section({ refusal: "size" });
     expect(view.state).toBe("refused");
@@ -295,6 +302,8 @@ describe("the mount section's words", () => {
         "light",
         "nudge",
         "warnings",
+        // How far the mount Kiln makes is: never its row, nor why.
+        "making",
       ].sort(),
     );
   });

@@ -242,6 +242,7 @@ export function composedPanel(input: {
   const cutout = setting?.cutout ?? {
     state: cutouts ? ("none" as const) : ("off" as const),
     reason: null,
+    fetchesModel: false,
   };
   const price = setting?.price;
   const pay = payOffer({

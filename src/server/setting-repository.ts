@@ -202,6 +202,8 @@ export interface SettingJobRow {
   attempt: number;
   error: string | null;
   provider: ProviderId | null;
+  // It asks for its mount when it lands.
+  asks: boolean;
   // The latest finished setting with an image, which may be older: the one
   // a mount is made on.
   landed: {
@@ -225,10 +227,12 @@ export async function latestSettingJobs(
         attempt: number;
         error: string | null;
         provider: string | null;
+        asks: boolean | null;
       }[]
     >`
       SELECT DISTINCT ON ("cardId") "cardId", "status", "attempt", "error",
-             "request" #>> '{model,provider}' AS "provider"
+             "request" #>> '{model,provider}' AS "provider",
+             ("request" ->> 'mount') = 'true' AS "asks"
       FROM "GenerationJob"
       WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
         AND "batchId" IS NOT NULL AND "cardId" LIKE ${prefix}
@@ -255,6 +259,7 @@ export async function latestSettingJobs(
           attempt: j.attempt,
           error: j.error,
           provider: provider.success ? provider.data : null,
+          asks: j.asks === true,
           landed: last
             ? {
                 jobId: last.id,

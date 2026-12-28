@@ -1122,20 +1122,17 @@ export interface GenerationState {
   active: boolean;
 }
 
-// Where the composed frames' mounts and their photo's cut-out stand: states
-// alone, never a row's id, reason or lease. A mount of the other provider
-// mode, or of a setting that is mounted already, is not one to wait for.
-async function composedWork(
+// Where the mount each of these composed frames' latest setting asked for
+// stands, by the frame's card: the one rule of which row counts, for what the
+// board polls and for what it draws (setting-view). States alone, never a
+// row's id, reason or lease. A mount of the other provider mode, or of a
+// setting that is mounted already, is not one to wait for.
+export async function mountStands(
   maker: MakerRef,
   projectId: string,
-): Promise<Pick<GenerationState, "mounts" | "cutout">> {
-  const project = await db.project.findFirst({
-    where: { id: projectId, makerId: maker.id },
-    select: { plan: true },
-  });
-  const plan = ProjectPlan.safeParse(project?.plan);
-  const frames = plan.success ? composedCardIds(plan.data) : [];
-  if (frames.length === 0) return { mounts: {}, cutout: null };
+  frames: readonly string[],
+): Promise<GenerationState["mounts"]> {
+  if (frames.length === 0) return {};
   // The latest finished setting, as the board picks it (setting-repository).
   const tasks = await db.$queryRaw<{ cardId: string; status: string }[]>`
     SELECT t."cardId", t."status"
@@ -1154,19 +1151,32 @@ async function composedWork(
         WHERE m."makerId" = ${maker.id} AND m."projectId" = ${projectId}
           AND m."settingJobId" = latest."id")
     ORDER BY t."cardId"`;
+  return Object.fromEntries(
+    tasks.map((t) => [
+      t.cardId,
+      t.status === "queued" ? "waiting" : (t.status as MountStand),
+    ]),
+  );
+}
+
+// The composed frames' mounts, and their photo's cut-out.
+async function composedWork(
+  maker: MakerRef,
+  projectId: string,
+): Promise<Pick<GenerationState, "mounts" | "cutout">> {
+  const project = await db.project.findFirst({
+    where: { id: projectId, makerId: maker.id },
+    select: { plan: true },
+  });
+  const plan = ProjectPlan.safeParse(project?.plan);
+  const frames = plan.success ? composedCardIds(plan.data) : [];
+  if (frames.length === 0) return { mounts: {}, cutout: null };
+  const mounts = await mountStands(maker, projectId, frames);
   const photo = await savedPhoto(maker, projectId, db);
   const cutout = photo
     ? await currentCutout(maker, photo.productId, photo.photoUrl)
     : null;
-  return {
-    mounts: Object.fromEntries(
-      tasks.map((t) => [
-        t.cardId,
-        t.status === "queued" ? "waiting" : (t.status as MountStand),
-      ]),
-    ),
-    cutout: cutout?.row?.status ?? null,
-  };
+  return { mounts, cutout: cutout?.row?.status ?? null };
 }
 
 // What the board and the slot editor poll: each card's latest job, the cards'

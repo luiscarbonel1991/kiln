@@ -110,6 +110,8 @@ type Corners = {
 export interface FrameCutout {
   state: CutoutView["state"];
   reason: string | null;
+  // Asking for it fetches Kiln's model first.
+  fetchesModel?: boolean;
 }
 
 // Everything the browser receives about a frame's setting.
@@ -144,6 +146,9 @@ export interface FrameSettingView {
   // The frame's take, at the size it was composed at, while the section is
   // mounted: the panel shows it in place of the setting.
   mountedTake?: FrameSettingView["image"];
+  // The frame's latest setting asks for its mount: Kiln lays the photo on it
+  // when it lands. Added by the board's reader.
+  asks?: boolean;
   // What a composed frame's next step is worked out from (composedStep),
   // added by the board's reader: codes and a size, never a row. The cut-out
   // of the product's photo, null while nothing on the board needs it read;

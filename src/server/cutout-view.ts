@@ -27,6 +27,11 @@ export async function currentCutout(
   return { segmenter, row: found?.segmenter === segmenter ? found : null };
 }
 
+// Whether a cut-out can start with no download first: only the local model has
+// a file to fetch. A size check, no hashing.
+export const modelReady = async (): Promise<boolean> =>
+  cutoutMode() !== "local" || modelPresent(modelsDir(env.KILN_MODELS_DIR));
+
 // What the product's page and its poll are handed about the cut-out of the
 // product's saved photo: the same for an owner and a member, and nothing of
 // the row, the disk or the reader. null = no such product in this studio,
@@ -52,17 +57,12 @@ export async function productCutout(
   }
 
   const { segmenter, row } = current;
-  const mode = cutoutMode();
   return {
     photoUrl,
     state: row?.status ?? "none",
     maskUrl: row?.status === "done" ? row.maskUrl : null,
     segmenter,
     reason: row?.status === "failed" ? (row.error ?? "other") : null,
-    // Only the local model has a file to fetch; a size check, no hashing.
-    modelReady:
-      mode === "local"
-        ? await modelPresent(modelsDir(env.KILN_MODELS_DIR))
-        : true,
+    modelReady: await modelReady(),
   };
 }
