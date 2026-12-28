@@ -162,7 +162,7 @@ export function settingOf(given: Given = {}) {
 
 // What the board says of the frame meanwhile: a setting or a mount on its way
 // reads as being made, over the take still on show; an approval stays.
-function viewOf(given: Given): SlotView {
+export function viewOf(given: Given): SlotView {
   const { state = "none", making = null, take = "none" } = given;
   if (take === "approved") return { state: "approved", failed: false };
   const made =

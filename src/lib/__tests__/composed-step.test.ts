@@ -16,6 +16,7 @@ import {
   REPLACED,
   REPLACES,
   ROWS,
+  viewOf,
   WAITS,
 } from "@/lib/__tests__/fixtures/composed-frame";
 import type { composedPanel } from "@/lib/composed-step";
@@ -163,12 +164,14 @@ describe("a composed frame's next step", () => {
     expect(over(givenOf("mounted, to review"))).toBe(`${MOUNTED} ${REPLACED}`);
   });
 
-  it("a take still to review keeps its approval beside the step; a test take has none", () => {
+  it("a take still to review keeps its approval beside the step, but while another is made; a test take has none", () => {
     for (const { name, given, offer } of ROWS) {
       const taken = { ...given, take: "take" } as const;
-      const step = foot(taken, { view: REVIEW });
-      expect(step.approve, name).toBe(true);
+      // As the board reads the frame: one being made is not to review.
+      const step = foot(taken);
+      expect(step.approve, name).toBe(!viewOf(taken).composing);
       expect(step.offers, name).toEqual(offer ? [offer] : []);
+      if (viewOf(taken).composing) continue;
       const test = foot(taken, { view: { ...REVIEW, test: true } });
       expect(test.approve, name).toBe(false);
     }
