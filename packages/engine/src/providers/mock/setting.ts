@@ -7,10 +7,15 @@ import type { PixelRect } from "@/domain/qc-pixels";
 // with one magenta marker at the asked proportions, a little above the
 // middle, over a soft brown shadow. The real finder reads it, so every state
 // of a setting can be walked without paying; KILN_MOCK_MARKER draws no
-// marker, two, or one running off the edge. SVG art, not a component: its
-// colours are the drawing's own.
+// marker, two, one running off the edge, or one the mount refuses. SVG art,
+// not a component: its colours are the drawing's own.
 
-export type MockMarker = "missing" | "two" | "edge";
+export type MockMarker = "missing" | "two" | "edge" | "tilted" | "wide";
+
+// Well past what a mount takes (domain/mount: TILT_MAX_DEG, ASPECT_OFF_MAX),
+// so the finder's own error does not decide.
+const TILT_DEG = 12;
+const TOO_WIDE = 1.4;
 
 // The room: no hue between 260 and 350 degrees, so only the marker reads as
 // magenta.
@@ -59,11 +64,12 @@ export function drawMockSetting(input: {
   variant?: MockMarker;
 }): { png: Uint8Array; drawn: PixelRect[] } {
   const { width: W, height: H, variant } = input;
-  const w = Math.round(0.22 * W);
+  const across = Math.round(0.22 * W);
   const h = Math.min(
-    Math.round((w * input.marker.h) / input.marker.w),
+    Math.round((across * input.marker.h) / input.marker.w),
     Math.round(0.4 * H),
   );
+  const w = variant === "wide" ? Math.round(TOO_WIDE * across) : across;
   const first: PixelRect = {
     x: variant === "edge" ? W - Math.round(w / 2) : Math.round(W / 2 - w / 2),
     y: Math.round(0.42 * H - h / 2),
@@ -88,9 +94,16 @@ export function drawMockSetting(input: {
   const floorY = Math.round(0.78 * H);
   const dx = Math.round(0.012 * W);
   const dy = Math.round(0.015 * H);
-  const marker = (r: PixelRect) =>
-    `<rect x="${r.x + dx}" y="${r.y + dy}" width="${r.w}" height="${r.h}" fill="${SHADOW}" opacity="0.35" filter="url(#soft)"/>` +
-    `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#marker)" shape-rendering="crispEdges"/>`;
+  const tilted = variant === "tilted";
+  const marker = (r: PixelRect) => {
+    const turn = tilted
+      ? ` transform="rotate(${TILT_DEG} ${r.x + r.w / 2} ${r.y + r.h / 2})"`
+      : "";
+    return (
+      `<g${turn}><rect x="${r.x + dx}" y="${r.y + dy}" width="${r.w}" height="${r.h}" fill="${SHADOW}" opacity="0.35" filter="url(#soft)"/>` +
+      `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#marker)"${tilted ? "" : ' shape-rendering="crispEdges"'}/></g>`
+    );
+  };
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <defs>
 <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${WALL_TOP}"/><stop offset="1" stop-color="${WALL_BOTTOM}"/></linearGradient>

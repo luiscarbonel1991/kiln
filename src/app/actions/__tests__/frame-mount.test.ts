@@ -68,7 +68,7 @@ describe("mountProductAction", () => {
     for (const words of [
       "Only a product made from a photo can be mounted.",
       "This frame has no setting to mount on.",
-      "Cut out your product's photo first, on its page; it is free.",
+      "Cut out your product's photo first; it is free.",
       "Kiln is already mounting a product; try again in a moment.",
       "Kiln is busy mounting other products; try again in a moment.",
       "Kiln could not mount your product this time; nothing was spent. Try again.",

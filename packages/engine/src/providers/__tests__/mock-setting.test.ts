@@ -1,5 +1,8 @@
 import { Resvg } from "@resvg/resvg-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { findMarker } from "@/domain/marker-pixels";
+import { ASPECT_OFF_MAX, markerRefusal, TILT_MAX_DEG } from "@/domain/mount";
+import { type MarkerAsk, markerRecord } from "@/domain/scene-marker";
 import { drawMockSetting, mockSettingSize } from "@/providers/mock/setting";
 
 // The PNG's pixels, decoded as the take check decodes (resvg, an <image> at
@@ -139,6 +142,100 @@ describe("the mock's setting", () => {
   });
 });
 
+// Measured on what the mock draws, by the finder a real setting goes through:
+// 12 degrees reads as 11.8 to 12.2 and is refused for its angle, 1.4 times as
+// wide reads as 1.39 to 1.41 and is refused for its shape, for each of these
+// products at each size.
+describe("a marker that is found and cannot take the photo", () => {
+  const PRODUCTS = [
+    { w: 5, h: 3 },
+    { w: 4, h: 4 },
+    { w: 3, h: 5 },
+    { w: 10, h: 2 },
+  ];
+  const seen = (
+    marker: { w: number; h: number },
+    aspect: string,
+    variant?: "tilted" | "wide",
+  ) => {
+    const img = decode(
+      drawMockSetting({
+        ...mockSettingSize({ aspect, size: "2k" }),
+        marker,
+        variant,
+      }).png,
+    );
+    const asked: MarkerAsk = {
+      colour: "#ff00ff",
+      colourName: "magenta",
+      size: { ...marker, unit: "in" },
+      shape: "rounded rectangle plaque",
+      view: "front",
+      camera: "eye",
+      distance: "medium",
+      place: "beside a front door",
+    };
+    return markerRecord(
+      asked,
+      img,
+      findMarker(img),
+      "https://storage.test/masks/marker.png",
+      "2026-12-27T10:00:00.000Z",
+    );
+  };
+
+  it("a tilted marker is refused for its angle and a wide one for its shape, by the real finder", {
+    timeout: 60_000,
+  }, () => {
+    for (const marker of PRODUCTS) {
+      for (const aspect of ["1:1", "4:5", "9:16"]) {
+        const of = `${marker.w} x ${marker.h} at ${aspect}`;
+        expect(markerRefusal(seen(marker, aspect)), of).toBeNull();
+
+        const tilted = seen(marker, aspect, "tilted");
+        expect(tilted.status, of).toBe("found");
+        expect(markerRefusal(tilted), of).toBe("angle");
+        const { tl, tr } = tilted.found?.corners ?? { tl: [0, 0], tr: [0, 0] };
+        const lean = Math.atan2(tr[1] - tl[1], tr[0] - tl[0]);
+        // Past the limit by more than the finder's own error.
+        expect(Math.abs((lean * 180) / Math.PI), of).toBeGreaterThan(
+          TILT_MAX_DEG + 2,
+        );
+
+        const wide = seen(marker, aspect, "wide");
+        expect(wide.status, of).toBe("found");
+        expect(markerRefusal(wide), of).toBe("shape");
+        const { asked, seen: made } = wide.found?.aspect ?? {
+          asked: 1,
+          seen: 1,
+        };
+        expect(made / asked - 1, of).toBeGreaterThan(2 * ASPECT_OFF_MAX);
+      }
+    }
+  });
+});
+
+describe("KILN_MOCK_MOUNT", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("it is fail or not set; any other value is refused when the environment is read", async () => {
+    for (const [value, read] of [
+      ["", undefined],
+      ["fail", "fail"],
+    ] as const) {
+      vi.resetModules();
+      vi.stubEnv("KILN_MOCK_MOUNT", value);
+      expect((await import("../../env")).env.KILN_MOCK_MOUNT).toBe(read);
+    }
+    vi.resetModules();
+    vi.stubEnv("KILN_MOCK_MOUNT", "slow");
+    await expect(import("../../env")).rejects.toThrow(/KILN_MOCK_MOUNT/);
+  });
+});
+
 describe("KILN_MOCK_MARKER", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -150,7 +247,7 @@ describe("KILN_MOCK_MARKER", () => {
     vi.stubEnv("KILN_MOCK_MARKER", "");
     expect((await import("../../env")).env.KILN_MOCK_MARKER).toBeUndefined();
 
-    for (const variant of ["missing", "two", "edge"]) {
+    for (const variant of ["missing", "two", "edge", "tilted", "wide"]) {
       vi.resetModules();
       vi.stubEnv("KILN_MOCK_MARKER", variant);
       expect((await import("../../env")).env.KILN_MOCK_MARKER).toBe(variant);

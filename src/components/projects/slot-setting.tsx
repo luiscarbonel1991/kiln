@@ -19,6 +19,7 @@ import { SlotMount } from "@/components/projects/slot-mount";
 import { useSlotPanel } from "@/components/projects/slot-panel-state";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
+import { MOUNT_KEPT } from "@/lib/mount-words";
 import {
   type FrameSettingView,
   SETTING_FOUND,
@@ -33,6 +34,8 @@ interface SettingProps {
   destinationId: string;
   slotKey: string;
   setting: FrameSettingView;
+  // The product's page, with the way back to this frame.
+  productHref: string;
   // The mount section's heading, for a panel opened on it.
   mountTitle?: RefObject<HTMLHeadingElement | null>;
 }
@@ -52,12 +55,14 @@ export function SlotSetting(props: SettingProps) {
   useEffect(() => {
     if (opened) trigger.current?.scrollIntoView({ block: "nearest" });
   }, [opened]);
-  // Opened from the foot, it starts at the mount's controls, which on a phone
-  // are below its fold; opened by its own button, at the top.
+  // Opened from the foot, or with a new setting waiting on an approved frame,
+  // it starts at the mount's controls, which on a phone are below its fold;
+  // else at the top.
   const toMount = (event: Event) => {
     opener.current = panel?.settingFrom ?? null;
     const title = mountTitle.current;
-    if (!opener.current || !title) return;
+    const waits = setting.mount?.lines.includes(MOUNT_KEPT);
+    if (!title || !(opener.current || waits)) return;
     event.preventDefault();
     title.focus({ preventScroll: true });
     // Its height, and so its scroll, is known once it is placed.
@@ -146,6 +151,7 @@ export function SettingPanel({
   destinationId,
   slotKey,
   setting,
+  productHref,
   mountTitle,
 }: SettingProps) {
   const [pending, startTransition] = useTransition();
@@ -166,6 +172,9 @@ export function SettingPanel({
         ...frame,
         // The price on the button: the queue refuses if its own is higher.
         shownMaxMicros: toMicros(price.max),
+        // And whether the frame is still as it was shown.
+        mounts: setting.mounts,
+        ended: setting.ended,
       });
       setDoing(null);
       if ("error" in result) {
@@ -416,6 +425,21 @@ export function SettingPanel({
             </p>
           ))}
         </div>
+        {setting.held?.way ? (
+          <Button
+            asChild
+            variant="outline"
+            size="xs"
+            className="self-start"
+            data-testid={`${id}-product`}
+          >
+            <Link
+              href={`${productHref}${setting.held.way === "cutout" ? "#cutout" : ""}`}
+            >
+              Open the product
+            </Link>
+          </Button>
+        ) : null}
         <p
           role="alert"
           data-testid={`${id}-alert`}

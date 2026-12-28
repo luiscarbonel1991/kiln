@@ -6,11 +6,18 @@ import type { MasterAsset } from "@/domain/master-asset";
 import type { MountWarning } from "@/domain/mount";
 import { planProject } from "@/domain/plan";
 import { Product } from "@/domain/product";
-import type { SceneMarker } from "@/domain/scene-marker";
-import { mountSection } from "@/lib/mount-words";
+import {
+  CUT_FIRST,
+  CUTTING,
+  type Given,
+  MOUNTED as IS_MOUNTED,
+  NOT_CUT,
+  REPLACES,
+  START,
+  settingOf,
+} from "@/lib/__tests__/fixtures/composed-frame";
 import { slotCards } from "@/lib/project-start";
 import { CATALOG } from "@/lib/recipes";
-import { type SettingState, settingPanel } from "@/lib/setting-words";
 
 // A mounted take on the board: in place of the letter check, a note says how
 // it was made. The board drawn whole, as the page hands it its props.
@@ -151,107 +158,6 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     model: "gpt-image-2",
     quality: "medium" as const,
   };
-  const PRICE = { typical: 0.117, max: 0.127 };
-  const SETTING = "https://storage.test/settings/hero.png";
-  const marker = {
-    v: 1,
-    finder: "colour-1",
-    status: "found",
-    asked: {
-      colour: "#ff00ff",
-      colourName: "magenta",
-      size: { w: 5, h: 3, d: 0.25, unit: "in" },
-      shape: "rounded rectangle",
-      view: "front",
-      camera: "eye",
-      distance: "medium",
-      place: "beside a front door",
-    },
-    scene: { width: 2048, height: 2048 },
-    found: {
-      box: { x: 600, y: 700, w: 412, h: 248 },
-      corners: {
-        tl: [600, 700],
-        tr: [1011, 700],
-        br: [1011, 947],
-        bl: [600, 947],
-      },
-      areaPx: 102_176,
-      fill: 1,
-      maskUrl: "https://storage.test/masks/hero.png",
-      pxPerUnit: 82.4,
-      aspect: { asked: 5 / 3, seen: 412 / 248 },
-    },
-    others: 0,
-    checkedAt: "2026-12-12T10:00:00.000Z",
-  } as unknown as SceneMarker;
-
-  // The hero's setting as frameSettings hands it over.
-  const settingOf = (over: {
-    state?: SettingState;
-    cutout?: "off" | "none" | "queued" | "running" | "done" | "failed";
-    mounted?: boolean;
-    take?: "none" | "take" | "approved";
-    price?: { typical: number; max: number } | null;
-    blocked?: string | null;
-    owner?: boolean;
-    failure?: string | null;
-    // The setting's own cautions, and the mount's.
-    cameraAbove?: boolean;
-    nextAbove?: boolean;
-    oneK?: boolean;
-    warnings?: MountWarning[];
-    photo?: boolean;
-  }) => {
-    const { state = "none", mounted = false, photo = true } = over;
-    const cutout = over.cutout ?? "done";
-    const failure = over.failure ?? null;
-    const reason = cutout === "failed" ? "timeout" : null;
-    const view = settingPanel({
-      state,
-      marker: state === "found" ? marker : null,
-      url: state === "found" ? SETTING : null,
-      failure,
-      blocked: over.blocked ?? null,
-      size: "5 x 3 x 0.25 in",
-      place: null,
-      owner: over.owner ?? true,
-      price: over.price === undefined ? PRICE : over.price,
-      photo,
-      cameraAbove: over.cameraAbove,
-      nextAbove: over.nextAbove,
-      oneK: over.oneK,
-    });
-    return {
-      ...view,
-      cutout: photo ? { state: cutout, reason } : null,
-      failure,
-      mount: mountSection({
-        photo,
-        setting: state,
-        size: "5 x 3 x 0.25 in",
-        productHref: "/products/pkg:PL-01",
-        cutout: { state: cutout, reason },
-        refusal: null,
-        frameBusy: false,
-        take: over.take ?? "none",
-        mounted,
-        last: mounted
-          ? {
-              choices: {
-                nudge: { dx: 0, dy: 0, size: 0 },
-                front: "nothing",
-                light: "matched",
-              },
-              warnings: over.warnings ?? [],
-            }
-          : null,
-        fill: 1,
-      }),
-      mountedTake: null,
-    };
-  };
-
   const OWNER = {
     whose: "studio" as const,
     spentMicros: 0,
@@ -270,13 +176,13 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       approved?: boolean;
       off?: boolean;
       job?: Record<string, unknown>;
-      setting?: Parameters<typeof settingOf>[0];
+      setting?: Given;
       // Other frames of the same board, by slot key.
       beside?: Record<
         string,
         {
           realism: Realism | null;
-          setting: Parameters<typeof settingOf>[0];
+          setting: Given;
         }
       >;
     } = {},
@@ -481,31 +387,31 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
   });
 
   it("its footer leads to one step at a time", () => {
-    const at = (setting: Parameters<typeof settingOf>[0], take?: string) =>
+    const at = (setting: Given, take?: string) =>
       step(hero({ setting, ...(take ? { take } : {}) }).footer);
-    expect(at({ cutout: "none" })).toEqual(["product"]);
-    expect(at({ cutout: "running" })).toEqual(["product"]);
+    expect(at({ cutout: "none" })).toEqual(["cutout"]);
+    expect(at({ cutout: "running" })).toEqual([]);
+    expect(at({ cutout: "failed" })).toEqual(["cutout", "product"]);
     expect(at({ cutout: "off" })).toEqual([]);
     expect(at({})).toEqual(["make"]);
     expect(at({ state: "running" })).toEqual([]);
     expect(at({ state: "found" })).toEqual(["mount"]);
+    expect(at({ state: "found", making: "waiting" })).toEqual([]);
     expect(at({ state: "found", take: "take" }, TAKE)).toEqual(["mount"]);
 
     const make = hero().footer;
-    expect(make).toContain(
-      "Kiln makes the empty scene first. Laying your photo on it after is free.",
-    );
+    expect(make).toContain(START);
     expect(make).toContain("0.12");
   });
 
-  it("the way to the product comes back to the frame, and lands on the cut-out when that is what it needs", () => {
-    for (const cutout of ["none", "queued", "running", "failed"] as const) {
+  it("the way to the product comes back to the frame, and lands on the cut-out when that is what failed", () => {
+    for (const reason of ["timeout", "photo"]) {
       expect(
         tagOf(
-          hero({ setting: { cutout } }).footer,
+          hero({ setting: { cutout: "failed", reason } }).footer,
           "composed-etsy-hero-product",
         ),
-        cutout,
+        reason,
       ).toContain(`href="${PAGE}#cutout"`);
     }
     // A product with no photo needs the form, from its top.
@@ -545,9 +451,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     const turned = liveRegions(hero().footer).find((r) =>
       r.tag.includes('data-testid="composed-etsy-hero-status"'),
     );
-    expect(turned?.text).toContain(
-      "Kiln makes the empty scene first. Laying your photo on it after is free.",
-    );
+    expect(turned?.text).toContain(START);
   });
 
   it("what a test take is changes inside a region that was there before", () => {
@@ -588,8 +492,12 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
         ...("mounted" in setting ? { take: MOUNTED } : {}),
       });
       expect(has(footer, "composed-etsy-hero-make")).toBe(true);
-      expect(footer).toContain(CAMERA);
-      expect(footer).toContain(ONE_K);
+      // Above the button they are about.
+      const button = footer.indexOf('data-testid="composed-etsy-hero-make"');
+      for (const words of [CAMERA, ONE_K]) {
+        expect(footer).toContain(words);
+        expect(footer.indexOf(words)).toBeLessThan(button);
+      }
     }
     // Not when it has nothing to say (the camera was turned since the setting
     // was asked for), nor beside a step that makes none.
@@ -613,20 +521,12 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     expect(toneOf(failed, "The setting failed.")).toContain("text-fail");
     expect(toneOf(failed, "OpenAI answered 503.")).toContain("text-fail");
     expect(
-      toneOf(
-        hero({ setting: { cutout: "failed" } }).footer,
-        "Kiln could not cut out your product's photo: it took longer than two minutes.",
-      ),
+      toneOf(hero({ setting: { cutout: "failed" } }).footer, NOT_CUT),
     ).toContain("text-fail");
     // What only asks for a step does not.
+    expect(toneOf(hero().footer, START)).not.toContain("text-fail");
     expect(
-      toneOf(hero().footer, "Kiln makes the empty scene first."),
-    ).not.toContain("text-fail");
-    expect(
-      toneOf(
-        hero({ setting: { cutout: "none" } }).footer,
-        "Cut out your product's photo first",
-      ),
+      toneOf(hero({ setting: { cutout: "none" } }).footer, CUT_FIRST),
     ).not.toContain("text-fail");
   });
 
@@ -666,7 +566,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     expect(footer).toContain(
       "Your setting is ready. Kiln lays your own photo on it at its real size, matches the light and adds a contact shadow. Free.",
     );
-    expect(footer).toContain("It replaces this frame's take.");
+    expect(footer).toContain(REPLACES);
     const mount = tagOf(footer, "composed-etsy-hero-mount");
     const approve = tagOf(footer, "slot-etsy-hero-approve");
     expect(footer.indexOf(mount)).toBeLessThan(footer.indexOf(approve));
@@ -692,7 +592,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     const { footer } = hero({ take: MOUNTED, setting });
     for (const words of [
       "This setting is 1K and your product fills less than a quarter of it; a 2K setting keeps it sharper.",
-      "Magenta shows around your product here. Move it back over the marker, or make another setting.",
+      "Magenta shows around your product here. Move it back over the marker, or make another scene.",
     ]) {
       expect(toneOf(footer, words)).toContain("text-prov-brand");
     }
@@ -731,74 +631,53 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     }
   });
 
-  it("the setting's panel held before the cut-out says the footer's sentence", () => {
+  it("the setting's panel held before the cut-out says the footer's sentence, and leaves its button to the footer", () => {
+    const plain = (markup: string) =>
+      markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     for (const [cutout, words] of [
-      [
-        "none",
-        "Cut out your product's photo first, on its page; it is free. Then Kiln makes the scene, at a price you see first.",
-      ],
-      [
-        "running",
-        "Your product's photo is being cut out. Come back when it is done.",
-      ],
-      [
-        "failed",
-        "Kiln could not cut out your product's photo: it took longer than two minutes. Try again; if it happens again, this Kiln may be short of memory.",
-      ],
+      ["none", CUT_FIRST],
+      ["running", CUTTING],
+      ["failed", NOT_CUT],
       ["off", "Set this frame to Generated to make it now."],
     ] as const) {
       const { body, footer } = hero({ setting: { cutout } });
-      const plain = (markup: string) =>
-        markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
       expect(plain(footer), cutout).toContain(words);
       expect(plain(body), cutout).toContain(words);
     }
+    // The same where a setting is ready: its section has no way out of its own.
+    for (const cutout of ["none", "running", "failed"] as const) {
+      const { body } = hero({ setting: { cutout, state: "found" } });
+      expect(has(body, "mount-etsy-hero-status"), cutout).toBe(true);
+      expect(has(body, "mount-etsy-hero-cutout"), cutout).toBe(false);
+      expect(plain(body), cutout).not.toMatch(/Cut out my photo|on its page/);
+    }
   });
 
-  it("beside a free step, the setting's panel says why another setting cannot be paid for", () => {
-    const setting = { state: "found" as const };
-    const member = { limit: { whose: "member", ask: "Ana" } };
-    for (const [name, given, over, words] of [
-      [
-        "the month, the owner",
-        setting,
-        { fits: () => false },
-        "It could cost up to $0.13, over what is left of this month's limit. A cheaper model may fit.",
-      ],
-      [
-        "the month, a member",
-        { ...setting, owner: false },
-        { fits: () => false, ...member },
-        "Over this month's limit: ask Ana.",
-      ],
-      [
-        "a retired model",
-        { ...setting, price: null },
-        {},
-        "This frame's model cannot make a setting now; pick another under Model.",
-      ],
-      [
-        "no key",
-        { ...setting, blocked: "OpenAI has no key." },
-        {
-          notes: [
-            { provider: "openai", keyPresent: false, lastError: null },
-            { provider: "google", keyPresent: false, lastError: null },
-          ],
-        },
-        "OpenAI has no key",
-      ],
+  it("beside a free step the setting's panel sells no other scene, whether or not one can be paid for", () => {
+    const setting: Given = { state: "found" };
+    const blocked = "OpenAI has no key.";
+    const notes = [
+      { provider: "openai", keyPresent: false, lastError: null },
+      { provider: "google", keyPresent: false, lastError: null },
+    ];
+    for (const [name, given, over] of [
+      ["it can be paid", setting, {}],
+      ["the month", setting, { fits: () => false }],
+      ["a retired model", { ...setting, price: null }, {}],
+      ["no key", { ...setting, blocked }, { notes }],
     ] as const) {
       const { body, footer } = hero({ setting: given }, over);
       expect(step(footer), name).toEqual(["mount"]);
+      expect(has(body, "mount-etsy-hero-start"), name).toBe(true);
       expect(has(body, "setting-etsy-hero-make"), name).toBe(false);
-      expect(body, name).toContain(words);
       // The free step itself is not refused.
-      expect(footer, name).not.toContain(words);
+      expect(footer, name).not.toMatch(/has no key|this month's limit/);
+      expect(footer, name).not.toContain("cannot make a setting now");
     }
     // A frame the model draws is sold its setting as before.
     const drawn = hero({ realism: null, setting }, { fits: () => false }).body;
     expect(has(drawn, "setting-etsy-hero-make")).toBe(true);
+    expect(drawn).toContain("Make another setting");
   });
 
   it("a mounted take to review shows Approve first", () => {
@@ -806,14 +685,16 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       take: MOUNTED,
       setting: { state: "found", mounted: true, take: "take" },
     });
-    expect(footer).toContain(
-      "Your product is mounted: it is this frame's take now.",
-    );
+    expect(footer).toContain(IS_MOUNTED);
     const approve = footer.indexOf('data-testid="slot-etsy-hero-approve"');
     const again = footer.indexOf('data-testid="composed-etsy-hero-make"');
     expect(approve).toBeGreaterThan(-1);
     expect(again).toBeGreaterThan(approve);
-    expect(footer).toContain("Make another setting");
+    expect(footer).toContain("Make another scene");
+    // It is the first thing to tap here.
+    expect(tagOf(footer, "slot-etsy-hero-approve")).toMatch(
+      /class="[^"]*(?<![\w:-])min-h-11(?![\w-])/,
+    );
   });
 
   it("a drawn take still to review keeps its approval beside the step", () => {
@@ -897,12 +778,8 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
         cutout,
       ).toBe(true);
     }
-    // Once cut out it is offered: for a first setting, and for another one
-    // before a found one is mounted.
+    // Once cut out it is offered.
     expect(has(hero().panel, MAKE)).toBe(true);
-    const found = hero({ setting: { state: "found" } }).panel;
-    expect(has(found, MAKE)).toBe(true);
-    expect(has(found, "mount-etsy-hero-start")).toBe(true);
     // Not over the month's limit, for a composed frame.
     expect(has(hero({}, { fits: () => false }).panel, MAKE)).toBe(false);
   });
@@ -946,9 +823,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       { notes },
     );
     expect(step(owner.footer)).toEqual(["providers"]);
-    expect(owner.footer).toContain(
-      "Kiln makes the empty scene first. Laying your photo on it after is free.",
-    );
+    expect(owner.footer).toContain(START);
     const member = hero(
       { setting: { blocked: "Ask Ana.", owner: false } },
       { notes, limit: { whose: "member", ask: "Ana" } },

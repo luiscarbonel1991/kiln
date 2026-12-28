@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { cutOutFrameAction } from "@/app/actions/frame-cutout";
 import { mountProductAction } from "@/app/actions/frame-mount";
 import {
   lookAgainSettingAction,
@@ -11,24 +12,26 @@ import { PriceRange } from "@/components/projects/price-range";
 import { useSlotPanel } from "@/components/projects/slot-panel-state";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
-import type { ComposedFooter } from "@/lib/composed-step";
+import { type ComposedFooter, SCENE_BUTTON } from "@/lib/composed-step";
 import {
   MOUNT_START,
   MOUNTING,
   type MountView,
   mountRequest,
 } from "@/lib/mount-words";
-import { PROVIDERS_HREF } from "@/lib/setting-words";
+import { PROVIDERS_HREF, SETTING_STALE } from "@/lib/setting-words";
 import { cn } from "@/lib/utils";
 
 const NOTE = "font-sans text-[0.78rem] leading-snug [overflow-wrap:anywhere]";
-const PILL = "rounded-pill font-semibold";
+// Tall enough for a finger.
+const PILL = "min-h-11 rounded-pill font-semibold";
 
 // The step's button, by what it does: its place in the page, its words and
 // what it says while its answer is on its way.
 const RUNS = {
-  make: { key: "make", label: "Make the setting", waits: "Queuing…" },
-  again: { key: "make", label: "Make another setting", waits: "Queuing…" },
+  cutout: { key: "cutout", label: "Cut out my photo", waits: "Queuing…" },
+  make: { key: "make", label: SCENE_BUTTON.make, waits: "Queuing…" },
+  again: { key: "make", label: SCENE_BUTTON.again, waits: "Queuing…" },
   look: { key: "look", label: "Look again", waits: "Looking…" },
   mount: { key: "mount", label: MOUNT_START, waits: MOUNTING },
 } as const;
@@ -47,9 +50,10 @@ const OVERTAKEN = {
   off: "This frame is switched off now, so no take was made.",
 } as const;
 
-// A drawn take was refused because its frame changed under the page: once the
-// board catches up its button is gone, so the foot says it, from what the
-// frame is now. In the page, empty, on every scene, so it is announced.
+// A take, or a composed frame's scene, was refused because its frame changed
+// under the page: once the board catches up its button is gone, so the foot
+// says it, a take's from what the frame is now. In the page, empty, on every
+// scene, so it is announced.
 export function SlotOvertaken({
   id,
   now,
@@ -60,8 +64,11 @@ export function SlotOvertaken({
 }) {
   const panel = useSlotPanel();
   const ref = useRef<HTMLDivElement>(null);
-  const said = panel?.overtaken && now ? OVERTAKEN[now] : null;
-  const setOvertaken = panel?.setOvertaken;
+  const { overtaken = false, setOvertaken } = panel ?? {};
+  // Switched off, the frame says so itself.
+  const scene = overtaken === "scene" && now !== "off" ? SETTING_STALE : null;
+  const take = overtaken === true && now ? OVERTAKEN[now] : null;
+  const said = scene ?? take;
   useEffect(() => {
     if (!said) return;
     keepFocus(ref.current);
@@ -115,11 +122,41 @@ export function SlotComposed({
   const busy = pending || doing;
   const { action, price, approve } = footer;
   const empty = footer.lines.length === 0;
+  const { overtaken, setOvertaken } = panel ?? {};
+  // A scene was refused because the page was stale. The answer comes first,
+  // then the page brought up to date, whose foot is a new one: with no step
+  // left to say it beside, the refusal moves to SlotOvertaken. Beside a step
+  // it stays an ordinary one, and goes with it.
+  const stale = useRef(false);
+  useEffect(() => {
+    if (!stale.current) return;
+    stale.current = false;
+    if (footer.lines.length === 0) setOvertaken?.("scene");
+  }, [footer, setOvertaken]);
+  // A step on show again starts with nothing to say.
+  useEffect(() => {
+    if (!empty && overtaken === "scene") setOvertaken?.(false);
+  }, [empty, overtaken, setOvertaken]);
+  // A failure is said in the alert, whole, and nowhere else; the rest in the
+  // status. Both are in the page before either has words.
+  const said = footer.failed ? [] : footer.lines;
+  const alarm = [
+    ...(footer.failed ? footer.lines : []),
+    ...(error && !empty ? [error] : []),
+  ];
+  const notes = [footer.replaces, footer.note].filter((line) => line != null);
+  const quiet = !(
+    said.length ||
+    notes.length ||
+    footer.warnings?.length ||
+    footer.refusal
+  );
   // Beside an approval, that one leads; a mount leads over the old take's.
   const second = approve && action !== "mount";
   const run = action && action !== "product" ? RUNS[action] : null;
 
   const ask = () => {
+    if (action === "cutout") return cutOutFrameAction(frame);
     if (action === "look") return lookAgainSettingAction(frame);
     if (action === "mount") {
       return mountProductAction({ ...frame, ...mountRequest(mount) });
@@ -129,6 +166,9 @@ export function SlotComposed({
           ...frame,
           // The price on the button: the queue refuses if its own is higher.
           shownMaxMicros: toMicros(price.max),
+          // And whether the frame is still as it was shown.
+          mounts: true,
+          ended: footer.ended,
         })
       : null;
   };
@@ -139,6 +179,7 @@ export function SlotComposed({
       const result = await ask();
       setDoing(false);
       setError(result && "error" in result ? result.error : null);
+      stale.current = result !== null && "stale" in result;
       keepFocus(statusRef.current);
     });
   };
@@ -154,16 +195,13 @@ export function SlotComposed({
         tabIndex={-1}
         aria-live="polite"
         data-testid={`${id}-status`}
-        className="flex flex-col gap-1 outline-none"
+        className={cn(
+          "flex flex-col gap-1 outline-none",
+          !empty && quiet && "-mb-2",
+        )}
       >
-        {footer.lines.map((line) => (
-          <p
-            key={line}
-            className={cn(
-              NOTE,
-              footer.failed ? "text-fail" : "text-on-surface-mid",
-            )}
-          >
+        {[...said, ...notes].map((line) => (
+          <p key={line} className={cn(NOTE, "text-on-surface-mid")}>
             {line}
           </p>
         ))}
@@ -178,23 +216,28 @@ export function SlotComposed({
         {/* The button shows it; here it is only heard. */}
         {busy && run ? <p className="sr-only">{run.waits}</p> : null}
       </div>
-      {action === "product" ? (
-        <Button
-          asChild
-          size="lg"
-          variant="outline"
-          className={PILL}
-          data-testid={`${id}-product`}
-        >
-          <Link href={productHref}>Open the product</Link>
-        </Button>
-      ) : null}
+      {/* What failed is said first; a refused click, by its button. */}
+      <div
+        role="alert"
+        data-testid={`${id}-alert`}
+        className={cn(
+          "flex flex-col gap-1",
+          footer.failed && "order-first",
+          !empty && alarm.length === 0 && "-mb-2",
+        )}
+      >
+        {alarm.map((line) => (
+          <p key={line} className={cn(NOTE, "text-fail")}>
+            {line}
+          </p>
+        ))}
+      </div>
       {footer.providers ? (
         <Button
           asChild
           variant="outline"
-          size="sm"
-          className="self-start rounded-pill"
+          size="lg"
+          className={cn(PILL, "self-start")}
           data-testid={`${id}-providers`}
         >
           <Link href={PROVIDERS_HREF}>Open Settings → Providers</Link>
@@ -227,19 +270,27 @@ export function SlotComposed({
               "border-primary bg-transparent text-primary hover:bg-primary/5 hover:text-primary",
           )}
         >
-          {busy ? run.waits : run.label}
+          {busy
+            ? run.waits
+            : action === "cutout" && footer.failed
+              ? "Try again"
+              : run.label}
           {price ? (
             <PriceRange price={price} className="text-[0.68rem]" />
           ) : null}
         </Button>
       ) : null}
-      <p
-        role="alert"
-        data-testid={`${id}-alert`}
-        className={cn(NOTE, "text-fail")}
-      >
-        {empty ? null : error}
-      </p>
+      {action === "product" || footer.cutout ? (
+        <Button
+          asChild
+          size="lg"
+          variant="outline"
+          className={PILL}
+          data-testid={`${id}-product`}
+        >
+          <Link href={productHref}>Open the product</Link>
+        </Button>
+      ) : null}
     </div>
   );
 }

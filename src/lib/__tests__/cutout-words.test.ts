@@ -1,6 +1,11 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { CUTOUT_REASONS } from "@/lib/cutout-reasons";
-import { type CutoutView, cutoutPanel, failureWords } from "@/lib/cutout-words";
+import {
+  CUT_OUT_FIRST,
+  type CutoutView,
+  cutoutPanel,
+  failureWords,
+} from "@/lib/cutout-words";
 
 // What the cut-out panel says in each state, word for word. Owner and member
 // are handed the same view, so there is one column of cases.
@@ -146,6 +151,12 @@ describe("the cut-out panel's words", () => {
     expect(full[0]).not.toMatch(/refused|error|limit exceeded|null|undefined/i);
   });
 
+  it("what comes before a mount sends nobody to another page: the frame asks for it too", () => {
+    expect(CUT_OUT_FIRST).toBe(
+      "Cut out your product's photo first; it is free.",
+    );
+  });
+
   it("done by a model this Kiln has no name for: no model is named", () => {
     for (const segmenter of ["some-model@1a2b3c4", "birefnet@0000000", "x"]) {
       const panel = cutoutPanel(
@@ -178,10 +189,13 @@ describe("the cut-out panel's words", () => {
     });
   });
 
+  // The amount never breaks from its unit at the end of a line.
+  const MODEL = "The first cut-out fetches Kiln's model once (224\u00a0MB).";
+
   it("never cut out, model not fetched yet: the 224 MB line", () => {
     expect(cutoutPanel(view({ modelReady: false }))).toEqual({
       sentence: INVITE,
-      note: "The first one fetches Kiln's cut-out model once (224 MB).",
+      note: MODEL,
       button: START,
       busy: false,
       picture: "photo",
@@ -256,6 +270,18 @@ describe("the cut-out panel's words", () => {
       if (code !== "photo") expect(panel.button).toEqual(RETRY);
     });
   }
+
+  it("a failed one tried again still fetches a model not here yet, and says so beside the button", () => {
+    const failed = (reason: string, over: Partial<CutoutView> = {}) =>
+      cutoutPanel(
+        view({ state: "failed", reason, modelReady: false, ...over }),
+      );
+    for (const [code] of REASONS) {
+      const { note, button } = failed(code);
+      expect(note, code).toBe(button ? MODEL : null);
+    }
+    expect(failed("timeout", { segmenter: "fake" }).note).toBeNull();
+  });
 
   it("cut-outs off: no button", () => {
     for (const off of [

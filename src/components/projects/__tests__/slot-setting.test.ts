@@ -4,6 +4,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingPanel, SlotSetting } from "@/components/projects/slot-setting";
+import {
+  ANGLE,
+  composedFrame,
+  type Given,
+  settingOf,
+} from "@/lib/__tests__/fixtures/composed-frame";
 import type { MountView } from "@/lib/mount-words";
 import type { FrameSettingView } from "@/lib/setting-words";
 
@@ -17,7 +23,10 @@ const page = vi.hoisted(() => ({
   asked: [] as Promise<unknown>[],
   clicks: {} as Record<string, (() => void) | undefined>,
   answer: { queued: 1 } as unknown,
+  sent: [] as unknown[],
   look: { ok: true } as unknown,
+  // What the closed popover holds, not drawn.
+  content: null as unknown,
 }));
 
 vi.mock("react", async (original) => {
@@ -47,11 +56,22 @@ vi.mock("react", async (original) => {
   ];
   return { ...react, useState, useTransition, useEffect: () => {} };
 });
+vi.mock("radix-ui", async (original) => {
+  const real = await original<typeof import("radix-ui")>();
+  const Portal = ({ children }: { children?: unknown }) => {
+    page.content = children;
+    return null;
+  };
+  return { ...real, Popover: { ...real.Popover, Portal } };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 vi.mock("@/app/actions/frame-setting", () => ({
-  makeSettingAction: async () => page.answer,
+  makeSettingAction: async (input: unknown) => {
+    page.sent.push(input);
+    return page.answer;
+  },
   lookAgainSettingAction: async () => page.look,
 }));
 vi.mock("@/app/actions/frame-mount", () => ({
@@ -119,7 +139,9 @@ const UNCHECKED = view({
   lookAgain: true,
 });
 
+const PRODUCT = "/products/product-1?back=%2Fprojects%2Fproject-1";
 const props = (setting: FrameSettingView) => ({
+  productHref: PRODUCT,
   projectId: "project-1",
   destinationId: "etsy",
   slotKey: "hero",
@@ -232,6 +254,31 @@ describe("the setting's control, as drawn", () => {
     expect(times(draw({ ...failed, make: null }), CAMERA)).toBe(0);
     const held = { lines: ["Cut it out first."], failed: false };
     expect(times(draw({ ...failed, held }), CAMERA)).toBe(0);
+  });
+
+  it("the paid button sends what the panel showed: its price, whether Kiln mounts it, and when the last one ended", async () => {
+    const ended = "2026-12-28T10:00:00.123Z";
+    const given: Given = { state: "missing", ended };
+    for (const [setting, mounts] of [
+      [settingOf({ ...given, button: "setting" }), false],
+      [composedFrame(given).setting, true],
+      [composedFrame({ ...given, take: "approved" }).setting, true],
+    ] as const) {
+      page.sent = [];
+      draw(setting);
+      page.clicks["setting-etsy-hero-make"]?.();
+      await Promise.all(page.asked);
+      expect(page.sent).toEqual([
+        {
+          projectId: "project-1",
+          destinationId: "etsy",
+          slotKey: "hero",
+          shownMaxMicros: 127_000,
+          mounts,
+          ended,
+        },
+      ]);
+    }
   });
 
   it("a refusal is announced as an alert", async () => {
@@ -403,6 +450,7 @@ describe("the setting's control, as drawn", () => {
       replaces: null,
       cutoutHref: null,
       steps: false,
+      making: null,
       front: null,
       light: null,
       nudge: { dx: 0, dy: 0, size: 0 },
@@ -413,6 +461,7 @@ describe("the setting's control, as drawn", () => {
       state: "mounted",
       start: null,
       steps: true,
+      making: null,
       light: "matched",
     };
     const refused: MountView = { ...ready, state: "refused", start: null };
@@ -445,6 +494,7 @@ describe("the setting's control, as drawn", () => {
       replaces: null,
       cutoutHref: null,
       steps: true,
+      making: null,
       front: null,
       light: "matched",
       nudge: { dx: 0, dy: 0, size: 0 },
@@ -531,6 +581,7 @@ describe("the setting's control, as drawn", () => {
       replaces: null,
       cutoutHref: null,
       steps: false,
+      making: null,
       front: null,
       light: null,
       nudge: { dx: 0, dy: 0, size: 0 },
@@ -542,5 +593,157 @@ describe("the setting's control, as drawn", () => {
     for (const setting of [view(), UNCHECKED, FOUND]) {
       expect(draw(setting)).not.toContain("mount-etsy-hero-start");
     }
+  });
+
+  // The controls of the panel, by their test ids.
+  const controls = (markup: string) =>
+    [
+      ...markup.matchAll(
+        /data-testid="((?:setting|mount)-etsy-hero-(?:make|look-again|start|cutout))"/g,
+      ),
+    ].map((m) => m[1].replace("-etsy-hero", ""));
+
+  it("a generated frame's panel reads as before, whatever its mount or its cut-out", () => {
+    const found = { state: "found", asks: true } as const;
+    const INTRO =
+      "Kiln lays your own photo over the marker at its real size, matches the light and adds a contact shadow. Free.";
+    const READY = [INTRO, ["mount-start", "setting-make"]] as const;
+    for (const [given, words, offered] of [
+      [{}, "Make the setting", ["setting-make"]],
+      [{ cutout: "none" }, "Make the setting", ["setting-make"]],
+      [{ state: "missing" }, "Make another setting", ["setting-make"]],
+      [
+        { state: "queued", asks: true },
+        "In the queue. You can leave this page.",
+        [],
+      ],
+      [
+        { ...found, cutout: "none" },
+        "Kiln mounts your product's own photo here once it is cut out. Cut it out on its page; it is free.",
+        ["mount-cutout", "setting-make"],
+      ],
+      [
+        { ...found, cutout: "running" },
+        "Your product's photo is being cut out. Come back to mount it when it is done.",
+        ["mount-cutout", "setting-make"],
+      ],
+      [
+        { ...found, cutout: "failed", reason: "timeout" },
+        "this Kiln may be short of memory. Try again on its page.",
+        ["mount-cutout", "setting-make"],
+      ],
+      [
+        { ...found, refusal: "angle", camera: "level" },
+        `${ANGLE} Make another setting.`,
+        ["setting-make"],
+      ],
+      [found, ...READY],
+      [{ ...found, take: "approved" }, ...READY],
+      [{ ...found, making: "waiting" }, ...READY],
+      [{ ...found, making: "running" }, ...READY],
+      [{ ...found, making: "failed" }, ...READY],
+    ] as [Given, string, string[]][]) {
+      const markup = draw(settingOf({ ...given, button: "setting" }));
+      const name = JSON.stringify(given);
+      expect(markup, name).toContain(words);
+      expect(controls(markup), name).toEqual(offered);
+      expect(markup, name).not.toMatch(
+        /this scene|another scene|lays your photo on it when it lands/,
+      );
+    }
+  });
+
+  it("an approved frame keeps its photo until the maker mounts the new setting", () => {
+    const drawn = (making: Given["making"]) =>
+      draw(
+        composedFrame({ state: "found", asks: true, take: "approved", making })
+          .setting,
+      );
+    const markup = drawn(null);
+    const WORDS =
+      "A new setting is ready. Your approved photo stays until you mount the new one.";
+    expect(markup.split(WORDS)).toHaveLength(2);
+    // Kiln will skip a mount still on its way: the panel reads the same at once.
+    for (const making of ["waiting", "running"] as const) {
+      expect(drawn(making), making).toBe(markup);
+    }
+    expect(markup).toContain(
+      "It replaces this frame's approved take; you approve the new one.",
+    );
+    expect(controls(markup)).toEqual(["mount-start", "setting-make"]);
+    expect(elementOf(markup, "setting-etsy-hero-make")).toContain(
+      "Make another scene",
+    );
+  });
+
+  it("an approved frame that needs the product's page has the way there, under its sentence", () => {
+    const drawn = (given: Given, photo = true) =>
+      draw(
+        composedFrame({ ...given, take: "approved", photo }, { photo }).setting,
+      );
+    for (const [markup, href] of [
+      [drawn({ cutout: "none" }), `${PRODUCT}#cutout`],
+      [drawn({ cutout: "failed" }), `${PRODUCT}#cutout`],
+      [drawn({}, false), PRODUCT],
+    ]) {
+      const way = elementOf(markup, "setting-etsy-hero-product");
+      expect(way).toContain("Open the product");
+      expect(way).toContain(`href="${href}"`);
+      expect(markup.indexOf(way)).toBeGreaterThan(
+        markup.indexOf('data-testid="setting-etsy-hero-held"'),
+      );
+    }
+    for (const cutout of ["queued", "running", "off", "done"] as const) {
+      expect(drawn({ cutout }), cutout).not.toContain(
+        "setting-etsy-hero-product",
+      );
+    }
+  });
+
+  it("opened by its own button it starts at the top, but at the mount when a new setting waits on an approved frame", () => {
+    const starts = (setting: FrameSettingView) => {
+      page.at = 0;
+      renderToStaticMarkup(createElement(SlotSetting, props(setting)));
+      const { onOpenAutoFocus, children } = (
+        page.content as {
+          props: {
+            onOpenAutoFocus: (event: Event) => void;
+            children: { props: { mountTitle: { current: unknown } } };
+          };
+        }
+      ).props;
+      const focus = vi.fn();
+      children.props.mountTitle.current = { focus };
+      vi.stubGlobal("requestAnimationFrame", () => 0);
+      const event = { preventDefault: vi.fn() };
+      onOpenAutoFocus(event as unknown as Event);
+      vi.unstubAllGlobals();
+      expect(event.preventDefault).toHaveBeenCalledTimes(
+        focus.mock.calls.length,
+      );
+      return focus.mock.calls.length === 1 ? "mount" : "top";
+    };
+    const composed = (given: Given) => composedFrame(given).setting;
+    const ready = { state: "found", asks: true } as const;
+    expect(starts(composed({ ...ready, take: "approved" }))).toBe("mount");
+    for (const setting of [
+      composed(ready),
+      composed({ ...ready, take: "take" }),
+      composed({ ...ready, take: "approved", cutout: "none" }),
+      composed({ ...ready, take: "approved", mounted: true }),
+      settingOf({ ...ready, take: "approved", button: "setting" }),
+    ]) {
+      expect(starts(setting)).toBe("top");
+    }
+  });
+
+  it("while Kiln lays the photo on a composed frame's setting nothing is offered; once it failed, the mount alone", () => {
+    const at = (making: Given["making"]) =>
+      controls(
+        draw(composedFrame({ state: "found", asks: true, making }).setting),
+      );
+    expect(at("waiting")).toEqual([]);
+    expect(at("running")).toEqual([]);
+    expect(at("failed")).toEqual(["mount-start"]);
   });
 });

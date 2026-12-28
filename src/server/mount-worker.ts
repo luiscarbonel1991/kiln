@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { hasDatabase } from "@/lib/db";
-import { providerMode } from "@/providers/mode";
-import { mountTurn, onCutoutDone, onMountAsked } from "@/server/local-turns";
+import { mockMount, providerMode } from "@/providers/mode";
+import {
+  type MountTurn,
+  mountTurn,
+  onCutoutDone,
+  onMountAsked,
+} from "@/server/local-turns";
 import {
   mountingMakers,
   onMountGuardFree,
@@ -72,6 +77,9 @@ export interface MountLoop {
 
 const TIMED_OUT = Symbol("timed out");
 
+// A loop with no turns to take.
+const NO_TURN: MountTurn = Object.assign(() => {}, { started: () => {} });
+
 function mountOne(deps: MountLoopDeps, row: ClaimedMount) {
   // The row is no longer this loop's to end: nothing more is written for it.
   let over = false;
@@ -130,8 +138,10 @@ function mountOne(deps: MountLoopDeps, row: ClaimedMount) {
     }
   };
 
-  // The server is on its way out, maybe before the piece in hand is done:
-  // the row goes back now, as if never claimed.
+  // The server is on its way out, maybe before the piece in hand is done: the
+  // row is given back as if never claimed. The process often exits before that
+  // is written; then the row waits for its lease to end, and the next server's
+  // sweep puts it back with one of its tries used.
   const giveBack = () => {
     if (over) return;
     letGo();
@@ -159,15 +169,16 @@ export function createMountLoop(deps: MountLoopDeps): MountLoop {
   function start(
     row: ClaimedMount,
     release: () => void,
-    letTurnGo: (left: "none" | "more") => void,
+    turn: MountTurn,
   ): void {
     const mount = mountOne(deps, row);
     current = mount;
+    turn.started();
     void (deps.asMaker ? deps.asMaker(row, mount.run) : mount.run())
       .catch((error) => deps.log("a mount could not be run", error))
       .finally(() => {
         current = null;
-        letTurnGo("more");
+        turn("more");
         release();
         void pump();
         settleIdle();
@@ -199,8 +210,8 @@ export function createMountLoop(deps: MountLoopDeps): MountLoop {
     if (current) return;
     // Taken before the claim: a mount that waits for a cut-out stays in the
     // queue, untouched. The cut-out's end wakes this loop.
-    const letTurnGo = deps.turn ? deps.turn() : () => {};
-    if (!letTurnGo) return;
+    const turn = deps.turn ? deps.turn() : NO_TURN;
+    if (!turn) return;
     // Nothing found, nothing that can run or a claim that fails: none of them
     // holds a cut-out back, nor does a loop that was stopped.
     let left: "none" | "more" = "none";
@@ -222,10 +233,10 @@ export function createMountLoop(deps: MountLoopDeps): MountLoop {
         again = true;
         return;
       }
-      start(row, place, letTurnGo);
+      start(row, place, turn);
       started = true;
     } finally {
-      if (!started) letTurnGo(left);
+      if (!started) turn(left);
     }
   }
 
@@ -291,7 +302,10 @@ export function ensureMountWorker(): MountLoop | null {
       giveBackMount,
       failMount,
       requeueExpiredMounts,
-      mountWaitingSetting,
+      mountWaitingSetting: async (maker, task, deps) => {
+        await mockMount();
+        return mountWaitingSetting(maker, task, deps);
+      },
       takeMountGuard,
       mountingMakers,
       serverFull,

@@ -9,6 +9,7 @@ import {
   SETTING_URL,
   settingJob,
   settingProduct,
+  settingRequest,
 } from "@/server/__tests__/fixtures/setting-project";
 import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
 
@@ -32,7 +33,17 @@ vi.mock("@/providers/keys", async (original) => {
       keys.present || real.hasProviderKey(id),
   };
 });
-const cutouts = vi.hoisted(() => ({ off: false, reads: [] as string[] }));
+const cutouts = vi.hoisted(() => ({
+  off: false,
+  // This Kiln runs its local model, and whether the model's file is here.
+  local: false,
+  modelPresent: true,
+  reads: [] as string[],
+}));
+vi.mock("@/server/cutout/model-file", async (original) => ({
+  ...(await original<typeof import("@/server/cutout/model-file")>()),
+  modelPresent: async () => cutouts.modelPresent,
+}));
 vi.mock("@/server/cutout-repository", async (original) => {
   const real = await original<typeof import("@/server/cutout-repository")>();
   return {
@@ -48,7 +59,8 @@ vi.mock("@/server/cutout/mode", async (original) => {
   const real = await original<typeof import("@/server/cutout/mode")>();
   return {
     ...real,
-    cutoutMode: () => (cutouts.off ? "off" : real.cutoutMode()),
+    cutoutMode: () =>
+      cutouts.off ? "off" : cutouts.local ? "local" : real.cutoutMode(),
     currentSegmenterId: () => (cutouts.off ? null : real.currentSegmenterId()),
   };
 });
@@ -149,6 +161,23 @@ describe.skipIf(!enabled)(
         sizeLine: "marker 5 x 3 in · facing the camera · on a plain backdrop",
       });
       expect(hero.lines).toContain("Kiln found where your product goes.");
+      // When each frame's latest setting ended, whatever became of it.
+      const ended = async (cardId: string) =>
+        (
+          await db.generationJob.findFirstOrThrow({
+            where: { projectId, cardId },
+            orderBy: { finishedAt: "desc" },
+          })
+        ).finishedAt?.toISOString();
+      expect(hero.ended).toBe(await ended("setting:etsy.hero"));
+      expect(settings["etsy.in-use"]).toMatchObject({
+        state: "failed",
+        ended: await ended("setting:etsy.in-use"),
+      });
+      expect(settings["etsy.lifestyle"]).toMatchObject({
+        state: "none",
+        ended: null,
+      });
 
       // The price is the frame's model at 2K along no route, with no look.
       const card = await db.card.findUniqueOrThrow({
@@ -555,9 +584,9 @@ describe.skipIf(!enabled)(
 
     it("a marker seen from an angle: with the camera at eye level it does not say to set it, and after the camera is moved the sentence follows, on the panel, at the foot and to a click", async () => {
       const DOWN =
-        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.";
+        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another scene.";
       const LEVEL =
-        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.";
+        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another scene.";
       const { withSlotTuning } = await import("@/domain/plan");
       const { retuneSlot } = await import("@/server/slot-tuning");
       const { mountProduct } = await import("@/server/mount-repository");
@@ -645,6 +674,11 @@ describe.skipIf(!enabled)(
           }),
         ).rejects.toThrow(words);
       }
+      // Set to Generated, its button is still the setting's.
+      await saveRealism(project, { project: "generated" });
+      expect(
+        (await settingsOf(a, a.ana, project))["etsy.hero"].mount?.lines,
+      ).toEqual([LEVEL.replace("another scene", "another setting")]);
     });
 
     it("a newer setting that lands after a mount starts from zero: the button, what it replaces, no steps", async () => {
@@ -783,6 +817,7 @@ describe.skipIf(!enabled)(
 
     let a: Studio;
     const stamp = Date.now();
+    const HERO_KEY = "etsy.hero";
     const COMPOSABLE = [
       "etsy.hero",
       "etsy.in-use",
@@ -1002,6 +1037,261 @@ describe.skipIf(!enabled)(
         price: null,
         make: null,
       });
+    });
+
+    // A hero set to Composed whose photo is cut out and whose setting landed
+    // with its marker found, asking for its mount unless said otherwise.
+    const landed = async (
+      tag: string,
+      over: { asks?: boolean; finishedAt?: Date } = {},
+    ) => {
+      const made = await fresh({ project: "composed" });
+      await cutoutRow(a, {
+        productId: made.product.id,
+        photoUrl: made.photoUrl,
+        status: "done",
+        segmenter: currentSegmenterId() ?? "fake",
+        maskUrl: `https://stub.local/cutouts/${tag}-${stamp}.png`,
+      });
+      const { jobId } = await landedSetting(made.projectId, tag, over);
+      return { ...made, jobId };
+    };
+    const landedSetting = (
+      projectId: string,
+      tag: string,
+      over: { asks?: boolean; finishedAt?: Date } = {},
+    ) =>
+      settingJob(a, {
+        mode: MODE,
+        projectId,
+        cardId: "setting:etsy.hero",
+        status: "done",
+        outputUrl: SETTING_URL(`${tag}-${stamp}`),
+        marker: markerRecord("found", `${tag}-${stamp}`),
+        request: {
+          ...settingRequest(),
+          ...((over.asks ?? true) ? { mount: true } : {}),
+        },
+        ...(over.finishedAt ? { finishedAt: over.finishedAt } : {}),
+      });
+    // The mount Kiln owes a setting, as its row reads, in this run's mode.
+    const mountTask = (
+      projectId: string,
+      settingJobId: string,
+      over: Partial<
+        Parameters<typeof db.mountTask.create>[0]["data"] & {
+          status: string;
+        }
+      > = {},
+    ) =>
+      db.mountTask.create({
+        data: {
+          makerId: a.makerId,
+          projectId,
+          cardId: HERO_KEY,
+          settingJobId,
+          mode: "live",
+          ...over,
+        } as Parameters<typeof db.mountTask.create>[0]["data"],
+      });
+    const STANDS = [
+      ["waiting", { status: "queued" }, "waiting"],
+      [
+        "running",
+        {
+          status: "running",
+          attempt: 1,
+          leaseToken: "lease-of-the-mount",
+          leaseUntil: new Date(Date.now() + 120_000),
+          startedAt: new Date(),
+        },
+        "running",
+      ],
+      [
+        "failed",
+        {
+          status: "failed",
+          reason: "timeout",
+          attempt: 2,
+          finishedAt: new Date(),
+        },
+        "failed",
+      ],
+      [
+        "skipped",
+        { status: "skipped", reason: "approved", finishedAt: new Date() },
+        null,
+      ],
+    ] as const;
+
+    it.each(STANDS)(
+      "a mount that is %s: the frame is handed how it stands, and nothing of its row, whoever reads",
+      async (stand, row, making) => {
+        const { projectId, jobId } = await landed(`stand-${stand}`);
+        const task = await mountTask(projectId, jobId, row);
+        const owner = await settingsOf(projectId);
+        expect(owner[HERO_KEY]).toMatchObject({
+          state: "found",
+          asks: true,
+          mount: { making },
+        });
+        const member = await settingsOf(projectId, a.bob);
+        expect(member[HERO_KEY].mount).toEqual(owner[HERO_KEY].mount);
+        const sent = JSON.stringify(owner);
+        for (const hidden of [
+          task.id,
+          jobId,
+          "lease-of-the-mount",
+          '"timeout"',
+          '"approved"',
+          '"settingJobId"',
+          '"attempt"',
+          '"leaseToken"',
+        ]) {
+          expect(sent).not.toContain(hidden);
+        }
+        // Another frame's says nothing of this one's.
+        expect(owner["etsy.in-use"].mount).toBeNull();
+      },
+    );
+
+    it("a mount that was skipped reads as one never asked for", async () => {
+      const none = await landed("never-asked");
+      const skipped = await landed("skipped-apart");
+      await mountTask(skipped.projectId, skipped.jobId, {
+        status: "skipped",
+        reason: "busy",
+        finishedAt: new Date(),
+      });
+      const [before, after] = [
+        (await settingsOf(none.projectId))[HERO_KEY].mount,
+        (await settingsOf(skipped.projectId))[HERO_KEY].mount,
+      ];
+      expect(before).toMatchObject({ state: "ready", making: null });
+      // Each links to its own product's page, where it links at all.
+      const words = JSON.stringify(after).replaceAll(
+        skipped.product.id,
+        none.product.id,
+      );
+      expect(JSON.parse(words)).toEqual(before);
+    });
+
+    it("a row of the other mode, of an earlier setting, or of another studio is no mount on its way", async () => {
+      const other = await landed("other-mode");
+      await mountTask(other.projectId, other.jobId, { mode: "mock" });
+
+      const newer = await landed("earlier", {
+        finishedAt: new Date(Date.now() - 60_000),
+      });
+      await mountTask(newer.projectId, newer.jobId);
+      await landedSetting(newer.projectId, "later");
+
+      const b = await openStudio(`cmpv-b-${stamp}`);
+      try {
+        const theirs = await landed("theirs");
+        await mountTask(theirs.projectId, theirs.jobId, {
+          makerId: b.makerId,
+        });
+        for (const { projectId } of [other, newer, theirs]) {
+          expect((await settingsOf(projectId))[HERO_KEY].mount).toMatchObject({
+            state: "ready",
+            making: null,
+          });
+        }
+      } finally {
+        await closeSettingStudio(b);
+      }
+    });
+
+    it("a setting already mounted reads as mounted, whatever its row still says", async () => {
+      const { mountRecord } = await import(
+        "@/server/__tests__/fixtures/mount-project"
+      );
+      const { projectId, jobId } = await landed("by-hand");
+      await mountTask(projectId, jobId);
+      const take = `https://stub.local/mounts/by-hand-${stamp}.png`;
+      const cutout = await db.photoCutout.findFirstOrThrow({
+        where: { product: { projects: { some: { projectId } } } },
+      });
+      await db.productMount.create({
+        data: {
+          makerId: a.makerId,
+          projectId,
+          cardId: HERO_KEY,
+          settingJobId: jobId,
+          cutoutId: cutout.id,
+          outputUrl: take,
+          record: mountRecord(),
+        },
+      });
+      await db.card.update({
+        where: { projectId_cardId: { projectId, cardId: HERO_KEY } },
+        data: { outputs: [take], status: "done" },
+      });
+      expect((await settingsOf(projectId))[HERO_KEY].mount).toMatchObject({
+        state: "mounted",
+        making: null,
+      });
+    });
+
+    it("a frame turned to Generated waits for no mount", async () => {
+      const { projectId, jobId } = await landed("turned");
+      await mountTask(projectId, jobId);
+      await saveRealism(projectId, { frames: { [HERO_KEY]: "generated" } });
+      expect((await settingsOf(projectId))[HERO_KEY].mount).toMatchObject({
+        making: null,
+      });
+    });
+
+    it("a setting says whether it asks for its mount, from the moment it is queued", async () => {
+      const { projectId } = await fresh({ project: "composed" });
+      const asks = async () => (await settingsOf(projectId))[HERO_KEY].asks;
+      expect(await asks()).toBe(false);
+      for (const status of ["queued", "running", "done"] as const) {
+        for (const mount of [true, false]) {
+          await db.generationJob.deleteMany({ where: { projectId } });
+          await settingJob(a, {
+            mode: MODE,
+            projectId,
+            cardId: "setting:etsy.hero",
+            status,
+            request: {
+              ...settingRequest(),
+              ...(mount ? { mount: true } : {}),
+            },
+            ...(status === "done"
+              ? {
+                  outputUrl: SETTING_URL(`asks-${stamp}`),
+                  marker: markerRecord("found", `asks-${stamp}`),
+                }
+              : {}),
+          });
+          expect(await asks(), `${status}, ${mount}`).toBe(mount);
+        }
+      }
+    });
+
+    it("the cut-out says whether asking for it fetches Kiln's model first", async () => {
+      const { projectId } = await fresh({ project: "composed" });
+      const fetches = async () =>
+        (await settingsOf(projectId))[HERO_KEY].cutout?.fetchesModel;
+      // The stand-in has nothing to fetch, whatever is on the disk.
+      cutouts.modelPresent = false;
+      try {
+        expect(await fetches()).toBe(false);
+        cutouts.local = true;
+        expect(await fetches()).toBe(true);
+        cutouts.modelPresent = true;
+        expect(await fetches()).toBe(false);
+        // Off, there is none to ask for.
+        cutouts.modelPresent = false;
+        cutouts.off = true;
+        expect(await fetches()).toBe(false);
+      } finally {
+        cutouts.off = false;
+        cutouts.local = false;
+        cutouts.modelPresent = true;
+      }
     });
   },
 );

@@ -426,6 +426,12 @@ describe("a frame set to Composed", () => {
     expect(words).toMatch(/composed/i);
     expect(words).toMatch(/generated/i);
   });
+
+  it("the frames' tool names a mount under way, and what says a queued frame is being made", () => {
+    const words = TOOLS.find((t) => t.name === "get_frames")?.description ?? "";
+    expect(words).toMatch(/\bmounting\b/);
+    expect(words).toMatch(/\binBatch\b/);
+  });
 });
 
 describe("suggest_tuning", () => {

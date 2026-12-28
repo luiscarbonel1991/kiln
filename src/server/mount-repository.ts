@@ -443,9 +443,10 @@ function orRefuse(frame: FrameNow | null): ReadyMount {
   if (!frame.setting) {
     throw new MountRefusal("This frame has no setting to mount on.");
   }
+  const button = frame.realism === "composed" ? "scene" : "setting";
   if (frame.refusal === "none") {
     throw new MountRefusal(
-      "Kiln has no marker to mount on: make another setting.",
+      `Kiln has no marker to mount on: make another ${button}.`,
     );
   }
   const { ready } = frame;
@@ -458,6 +459,7 @@ function orRefuse(frame: FrameNow | null): ReadyMount {
         frame.refusal,
         `${asked.w} x ${asked.h} ${asked.unit}`,
         frame.camera,
+        button,
       ),
     );
   }

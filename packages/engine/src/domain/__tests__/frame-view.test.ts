@@ -7,6 +7,7 @@ import {
 } from "@/domain/frame-view";
 import {
   approveSlot,
+  type JobLike,
   ProjectPlan,
   planProject,
   withSlotLook,
@@ -313,5 +314,233 @@ describe("a composed frame", () => {
     expect(
       frameViews(launch(), {}, {}).find((f) => f.frame === "etsy.hero"),
     ).toMatchObject({ realism: "generated" });
+  });
+});
+
+describe("a composed frame being made", () => {
+  // Two frames are composed, the rest are not.
+  const plan = (() => {
+    const made = launch();
+    return ProjectPlan.parse({
+      ...made,
+      destinations: made.destinations.map((d) => ({
+        ...d,
+        slots: d.slots.map((s) =>
+          ["etsy.hero", "instagram.hook"].includes(
+            `${d.destinationId}.${s.key}`,
+          )
+            ? { ...s, realism: "composed" }
+            : s,
+        ),
+      })),
+    });
+  })();
+  const HERO = "etsy.hero";
+  const SETTING = "setting:etsy.hero";
+  const HERO_REF = { destinationId: "etsy", slotKey: "hero" };
+  const job = (status: JobLike["status"], attempt = 1): JobLike => ({
+    status,
+    attempt,
+  });
+  type Mounts = Record<string, "waiting" | "running" | "failed">;
+  type Cards = Parameters<typeof frameSlots>[1];
+  // The frame as the board has it, and as an agent reads it.
+  const read = (
+    jobs: Record<string, JobLike>,
+    mounts: Mounts = {},
+    cards: Cards = {},
+    on = plan,
+    id = HERO,
+  ) => {
+    const slot = frameSlots(on, cards, jobs, mounts).find(
+      (s) => s.cardId === id,
+    );
+    const frame = frameViews(on, cards, jobs, undefined, {}, mounts).find(
+      (f) => f.frame === id,
+    );
+    if (!slot || !frame) throw new Error(`no ${id}`);
+    return { view: slot.view, frame };
+  };
+
+  it.each([
+    ["its setting queued", job("queued", 0), {}, "queued", "waiting"],
+    ["its setting running", job("running"), {}, "generating", "running"],
+    [
+      "its setting's second try waiting",
+      job("queued", 1),
+      {},
+      "retrying",
+      "waiting",
+    ],
+    [
+      "its setting's second try running",
+      job("running", 2),
+      {},
+      "retrying",
+      "running",
+    ],
+    [
+      "its mount waiting",
+      job("done"),
+      { [HERO]: "waiting" },
+      "queued",
+      "waiting",
+    ],
+    [
+      "its mount running",
+      job("done"),
+      { [HERO]: "running" },
+      "mounting",
+      "running",
+    ],
+    // Another scene was bought before the first was mounted.
+    [
+      "its setting running, an earlier one's mount waiting",
+      job("running"),
+      { [HERO]: "waiting" },
+      "generating",
+      "running",
+    ],
+  ] as [string, JobLike, Mounts, string, string][])(
+    "%s, it reads as being made, with a first take still to come or one to replace",
+    (_what, setting, mounts, state, composing) => {
+      const jobs = { [SETTING]: setting };
+      for (const cards of [
+        {},
+        { [HERO]: { status: "draft" as const, outputs: [] } },
+        { [HERO]: take("https://x/hero.png") },
+        // Its last take failed: it is being made now.
+        { [HERO]: { status: "error" as const, outputs: [] } },
+      ] as Cards[]) {
+        const { view, frame } = read(jobs, mounts, cards);
+        expect(view).toEqual({
+          state,
+          failed: false,
+          inBatch: true,
+          composing,
+        });
+        expect(frame).toMatchObject({
+          state,
+          failed: false,
+          inBatch: true,
+          approvable: false,
+        });
+      }
+    },
+  );
+
+  it("with its setting or its mount over it reads as it did, and nobody waits for it", () => {
+    for (const [jobs, mounts] of [
+      [{}, {}],
+      [{ [SETTING]: job("failed", 2) }, {}],
+      [{ [SETTING]: job("canceled", 0) }, {}],
+      [{ [SETTING]: job("done") }, {}],
+      [{ [SETTING]: job("done") }, { [HERO]: "failed" }],
+    ] as [Record<string, JobLike>, Mounts][]) {
+      const waiting = read(jobs, mounts, {
+        [HERO]: { status: "draft", outputs: [] },
+      });
+      expect(waiting.view).toEqual({ state: "queued", failed: false });
+      expect(waiting.frame.inBatch).not.toBe(true);
+      const made = read(jobs, mounts, { [HERO]: take("https://x/hero.png") });
+      expect(made.view).toEqual({ state: "to-review", failed: false });
+      expect(made.frame).toMatchObject({ approvable: true });
+      expect(made.frame.inBatch).not.toBe(true);
+    }
+  });
+
+  it("an approved frame says approved and a delivered one delivered while another scene is made", () => {
+    const cards = { [HERO]: take("https://x/hero.png") };
+    const approved = approveSlot(plan, HERO_REF, cards[HERO]);
+    const delivered = ProjectPlan.parse({
+      ...approved,
+      destinations: approved.destinations.map((d) => ({
+        ...d,
+        slots: d.slots.map((s) =>
+          s.approvedOutput ? { ...s, deliveredAt: "2026-12-20T10:00:00Z" } : s,
+        ),
+      })),
+    });
+    for (const [on, state] of [
+      [approved, "approved"],
+      [delivered, "delivered"],
+    ] as const) {
+      for (const [setting, mounts] of [
+        [job("running"), {}],
+        [job("done"), { [HERO]: "waiting" }],
+        [job("done"), { [HERO]: "running" }],
+      ] as [JobLike, Mounts][]) {
+        const { view, frame } = read({ [SETTING]: setting }, mounts, cards, on);
+        expect(view).toEqual({ state, failed: false });
+        expect(frame.state).toBe(state);
+        expect(frame.inBatch).not.toBe(true);
+      }
+    }
+  });
+
+  it("a frame switched off is off, and one the model draws says nothing of its setting", () => {
+    const off = ProjectPlan.parse({
+      ...plan,
+      destinations: plan.destinations.map((d) => ({
+        ...d,
+        slots: d.slots.map((s) => ({ ...s, off: true })),
+      })),
+    });
+    const running = job("running");
+    expect(read({ [SETTING]: running }, {}, {}, off).view).toEqual({
+      state: "off",
+      failed: false,
+    });
+    expect(
+      read({ "setting:etsy.in-use": running }, {}, {}, plan, "etsy.in-use")
+        .view,
+    ).toEqual({ state: "queued", failed: false });
+  });
+
+  it("the frame's own take in the queue is what it says", () => {
+    const own = read(
+      { [HERO]: job("running", 2), [SETTING]: job("queued", 0) },
+      { [HERO]: "running" },
+    );
+    expect(own.view).toEqual({
+      state: "retrying",
+      failed: false,
+      inBatch: true,
+    });
+    // One the model draws says it is being made too.
+    const drawn = read(
+      { "etsy.in-use": job("queued", 0) },
+      {},
+      {},
+      plan,
+      "etsy.in-use",
+    );
+    expect(drawn.frame).toMatchObject({ state: "queued", inBatch: true });
+  });
+
+  it("it changes no other frame, a version of it either, and leaves the ones that wait", () => {
+    const cards = Object.fromEntries(
+      plan.destinations.flatMap((d) =>
+        d.slots.map((s) => [
+          `${d.destinationId}.${s.key}`,
+          { status: "draft" as const, outputs: [] },
+        ]),
+      ),
+    );
+    const HOOK = "instagram.hook";
+    const before = frameSlots(plan, cards, {});
+    const during = frameSlots(
+      plan,
+      cards,
+      { "setting:instagram.hook": job("done") },
+      { [HOOK]: "running" },
+    );
+    const others = (slots: typeof before) =>
+      slots.filter((s) => s.cardId !== HOOK);
+    expect(others(during)).toEqual(others(before));
+    expect(others(during).some((s) => s.slot.versionOf === HOOK)).toBe(true);
+    expect(waitingComposed(before)).toEqual([HERO, HOOK]);
+    expect(waitingComposed(during)).toEqual([HERO]);
+    expect(waitingFrames(during)).toEqual(waitingFrames(before));
   });
 });

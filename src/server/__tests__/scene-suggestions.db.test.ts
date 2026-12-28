@@ -1,5 +1,9 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
+import {
+  SETTING_URL,
+  settingRequest,
+} from "@/server/__tests__/fixtures/setting-project";
 import type { KilnMessage } from "@/server/chat/messages";
 
 const mode = vi.hoisted(() => ({ mock: false }));
@@ -184,6 +188,71 @@ describe.skipIf(!enabled)("a suggestion for a scene (database)", async () => {
     // Set back to Generated, its take is offered again.
     await saveRealism(id, { frames: { "etsy.hero": null } });
     expect((await standing(id)).offer?.next?.max).toBeGreaterThan(0);
+  });
+
+  it("nothing is applied to a frame being mounted, nor while its setting is made", async () => {
+    const id = await start();
+    await saveRealism(id, { frames: { "etsy.hero": "composed" } });
+    const batch = await db.generationBatch.create({
+      data: {
+        makerId: maker.id,
+        projectId: id,
+        mode: `suggested-${sku}`,
+        count: 1,
+        estimateMicros: 1,
+        model: "openai gpt-image-2",
+      },
+    });
+    const setting = await db.generationJob.create({
+      data: {
+        batchId: batch.id,
+        makerId: maker.id,
+        projectId: id,
+        cardId: "setting:etsy.hero",
+        mode: `suggested-${sku}`,
+        status: "running",
+        attempt: 1,
+        maxAttempts: 2,
+        request: { ...settingRequest(), mount: true },
+        estimateMicros: 1,
+      },
+    });
+    const beingMade = async () => {
+      expect(await standing(id)).toMatchObject({
+        state: "blocked",
+        why: "In the queue: tune it when it is done.",
+        offer: null,
+        making: { projectId: id, version: expect.any(String) },
+      });
+    };
+    await beingMade();
+    await db.generationJob.update({
+      where: { id: setting.id },
+      data: {
+        status: "done",
+        outputUrl: SETTING_URL(sku),
+        finishedAt: new Date(),
+      },
+    });
+    const task = await db.mountTask.create({
+      data: {
+        makerId: maker.id,
+        projectId: id,
+        cardId: "etsy.hero",
+        settingJobId: setting.id,
+        mode: "live",
+      },
+    });
+    for (const status of ["queued", "running"]) {
+      await db.mountTask.update({ where: { id: task.id }, data: { status } });
+      await beingMade();
+    }
+    // Over, the idea can be applied again.
+    await db.mountTask.update({
+      where: { id: task.id },
+      data: { status: "failed", reason: "timeout" },
+    });
+    expect(await standing(id)).toMatchObject({ state: "open", making: null });
   });
 
   it("knows when the scene's last take was made with it", async () => {

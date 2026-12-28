@@ -3,13 +3,16 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ProjectBoard } from "@/components/projects/project-board";
+import { standing } from "@/components/projects/export-panel";
+import { boardRows, ProjectBoard } from "@/components/projects/project-board";
+import { SlotStateBadge } from "@/components/projects/slot-state-badge";
 import { RenderCanvas } from "@/components/studio/render-canvas";
 import type { MasterAsset } from "@/domain/master-asset";
-import { planProject } from "@/domain/plan";
+import { ProjectPlan, planProject } from "@/domain/plan";
 import { Product } from "@/domain/product";
 import { TakeCheck } from "@/domain/qc";
 import type { JobView } from "@/domain/queue";
+import { IN_PROGRESS } from "@/lib/frame-words";
 import { makingOf, nextShown, type Shown } from "@/lib/making";
 import { slotCards } from "@/lib/project-start";
 import { CATALOG } from "@/lib/recipes";
@@ -57,7 +60,28 @@ const cards = slotCards(plan, master, product).map((card) =>
     : card,
 );
 
-function draw(job?: Pick<JobView, "status" | "attempt">): string {
+// The same plan with its in-use frame set to Composed.
+const composedPlan = ProjectPlan.parse({
+  ...plan,
+  destinations: plan.destinations.map((d) => ({
+    ...d,
+    slots: d.slots.map((s) =>
+      s.key === "in-use" ? { ...s, realism: "composed" } : s,
+    ),
+  })),
+});
+type Job = Pick<JobView, "status" | "attempt">;
+type Mounts = Record<string, "waiting" | "running" | "failed">;
+
+function draw(job?: Job): string {
+  return drawn(plan, job ? { "etsy.in-use": job } : {});
+}
+
+function drawn(
+  plan: ProjectPlan,
+  jobs: Record<string, Job>,
+  mounts: Mounts = {},
+): string {
   const props = {
     projectId: "p-1",
     board: {
@@ -69,8 +93,13 @@ function draw(job?: Pick<JobView, "status" | "attempt">): string {
       cards,
     },
     product,
-    jobs: job ? { "etsy.in-use": job } : {},
-    generation: { version: "v", batch: null, active: job !== undefined },
+    jobs,
+    generation: {
+      version: "v",
+      batch: null,
+      mounts,
+      active: Object.keys(jobs).length > 0,
+    },
     limit: {
       whose: "studio" as const,
       spentMicros: 0,
@@ -172,6 +201,111 @@ describe("a scene being made, on its print", () => {
   it("a frame nobody is making is left as it is", () => {
     expect(draw()).not.toContain("data-making");
     expect(draw({ status: "done", attempt: 1 })).not.toContain("data-making");
+  });
+});
+
+// A composed frame has no take of the model's in the queue: its setting, then
+// the mount Kiln makes of it, are what is being made.
+describe("a composed frame being made, on its print", () => {
+  const SETTING = "setting:etsy.in-use";
+  const FRAME = "etsy.in-use";
+  const board = (from: ProjectPlan) =>
+    ({
+      id: "p-1",
+      name: "Hallway piece launch",
+      type: "launch",
+      plan: from,
+      master,
+      cards,
+    }) as unknown as Parameters<typeof boardRows>[0];
+  const landed: Record<string, Job> = {
+    [SETTING]: { status: "done", attempt: 1 },
+  };
+
+  it.each([
+    [
+      "its setting queued",
+      { [SETTING]: { status: "queued", attempt: 0 } },
+      {},
+      "waiting",
+      "Queued",
+    ],
+    [
+      "its setting running",
+      { [SETTING]: { status: "running", attempt: 1 } },
+      {},
+      "running",
+      "Generating",
+    ],
+    [
+      "its setting's second try waiting",
+      { [SETTING]: { status: "queued", attempt: 1 } },
+      {},
+      "waiting",
+      "Retrying",
+    ],
+    [
+      "its mount waiting its turn",
+      landed,
+      { [FRAME]: "waiting" },
+      "waiting",
+      "Queued",
+    ],
+    [
+      "its mount running",
+      landed,
+      { [FRAME]: "running" },
+      "running",
+      "Mounting",
+    ],
+  ] as [string, Record<string, Job>, Mounts, string, string][])(
+    "%s: the take it has, how it moves, and its word, on the print and in the strip",
+    (_what, jobs, mounts, making, word) => {
+      const markup = drawn(composedPlan, jobs, mounts);
+      expect(print(markup)).toContain(`data-making="${making}"`);
+      expect(print(markup)).toContain(TAKE);
+      expect(print(markup)).toContain(`>${word}<`);
+      expect(thumb(markup)).toContain(`data-making="${making}"`);
+      expect(thumb(markup)).toContain(word);
+      expect(said(markup)).toMatch(new RegExp(`: ${word}$`));
+      // Its foot does not speak of a take of the model's in the queue.
+      expect(markup).not.toContain(IN_PROGRESS);
+
+      const [{ slots }] = boardRows(board(composedPlan), jobs, mounts);
+      expect(standing(slots)).toMatchObject({ generating: 1, toReview: 0 });
+    },
+  );
+
+  it("its foot speaks of a take in the queue only for a take of its own", () => {
+    expect(
+      drawn(composedPlan, { [FRAME]: { status: "running", attempt: 1 } }),
+    ).toContain(IN_PROGRESS);
+  });
+
+  it("its setting landed with no mount on its way, it is left as it is", () => {
+    for (const mounts of [{}, { [FRAME]: "failed" }] as Mounts[]) {
+      const markup = drawn(composedPlan, landed, mounts);
+      expect(markup).not.toContain("data-making");
+      expect(said(markup)).toMatch(/: To review$/);
+      const [{ slots }] = boardRows(board(composedPlan), landed, mounts);
+      expect(standing(slots)).toMatchObject({ generating: 0, toReview: 1 });
+    }
+  });
+
+  it("a frame the model draws is not made by its setting", () => {
+    expect(
+      drawn(plan, { [SETTING]: { status: "running", attempt: 1 } }),
+    ).not.toContain("data-making");
+  });
+
+  it("the badge names a mount under way", () => {
+    expect(
+      renderToStaticMarkup(
+        createElement(SlotStateBadge, {
+          view: { state: "mounting", failed: false, inBatch: true },
+        }),
+      ),
+    ).toContain(">mounting<");
   });
 });
 

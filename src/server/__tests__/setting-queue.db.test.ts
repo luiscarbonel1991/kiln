@@ -78,7 +78,10 @@ describe.skipIf(!enabled)(
     const { roleRoute, takeEstimate } = await import("@/domain/model-routing");
     const { getMakerRoutes } = await import("@/server/maker-repository");
     const { KNOBS } = await import("@/domain/scene-knobs");
-    const { ProjectPlan, withSlotTuning } = await import("@/domain/plan");
+    const { composedCardIds, ProjectPlan, withSlotTuning } = await import(
+      "@/domain/plan"
+    );
+    const { frameSettings } = await import("@/server/setting-view");
     mode.current = MODE;
 
     let a: Studio;
@@ -119,7 +122,13 @@ describe.skipIf(!enabled)(
         strength: 0.65,
       },
     };
-    const batch = (projectId: string, cardId: string, request: unknown) =>
+    type Seen = { mounts: boolean; ended: string | null };
+    const batch = (
+      projectId: string,
+      cardId: string,
+      request: unknown,
+      seen?: Seen,
+    ) =>
       repo.enqueueBatch({
         makerId: a.makerId,
         projectId,
@@ -132,22 +141,74 @@ describe.skipIf(!enabled)(
               typeof repo.enqueueBatch
             >[0]["jobs"][number]["request"],
             estimateMicros: 70_000,
+            seen,
           },
         ],
       });
     const asked = (studio: Studio, person = studio.ana) => studio.as(person);
-    const make = (
+    // What a page opened now shows of a frame: that Kiln mounts its setting,
+    // and when its latest one ended.
+    const pageOf = async (
+      studio: Studio,
+      projectId: string,
+      slot = hero,
+    ): Promise<Seen> => {
+      const frame = `${slot.destinationId}.${slot.slotKey}`;
+      const row = await db.project.findUnique({ where: { id: projectId } });
+      const plan = ProjectPlan.safeParse(row?.plan);
+      const settings = await frameSettings(asked(studio), projectId);
+      return {
+        mounts: plan.success && composedCardIds(plan.data).includes(frame),
+        ended: settings[frame]?.ended ?? null,
+      };
+    };
+    // The button pressed on a page just opened, or on the one given.
+    const make = async (
       studio: Studio,
       projectId: string,
       slot = hero,
       shownMaxMicros = 10_000_000,
       person = studio.ana,
+      page?: Seen,
     ) =>
       queue.enqueueSetting(asked(studio, person), {
         projectId,
         ...slot,
         shownMaxMicros,
+        ...(page ?? (await pageOf(studio, projectId, slot))),
       });
+
+    // The hero's setting asked for while another connection holds the
+    // project's row with its dial turned and not yet committed: the queue is
+    // seen waiting, then the dial commits. How the queue answered.
+    const askedWhileTurned = async (
+      projectId: string,
+      to: "composed" | "generated",
+      seen?: Seen,
+    ): Promise<Outcome<{ queued: number }>> => {
+      const turned = withRealism(await savedPlan(projectId), {
+        frames: { "etsy.hero": to },
+      });
+      return whileHeld(
+        async (tx) => {
+          await tx.$queryRaw`
+            SELECT "id" FROM "Project"
+            WHERE "id" = ${projectId} FOR UPDATE`;
+          await tx.project.update({
+            where: { id: projectId },
+            data: { plan: turned as unknown as object },
+          });
+        },
+        async (held) => {
+          const asked = outcome(
+            batch(projectId, "setting:etsy.hero", settingRequest(), seen),
+          );
+          await seenWaiting(held.pid, /FROM "Project"[\s\S]*FOR UPDATE/, asked);
+          await held.release();
+          return asked;
+        },
+      );
+    };
 
     describe("the prices of a project's composed frames", () => {
       // The final route of the studio: both models, the second one dearer.
@@ -263,6 +324,121 @@ describe.skipIf(!enabled)(
           maxMicros: expect.any(Number),
         });
         expect(await jobsOf(projectId)).toEqual([]);
+      });
+    });
+
+    describe("asked for from a page that has gone stale", () => {
+      const STALE =
+        "This frame changed since you opened this page, so nothing was made or charged. See how it is now, then ask again.";
+      const press = (projectId: string, page: Seen) =>
+        make(a, projectId, hero, 10_000_000, a.ana, page);
+      // The frame's waiting setting ends as its worker writes it.
+      const end = (
+        projectId: string,
+        status: "done" | "failed" | "canceled",
+        cardId = "setting:etsy.hero",
+      ) =>
+        db.$executeRaw`
+          UPDATE "GenerationJob" SET "status" = ${status}, "finishedAt" = now(),
+            "outputUrl" = ${status === "done" ? SETTING_URL("stale") : null}
+          WHERE "projectId" = ${projectId} AND "cardId" = ${cardId}
+            AND "status" = 'queued'`;
+      const composed = async () => {
+        const { projectId } = await fresh();
+        await saveRealism(projectId, { project: "composed" });
+        await cutPhoto(a, projectId);
+        return projectId;
+      };
+
+      it.each(["done", "failed"] as const)(
+        "a setting that ended %s since is not bought again unseen; from the page as it is now it is",
+        async (status) => {
+          const projectId = await composed();
+          const old = await pageOf(a, projectId);
+          expect(old).toEqual({ mounts: true, ended: null });
+          await press(projectId, old);
+          await end(projectId, status);
+          const before = await repo.budget(a.makerId);
+          await expect(press(projectId, old)).rejects.toMatchObject({
+            reason: "setting-ended",
+            message: STALE,
+          });
+          expect(await jobsOf(projectId)).toHaveLength(1);
+          expect(await repo.budget(a.makerId)).toEqual(before);
+
+          // The normal second click, then a tab left on the first one.
+          const now = await pageOf(a, projectId);
+          expect(now.ended).toBe(
+            (await jobsOf(projectId))[0].finishedAt?.toISOString(),
+          );
+          expect((await press(projectId, now)).queued).toBe(1);
+          await end(projectId, status);
+          await expect(press(projectId, now)).rejects.toMatchObject({
+            reason: "setting-ended",
+          });
+          expect(await jobsOf(projectId)).toHaveLength(2);
+        },
+      );
+
+      it("one still on its way says so, one canceled before its call cost nothing, and another frame's is its own", async () => {
+        const projectId = await composed();
+        const page = await pageOf(a, projectId);
+        await press(projectId, page);
+        await expect(press(projectId, page)).rejects.toMatchObject({
+          reason: "already-queued",
+        });
+        await end(projectId, "canceled");
+        expect(await pageOf(a, projectId)).toEqual(page);
+        await make(a, projectId, { ...hero, slotKey: "in-use" });
+        await end(projectId, "done", "setting:etsy.in-use");
+        expect((await press(projectId, page)).queued).toBe(1);
+      });
+
+      it("a generated frame's setting is held to its page too", async () => {
+        const { projectId } = await fresh();
+        const page = await pageOf(a, projectId);
+        expect(page).toEqual({ mounts: false, ended: null });
+        await press(projectId, page);
+        await end(projectId, "done");
+        await expect(press(projectId, page)).rejects.toMatchObject({
+          reason: "setting-ended",
+        });
+        expect(
+          (await press(projectId, await pageOf(a, projectId))).queued,
+        ).toBe(1);
+      });
+
+      it("turned to Generated or to Composed since, nothing is bought", async () => {
+        const turned = { reason: "dial-turned", message: STALE };
+        const projectId = await composed();
+        const wasComposed = await pageOf(a, projectId);
+        await saveRealism(projectId, { project: "generated" });
+        await expect(press(projectId, wasComposed)).rejects.toMatchObject(
+          turned,
+        );
+        // The other way, whether or not the photo is cut out.
+        const wasGenerated = await pageOf(a, projectId);
+        const bare = (await fresh()).projectId;
+        for (const id of [projectId, bare]) {
+          await saveRealism(id, { project: "composed" });
+          await expect(press(id, wasGenerated)).rejects.toMatchObject(turned);
+          expect(await jobsOf(id)).toEqual([]);
+        }
+        expect((await press(projectId, wasComposed)).queued).toBe(1);
+      });
+
+      it("a dial turned while the click waits for the project is what it is held to", async () => {
+        for (const to of ["generated", "composed"] as const) {
+          const projectId = await composed();
+          const was = to === "generated" ? "composed" : "generated";
+          await saveRealism(projectId, { frames: { "etsy.hero": was } });
+          const page = await pageOf(a, projectId);
+          const answer = await askedWhileTurned(projectId, to, page);
+          expect(answer, to).toMatchObject({
+            error: { reason: "dial-turned", message: STALE },
+          });
+          expect(await jobsOf(projectId)).toEqual([]);
+        }
       });
     });
 
@@ -536,8 +712,7 @@ describe.skipIf(!enabled)(
     });
 
     describe("a composed frame's setting waits for the photo's cut-out", () => {
-      const FIRST =
-        "Cut out your product's photo first, on its page; it is free.";
+      const FIRST = "Cut out your product's photo first; it is free.";
       const inUse = { destinationId: "etsy", slotKey: "in-use" };
       const composed = async (studio: Studio = a) => {
         const made = await fresh(studio);
@@ -703,33 +878,7 @@ describe.skipIf(!enabled)(
         async (_label, from, to) => {
           const { projectId } = await fresh();
           await saveRealism(projectId, { frames: { "etsy.hero": from } });
-          const turned = withRealism(await savedPlan(projectId), {
-            frames: { "etsy.hero": to },
-          });
-          let asked: Promise<Outcome<{ queued: number }>> | undefined;
-          // The dial holds the project's row, its change not yet committed.
-          await whileHeld(
-            async (tx) => {
-              await tx.$queryRaw`
-                SELECT "id" FROM "Project"
-                WHERE "id" = ${projectId} FOR UPDATE`;
-              await tx.project.update({
-                where: { id: projectId },
-                data: { plan: turned as unknown as object },
-              });
-            },
-            async (held) => {
-              asked = outcome(
-                batch(projectId, "setting:etsy.hero", settingRequest()),
-              );
-              await seenWaiting(
-                held.pid,
-                /FROM "Project"[\s\S]*FOR UPDATE/,
-                asked,
-              );
-              await held.release();
-            },
-          );
+          const asked = askedWhileTurned(projectId, to);
           if (to === "composed") {
             expect(await asked).toMatchObject({ error: NEEDS });
             expect(await jobsOf(projectId)).toEqual([]);
@@ -739,6 +888,169 @@ describe.skipIf(!enabled)(
           }
         },
       );
+    });
+
+    // The frame's dial when its setting is bought decides whether Kiln lays
+    // the photo on it once it lands: read under the project's lock.
+    describe("a setting asks for its mount", () => {
+      const inUse = { destinationId: "etsy", slotKey: "in-use" };
+      // A project whose hero is composed and whose in-use is generated, its
+      // photo cut out.
+      const ready = async (studio: Studio = a) => {
+        const made = await fresh(studio);
+        await saveRealism(made.projectId, {
+          frames: { "etsy.hero": "composed" },
+        });
+        await cutPhoto(studio, made.projectId);
+        return made;
+      };
+      const requestOf = async (projectId: string, cardId: string) =>
+        (
+          await db.generationJob.findFirstOrThrow({
+            where: { projectId, cardId },
+            orderBy: { createdAt: "desc" },
+          })
+        ).request as Record<string, unknown>;
+
+      it("a composed frame's setting asks for its mount, a generated one's does not", async () => {
+        const { projectId } = await ready();
+        await make(a, projectId);
+        await make(a, projectId, inUse);
+        expect(await requestOf(projectId, "setting:etsy.hero")).toMatchObject({
+          kind: "setting",
+          mount: true,
+        });
+        expect(
+          await requestOf(projectId, "setting:etsy.in-use"),
+        ).not.toHaveProperty("mount");
+      });
+
+      it("what a caller sends is not believed, each frame of a batch by its own dial", async () => {
+        const { projectId } = await ready();
+        await repo.enqueueBatch({
+          makerId: a.makerId,
+          projectId,
+          mode: MODE as "live",
+          model: "openai gpt-image-2 medium 2K",
+          jobs: [
+            { cardId: "setting:etsy.hero", mount: false },
+            { cardId: "setting:etsy.in-use", mount: true },
+          ].map(({ cardId, mount }) => ({
+            cardId,
+            request: { ...settingRequest(), mount } as never,
+            estimateMicros: 70_000,
+          })),
+        });
+        expect(await requestOf(projectId, "setting:etsy.hero")).toEqual({
+          ...settingRequest(),
+          mount: true,
+        });
+        expect(await requestOf(projectId, "setting:etsy.in-use")).toEqual(
+          settingRequest(),
+        );
+      });
+
+      it.each([
+        ["Composed", "generated", "composed"],
+        ["Generated", "composed", "generated"],
+      ] as const)(
+        "a dial turned to %s while the queue waits for the project's row decides whether it asks",
+        { timeout: 30_000 },
+        async (_label, from, to) => {
+          const { projectId } = await ready();
+          await saveRealism(projectId, { frames: { "etsy.hero": from } });
+          expect(await askedWhileTurned(projectId, to)).toMatchObject({
+            value: { queued: 1 },
+          });
+          const request = await requestOf(projectId, "setting:etsy.hero");
+          if (to === "composed") expect(request.mount).toBe(true);
+          else expect(request).not.toHaveProperty("mount");
+        },
+      );
+
+      it("it is queued once: a second click is refused with today's words", async () => {
+        const { projectId } = await ready();
+        await make(a, projectId);
+        for (const person of [a.ana, a.bob]) {
+          await expect(
+            make(a, projectId, hero, 10_000_000, person),
+          ).rejects.toMatchObject({
+            reason: "already-queued",
+            message: "The setting for this frame is already in the queue.",
+          });
+        }
+        const jobs = await jobsOf(projectId);
+        expect(jobs).toHaveLength(1);
+        expect(jobs[0].request).toMatchObject({ mount: true });
+      });
+
+      // The setting as a worker has it: running, under a lease of its own.
+      const running = async (projectId: string, cardId: string) => {
+        const { id } = await db.generationJob.findFirstOrThrow({
+          where: { projectId, cardId, status: "queued" },
+        });
+        const leaseToken = `lease-${id}`;
+        await db.generationJob.update({
+          where: { id },
+          data: {
+            status: "running",
+            attempt: 1,
+            leaseToken,
+            leaseUntil: new Date(Date.now() + 120_000),
+          },
+        });
+        return { id, leaseToken };
+      };
+
+      it("a move to the next model keeps it", async () => {
+        const { projectId } = await ready();
+        await make(a, projectId);
+        const job = await running(projectId, "setting:etsy.hero");
+        expect(
+          await repo.fallBackJob(
+            job,
+            {
+              to: { provider: "google", model: "gemini-nano-banana-2.1" },
+              rest: [],
+              reason: "OpenAI answered 503",
+            },
+            () => true,
+          ),
+        ).toBe(true);
+        expect(await requestOf(projectId, "setting:etsy.hero")).toMatchObject({
+          mount: true,
+          model: { provider: "google", model: "gemini-nano-banana-2.1" },
+        });
+      });
+
+      it("bought on a composed frame it leaves its mount waiting when it lands; on a generated one it does not", async () => {
+        const { projectId } = await ready();
+        await make(a, projectId);
+        await make(a, projectId, inUse);
+        const jobs = [];
+        for (const cardId of ["setting:etsy.hero", "setting:etsy.in-use"]) {
+          const job = await running(projectId, cardId);
+          expect(
+            await repo.completeJob(
+              job.id,
+              job.leaseToken,
+              SETTING_URL(job.id),
+              null,
+              undefined,
+              markerRecord("found", job.id) as never,
+            ),
+          ).toBe(true);
+          jobs.push(job.id);
+        }
+        expect(
+          await db.mountTask.findMany({
+            where: { projectId },
+            select: { cardId: true, settingJobId: true, status: true },
+          }),
+        ).toEqual([
+          { cardId: "etsy.hero", settingJobId: jobs[0], status: "queued" },
+        ]);
+      });
     });
 
     describe("enqueueSetting", () => {

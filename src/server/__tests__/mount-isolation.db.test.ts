@@ -311,9 +311,7 @@ describe.skipIf(!enabled)(
           fetchAsset,
           storeAsset,
         }),
-      ).rejects.toThrow(
-        "Cut out your product's photo first, on its page; it is free.",
-      );
+      ).rejects.toThrow("Cut out your product's photo first; it is free.");
       expect(fetchAsset).not.toHaveBeenCalled();
       expect(storeAsset).not.toHaveBeenCalled();
       expect({

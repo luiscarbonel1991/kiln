@@ -63,6 +63,9 @@ export const SETTING_SAID: Partial<Record<SettingState, string>> = {
     "Kiln could not look for the marker this time. Looking again is free.",
   canceled: "The setting was canceled before it started; nothing was spent.",
 };
+// Said after the queued and the running sentence of a setting that asks for
+// its mount, at a composed frame's foot.
+export const SETTING_THEN_MOUNT = "Kiln lays your photo on it when it lands.";
 
 // The states of a finished setting, which show its image.
 const LANDED: SettingState[] = [
@@ -99,6 +102,12 @@ export function settingState(
   }
 }
 
+// What a paid button's click is held to: what its page showed.
+export type SettingPage = Pick<FrameSettingView, "mounts" | "ended">;
+
+export const SETTING_STALE =
+  "This frame changed since you opened this page, so nothing was made or charged. See how it is now, then ask again.";
+
 type Corners = {
   tl: [number, number];
   tr: [number, number];
@@ -110,6 +119,8 @@ type Corners = {
 export interface FrameCutout {
   state: CutoutView["state"];
   reason: string | null;
+  // Asking for it fetches Kiln's model first.
+  fetchesModel: boolean;
 }
 
 // Everything the browser receives about a frame's setting.
@@ -130,9 +141,20 @@ export interface FrameSettingView {
   // it is now: its camera looks down, or its model makes 1K. The lines may
   // already say it, of the setting that landed.
   ahead?: string[];
-  // On a composed frame, why no setting is sold now (composedPanel); null
-  // when one is.
-  held?: { lines: string[]; failed: boolean } | null;
+  // What the paid button is pressed on, sent back with it, so a page that has
+  // gone stale buys nothing: Kiln mounts the setting when it lands
+  // (composedPanel), and when the frame's latest one ended.
+  mounts: boolean;
+  ended: string | null;
+  // On a composed frame, why no scene is sold now (composedPanel); null when
+  // one is.
+  held?: {
+    lines: string[];
+    failed: boolean;
+    // A kept frame has no step at its foot, so the way to the product's page
+    // is here: to its cut-out, or from the top.
+    way?: "cutout" | "product";
+  } | null;
   replaces: boolean;
   lookAgain: boolean;
   // Where the owner adds or replaces the blocked provider's key; null for a
@@ -144,6 +166,9 @@ export interface FrameSettingView {
   // The frame's take, at the size it was composed at, while the section is
   // mounted: the panel shows it in place of the setting.
   mountedTake?: FrameSettingView["image"];
+  // The frame's latest setting asks for its mount: Kiln lays the photo on it
+  // when it lands. Added by the board's reader.
+  asks?: boolean;
   // What a composed frame's next step is worked out from (composedStep),
   // added by the board's reader: codes and a size, never a row. The cut-out
   // of the product's photo, null while nothing on the board needs it read;
@@ -171,6 +196,7 @@ export function settingPanel(input: {
   // Whether the reader is the studio's owner, who can add or replace a key.
   owner?: boolean;
   price: { typical: number; max: number } | null;
+  ended: string | null;
   // A product made from a photo, which a mount lays on the setting: whether
   // the setting the panel tells of is seen from above, whether a new one
   // would be, and whether its model makes it at 1K.
@@ -210,6 +236,8 @@ export function settingPanel(input: {
       : [];
   return {
     state,
+    mounts: false,
+    ended: input.ended,
     button: SETTING_BUTTON[state],
     lines: [SETTING_INTRO, ...said, ...seen, ...(replaces ? [REPLACES] : [])],
     sizeLine: [`marker ${input.size}`, "facing the camera", input.place]

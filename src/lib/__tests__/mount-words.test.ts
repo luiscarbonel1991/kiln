@@ -35,6 +35,7 @@ const base: Input = {
   mounted: false,
   last: null,
   fill: 1,
+  making: null,
 };
 
 const section = (over: Partial<Input> = {}): MountView => {
@@ -154,6 +155,44 @@ describe("the mount section's words", () => {
     expect(words("angle")).not.toMatch(/camera/i);
     for (const refusal of ["shape", "size"] as const) {
       expect(words(refusal, "down")).toBe(words(refusal, "level"));
+    }
+  });
+
+  it("every sentence that sends to the paid button names the one its frame has", () => {
+    const refused = (
+      refusal: "angle" | "shape" | "size",
+      camera: "down" | "level",
+      button?: "scene" | "setting",
+    ) => section({ refusal, camera, button }).lines.join(" ");
+    const magenta = (button?: "scene" | "setting") =>
+      section({
+        button,
+        mounted: true,
+        take: "take",
+        last: { ...LAST, warnings: ["magenta-shows"] },
+      }).warnings.join(" ");
+    for (const [words, end] of [
+      [(b) => refused("angle", "level", b), "Make another X."],
+      [(b) => refused("angle", "down", b), "then make another X."],
+      [(b) => refused("shape", "level", b), "Make another X."],
+      [(b) => refused("size", "level", b), "; make another X."],
+      [magenta, "or make another X."],
+    ] as [(button?: "scene" | "setting") => string, string][]) {
+      for (const [button, name] of [
+        ["scene", "scene"],
+        ["setting", "setting"],
+        [undefined, "setting"],
+      ] as const) {
+        const said = words(button);
+        expect(said.endsWith(end.replace("X", name)), said).toBe(true);
+      }
+    }
+  });
+
+  it("the mount Kiln makes is handed on as how far it is, and changes no word of the section's own", () => {
+    for (const making of ["waiting", "running", "failed", null] as const) {
+      const about = { ...base, making };
+      expect(mountSection(about)).toEqual({ ...section(), making });
     }
   });
 
@@ -295,6 +334,8 @@ describe("the mount section's words", () => {
         "light",
         "nudge",
         "warnings",
+        // How far the mount Kiln makes is: never its row, nor why.
+        "making",
       ].sort(),
     );
   });

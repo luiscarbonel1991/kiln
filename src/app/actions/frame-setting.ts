@@ -18,21 +18,31 @@ import { recheckSetting, SettingRefusal } from "@/server/setting-repository";
 const Make = FrameRef.extend({
   // The price the maker was shown; the server refuses a higher one.
   shownMaxMicros: z.number().int().min(0),
+  // What the page showed of the frame: whether Kiln mounts the setting, and
+  // when its latest one ended. The server refuses a page gone stale.
+  mounts: z.boolean(),
+  ended: z.iso.datetime().nullable(),
 }).strict();
 
 export const makeSettingAction = makerAction(
   async (
     maker,
     input: unknown,
-  ): Promise<{ queued: number } | { error: string }> => {
+  ): Promise<{ queued: number } | { error: string; stale?: true }> => {
     const parsed = Make.parse(input);
     try {
       const result = await enqueueSetting(maker, parsed);
       refresh();
       return { queued: result.queued };
     } catch (error) {
-      if (error instanceof QueueRefusal) return { error: error.message };
-      throw error;
+      if (!(error instanceof QueueRefusal)) throw error;
+      // The page showed the frame as it was: the board catches up, and the
+      // button that was pressed may be gone with it.
+      if (error.reason === "dial-turned" || error.reason === "setting-ended") {
+        refresh();
+        return { error: error.message, stale: true };
+      }
+      return { error: error.message };
     }
   },
 );

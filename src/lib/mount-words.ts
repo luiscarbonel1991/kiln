@@ -4,6 +4,7 @@
 // reaches the browser: only the sentences, the controls offered and the
 // current choices.
 
+import type { MountStand } from "@/domain/frame-view";
 import {
   COVERING_FILL_BELOW,
   FIRST_CHOICES,
@@ -24,8 +25,20 @@ export const MOUNT_READY =
 export const MOUNT_START = "Mount my product";
 export const MOUNTING = "Mounting your product…";
 export const MOUNTED = "Your product is mounted: it is this frame's take now.";
+// At a composed frame's foot, while the mount Kiln makes by itself waits its
+// turn, is being made, or failed.
+export const MOUNT_WAITS =
+  "Your setting is ready and waits its turn: Kiln lays your photo on it by itself. You can leave this page.";
+export const MOUNT_RUNS =
+  "Your setting is ready. Kiln is laying your photo on it…";
+export const MOUNT_NOT_LAID =
+  "Your setting is ready, but Kiln could not lay your photo on it this time. The scene is paid for; trying again is free.";
 export const MOUNT_REPLACES = "It replaces this frame's take.";
-const REPLACES_APPROVED =
+// On a composed frame whose take is approved or delivered: Kiln leaves it as
+// it is, so a new setting waits for the maker.
+export const MOUNT_KEPT =
+  "A new setting is ready. Your approved photo stays until you mount the new one.";
+export const MOUNT_REPLACES_APPROVED =
   "It replaces this frame's approved take; you approve the new one.";
 
 export const MOUNT_FAILED =
@@ -38,30 +51,40 @@ export const MOUNT_SERVER_BUSY =
   "Kiln is busy mounting other products; try again in a moment.";
 const MOUNT_ANGLE =
   "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right.";
-export const MOUNT_SIZE_CHANGED =
-  "Your product's size changed since this setting was made; make another setting.";
-export const mountShapeWords = (size: string) =>
-  `The marker came out a different shape from your product (${size}), so your product would not fit it. Make another setting.`;
 
 // Where the frame's camera is now: looking down on the product, or not.
 export type FrameCamera = "down" | "level";
 
-// Why the setting's marker cannot take this photo. A marker can come out at an
-// angle with the camera at eye level: only one that looks down is to change.
+// What the frame's paid button makes: a scene on a composed frame, whose mount
+// follows by itself; the setting alone on any other.
+export type SettingButton = "scene" | "setting";
+
+// Why the setting's marker cannot take this photo, ending on that button. A
+// marker can come out at an angle with the camera at eye level: only one that
+// looks down is to change.
 export function mountRefusalWords(
   refusal: "angle" | "shape" | "size",
   size: string,
   camera?: FrameCamera,
+  button: SettingButton = "setting",
 ): string {
-  if (refusal === "angle") {
-    return camera === "down"
-      ? `${MOUNT_ANGLE} Set the camera to eye level, then make another setting.`
-      : `${MOUNT_ANGLE} Make another setting.`;
+  switch (refusal) {
+    case "angle":
+      return camera === "down"
+        ? `${MOUNT_ANGLE} Set the camera to eye level, then make another ${button}.`
+        : `${MOUNT_ANGLE} Make another ${button}.`;
+    case "shape":
+      return `The marker came out a different shape from your product (${size}), so your product would not fit it. Make another ${button}.`;
+    case "size":
+      return `Your product's size changed since this setting was made; make another ${button}.`;
   }
-  return refusal === "shape" ? mountShapeWords(size) : MOUNT_SIZE_CHANGED;
 }
 
-function warningWords(warning: MountWarning, size: string): string {
+function warningWords(
+  warning: MountWarning,
+  size: string,
+  button: SettingButton = "setting",
+): string {
   switch (warning) {
     case "cutout-shape":
       return `Your cut-out is not the shape of your product (${size}); check it on the product's page.`;
@@ -70,7 +93,7 @@ function warningWords(warning: MountWarning, size: string): string {
     case "small-at-1k":
       return "This setting is 1K and your product fills less than a quarter of it; a 2K setting keeps it sharper.";
     case "magenta-shows":
-      return "Magenta shows around your product here. Move it back over the marker, or make another setting.";
+      return `Magenta shows around your product here. Move it back over the marker, or make another ${button}.`;
   }
 }
 
@@ -83,6 +106,9 @@ export interface MountView {
     | "refused"
     | "busy"
     | "ready"
+    // On a composed frame (composedPanel): Kiln's own mount failed, or the
+    // cut-out did.
+    | "failed"
     | "mounted";
   lines: string[];
   // The start button's words, or null when none is offered.
@@ -98,6 +124,9 @@ export interface MountView {
   // In hundredths, whole numbers: a step never drifts off the 0.01 grid.
   nudge: { dx: number; dy: number; size: number };
   warnings: string[];
+  // How the mount Kiln makes by itself stands; null when there is none, one
+  // that was skipped included.
+  making: MountStand | null;
 }
 
 // What a mount is asked for with: the section's own choices, or the one that
@@ -128,6 +157,7 @@ export function mountSection(input: {
   // Why the setting's marker cannot take this photo.
   refusal: "angle" | "shape" | "size" | null;
   camera?: FrameCamera;
+  button?: SettingButton;
   // A job queued or running on the frame.
   frameBusy: boolean;
   take: "none" | "take" | "approved";
@@ -136,6 +166,7 @@ export function mountSection(input: {
   last: { choices: MountChoices; warnings: MountWarning[] } | null;
   // The marker's fill, from its record.
   fill: number | null;
+  making: MountStand | null;
 }): MountView | null {
   if (!input.photo || input.setting !== "found") return null;
   const n = input.last?.choices.nudge;
@@ -156,6 +187,7 @@ export function mountSection(input: {
         }
       : { dx: 0, dy: 0, size: 0 },
     warnings: [],
+    making: input.making,
   };
   const { cutout } = input;
   if (cutout.state === "off") {
@@ -196,7 +228,14 @@ export function mountSection(input: {
     return {
       ...view,
       state: "refused",
-      lines: [mountRefusalWords(input.refusal, input.size, input.camera)],
+      lines: [
+        mountRefusalWords(
+          input.refusal,
+          input.size,
+          input.camera,
+          input.button,
+        ),
+      ],
     };
   }
   if (input.frameBusy) {
@@ -214,7 +253,7 @@ export function mountSection(input: {
           ? choices.front
           : null,
       light: choices.light,
-      warnings: warnings.map((w) => warningWords(w, input.size)),
+      warnings: warnings.map((w) => warningWords(w, input.size, input.button)),
     };
   }
   return {
@@ -223,7 +262,7 @@ export function mountSection(input: {
     start: MOUNT_START,
     replaces:
       input.take === "approved"
-        ? REPLACES_APPROVED
+        ? MOUNT_REPLACES_APPROVED
         : input.take === "take"
           ? MOUNT_REPLACES
           : null,

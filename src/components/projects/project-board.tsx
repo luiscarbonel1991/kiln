@@ -51,7 +51,12 @@ import {
   renderTextTemplate,
   textLayerColours,
 } from "@/domain/exact";
-import { waitingComposed, waitingFrames } from "@/domain/frame-view";
+import {
+  frameState,
+  type MountStand,
+  waitingComposed,
+  waitingFrames,
+} from "@/domain/frame-view";
 import { destinationImageSize } from "@/domain/image-size";
 import { checkListing, listingDraft } from "@/domain/listing";
 import { etsyListingId } from "@/domain/live-listing";
@@ -68,7 +73,6 @@ import {
   type SlotView,
   skippedFrames,
   slotCardId,
-  slotState,
   takesPlace,
   type VideoSettings,
   versionSource,
@@ -124,6 +128,7 @@ export interface BoardSlot {
 export function boardRows(
   board: Board & { plan: ProjectPlan },
   jobs: Record<string, JobView>,
+  mounts: Record<string, MountStand> = {},
 ) {
   const cards = new Map(board.cards.map((c) => [c.id, c]));
   return board.plan.destinations.map((d) => ({
@@ -132,12 +137,14 @@ export function boardRows(
     slots: d.slots.map((slot): BoardSlot => {
       const cardId = slotCardId(d.destinationId, slot.key);
       const card = cards.get(cardId);
+      const stateOf = (as: PlanSlot) =>
+        frameState(board.plan, d.destinationId, as, card, jobs, mounts);
       return {
         slot,
         cardId,
         card,
-        view: slotState(slot, card, jobs[cardId]),
-        onView: slotState({ ...slot, off: false }, card, jobs[cardId]),
+        view: stateOf(slot),
+        onView: stateOf({ ...slot, off: false }),
         realism: frameRealism(board.plan, slot),
       };
     }),
@@ -213,6 +220,8 @@ export function ProjectBoard({
   generation: {
     version: string;
     batch: BatchProgress | null;
+    // Kiln's own mounts of the composed frames, by the frame's card.
+    mounts?: Record<string, MountStand>;
     active: boolean;
   };
   // This month's limit as the reader may know it: the owner's amounts, or a
@@ -271,7 +280,7 @@ export function ProjectBoard({
   place?: StudioPlace;
   chatOpen?: boolean;
 }) {
-  const rows = boardRows(board, jobs);
+  const rows = boardRows(board, jobs, generation.mounts);
   const frameCosts = new Map(
     (cost?.destinations ?? []).flatMap((d) =>
       d.frames.map((f) => [slotCardId(d.destinationId, f.slotKey), f] as const),
@@ -399,7 +408,8 @@ export function ProjectBoard({
           realism === "composed"
             ? composedPanel({
                 reference: board.master !== null,
-                inBatch: making !== null,
+                // A take of its own in the queue, not its setting or mount.
+                inBatch: making !== null && !view.composing,
                 photo: product.source.kind === "photo",
                 cutouts,
                 setting,
@@ -452,7 +462,8 @@ export function ProjectBoard({
             ? "Off"
             : view.state === "queued" ||
                 view.state === "generating" ||
-                view.state === "retrying"
+                view.state === "retrying" ||
+                view.state === "mounting"
               ? state
               : slot.fill === "video"
                 ? "Video"
@@ -907,6 +918,8 @@ function stateWord(view: SlotView): string {
       return "Generating";
     case "retrying":
       return "Retrying";
+    case "mounting":
+      return "Mounting";
     case "to-review":
       return "To review";
     case "approved":

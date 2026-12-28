@@ -5,6 +5,16 @@ import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  CUT_FIRST,
+  CUTTING,
+  LAYING,
+  NOT_CUT,
+  NOT_LAID,
+  READY,
+  START,
+  WAITS,
+} from "@/lib/__tests__/fixtures/composed-frame";
+import {
   cutoutRow,
   mountRecord,
 } from "@/server/__tests__/fixtures/mount-project";
@@ -17,6 +27,7 @@ import {
   SETTING_URL,
   settingJob,
   settingProduct,
+  settingRequest,
 } from "@/server/__tests__/fixtures/setting-project";
 import type { Person, Studio } from "@/server/__tests__/fixtures/studio-keys";
 
@@ -335,29 +346,23 @@ describe.skipIf(!enabled)(
       const { projectId, product, cutoutId } = await fresh({
         cutout: "queued",
       });
-      const CUTTING =
-        "Your product's photo is being cut out. Come back when it is done.";
       const cutting = await hero(projectId);
-      expect(cutting.step).toEqual(["product"]);
+      expect(cutting.step).toEqual([]);
       expect(cutting.footer).toContain(CUTTING);
       await db.photoCutout.update({
         where: { id: cutoutId as string },
         data: { status: "failed", error: "timeout", finishedAt: new Date() },
       });
       const failed = await hero(projectId);
-      expect(failed.step).toEqual(["product"]);
-      expect(failed.footer).toContain(
-        "Kiln could not cut out your product's photo: it took longer than two minutes. Try again; if it happens again, this Kiln may be short of memory.",
-      );
+      expect([...failed.step].sort()).toEqual(["cutout", "product"]);
+      expect(failed.footer).toContain(NOT_CUT);
       expect(failed.footer).toContain(
         `href="/products/${product.id}?back=${encodeURIComponent(`/projects/${projectId}?destination=etsy&frame=hero`)}#cutout"`,
       );
 
       const never = await hero((await fresh({ cutout: "none" })).projectId);
-      expect(never.step).toEqual(["product"]);
-      expect(never.footer).toContain(
-        "Cut out your product's photo first, on its page; it is free. Then Kiln makes the scene, at a price you see first.",
-      );
+      expect(never.step).toEqual(["cutout"]);
+      expect(never.footer).toContain(CUT_FIRST);
       // Nothing paid anywhere in the panel until it is done.
       for (const { panel } of [cutting, failed, never]) {
         expect(panel).not.toMatch(
@@ -427,7 +432,7 @@ describe.skipIf(!enabled)(
       expect(failed.footer).toContain("503");
       for (const frame of ["etsy.in-use", "etsy.lifestyle", "instagram.hook"]) {
         expect(lost(frame).step, frame).toEqual(["make"]);
-        expect(lost(frame).footer, frame).toContain("Make another setting");
+        expect(lost(frame).footer, frame).toContain("Make another scene");
       }
 
       const found = markerRecord("found") as Prisma.InputJsonObject & {
@@ -475,9 +480,9 @@ describe.skipIf(!enabled)(
       const resized = made("instagram.hook");
       expect(resized.step).toEqual(["make"]);
       expect(resized.footer).toContain(
-        "Your product's size changed since this setting was made; make another setting.",
+        "Your product's size changed since this setting was made; make another scene.",
       );
-      expect(resized.footer).toContain("Make another setting");
+      expect(resized.footer).toContain("Make another scene");
     });
 
     it("a mounted take over a test take is approved from the footer", async () => {
@@ -536,9 +541,7 @@ describe.skipIf(!enabled)(
         for (const markup of [owner, member]) {
           // The state's own sentence stays.
           const { footer, panel } = heroOf(markup);
-          expect(footer).toContain(
-            "Kiln makes the empty scene first. Laying your photo on it after is free.",
-          );
+          expect(footer).toContain(START);
           expect(panel).not.toContain('data-testid="setting-etsy-hero-make"');
           // The mount is free: no key is asked for.
           expect(frameOf(markup, "etsy.in-use").step).toEqual(["mount"]);
@@ -691,6 +694,87 @@ describe.skipIf(!enabled)(
         // The month's limit, in cents and in millionths of a dollar.
         expect(sent).not.toMatch(/\b(12345|123450000)\b/);
       });
+    });
+
+    it("with mounts waiting, running, failed and skipped, neither an owner's page nor a member's holds a mount, its setting, a code, a mask, a prompt or a lease", async () => {
+      const client = await clientComponents();
+      const { projectId, tag, cutoutId } = await fresh({
+        realism: { project: "composed" },
+      });
+      const PROMPT = `A quiet hallway ${tag}, morning light.`;
+      const LEASE = `lease-of-${tag}`;
+      // One frame in each state; the codes are the two that a page's own
+      // words never hold as a value.
+      const FRAMES = [
+        ["etsy.hero", { status: "queued" }, WAITS, []],
+        [
+          "etsy.in-use",
+          {
+            status: "running",
+            attempt: 1,
+            leaseToken: LEASE,
+            leaseUntil: new Date(Date.now() + 120_000),
+            startedAt: new Date(),
+          },
+          LAYING,
+          [],
+        ],
+        [
+          "etsy.lifestyle",
+          { status: "failed", reason: "stopped", attempt: 2 },
+          NOT_LAID,
+          ["mount"],
+        ],
+        [
+          "instagram.hook",
+          { status: "skipped", reason: "newer", attempt: 1 },
+          READY,
+          ["mount"],
+        ],
+      ] as const;
+      const hidden = [PROMPT, LEASE, cutoutId as string, `cutouts/${tag}`];
+      for (const [frame, over] of FRAMES) {
+        const own = `${tag}-${frame}`;
+        const { jobId } = await setting(projectId, own, {
+          cardId: `setting:${frame}`,
+          marker: markerRecord("found", own),
+          request: { ...settingRequest(PROMPT), mount: true },
+        });
+        const task = await db.mountTask.create({
+          data: {
+            makerId: a.makerId,
+            projectId,
+            cardId: frame,
+            settingJobId: jobId,
+            // The page's own mode: a mount of the other one is not shown.
+            mode: "live",
+            ...over,
+          },
+          select: { id: true },
+        });
+        hidden.push(jobId, task.id, MASK_URL(own));
+      }
+      for (const person of [a.ana, a.bob]) {
+        const who = { maker: reader(person) };
+        const markup = await pageOf(projectId, who);
+        // Each state was drawn, so what follows reads a page that has them.
+        for (const [frame, , words, step] of FRAMES) {
+          const drawn = frameOf(markup, frame);
+          expect(drawn.footer, frame).toContain(words);
+          expect(drawn.step, frame).toEqual(step);
+        }
+        const handed = await world.read(who, async () =>
+          handedOver(await Board(props(projectId) as never), client),
+        );
+        const sent = JSON.stringify(handed);
+        expect(sent).toContain(SETTING_URL(`${tag}-etsy.hero`));
+        for (const secret of hidden) {
+          expect(markup, secret).not.toContain(secret);
+          expect(sent, secret).not.toContain(secret);
+        }
+        // Neither why one failed nor why one was skipped.
+        expect(sent).not.toMatch(/"(newer|stopped|settingJobId|leaseToken)"/);
+      }
     });
 
     it("the editor is told which cards are composed, and nothing of another studio's", async () => {

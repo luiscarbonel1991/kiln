@@ -31,3 +31,14 @@ export function mockOutage(provider: "openai" | "google"): void {
     );
   }
 }
+
+// What a mock run adds before a mount Kiln makes by itself: the stubs' time,
+// so a mount under way can be seen, and a failure when KILN_MOCK_MOUNT asks
+// for one. Nothing in a live run.
+export async function mockMount(): Promise<void> {
+  if (env.KILN_PROVIDERS !== "mock") return;
+  await mockDelay();
+  if (env.KILN_MOCK_MOUNT === "fail") {
+    throw new Error("This mock run fails its mounts (KILN_MOCK_MOUNT).");
+  }
+}

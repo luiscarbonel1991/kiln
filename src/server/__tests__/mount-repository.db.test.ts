@@ -17,6 +17,7 @@ import {
   platePhoto,
   settingBytes,
 } from "@/server/__tests__/fixtures/mount-project";
+import { saveRealism } from "@/server/__tests__/fixtures/realism-project";
 import {
   closeSettingStudio,
   markerRecord,
@@ -74,8 +75,7 @@ const FIRST = {
 };
 const FAILED =
   "Kiln could not mount your product this time; nothing was spent. Try again.";
-const NO_CUTOUT =
-  "Cut out your product's photo first, on its page; it is free.";
+const NO_CUTOUT = "Cut out your product's photo first; it is free.";
 const IN_QUEUE =
   "This frame has a take in the queue; mount your product when it lands.";
 const STUDIO_BUSY =
@@ -574,11 +574,18 @@ describe.skipIf(!enabled)(
         marker: markerRecord("missing"),
         finishedAt: new Date(Date.now() + 60_000),
       });
-      await refused(
-        a,
-        () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
-        "Kiln has no marker to mount on: make another setting.",
-      );
+      // It names the button the frame has.
+      for (const [realism, button] of [
+        ["generated", "setting"],
+        ["composed", "scene"],
+      ] as const) {
+        await saveRealism(f.projectId, { frames: { "etsy.hero": realism } });
+        await refused(
+          a,
+          () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
+          `Kiln has no marker to mount on: make another ${button}.`,
+        );
+      }
     });
 
     it("a photo with no done cut-out by this Kiln's segmenter is refused: none, queued, running, failed or another segmenter's", async () => {
@@ -682,14 +689,20 @@ describe.skipIf(!enabled)(
         },
       });
 
-    it("a marker seen from an angle is refused: the photo was taken from the front; with the camera at eye level it does not say to set it", async () => {
+    it("a marker seen from an angle is refused: the photo was taken from the front; with the camera at eye level it does not say to set it, and names the button the frame has", async () => {
       const { mountProduct } = await mod();
       const f = await angled("angle");
-      await refused(
-        a,
-        () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
-        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another setting.",
-      );
+      for (const [realism, words] of [
+        ["generated", "Make another setting."],
+        ["composed", "Make another scene."],
+      ] as const) {
+        await saveRealism(f.projectId, { frames: { "etsy.hero": realism } });
+        await refused(
+          a,
+          () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
+          `Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. ${words}`,
+        );
+      }
     });
 
     it("a marker seen from an angle on a frame whose camera looks down is refused, saying to set it to eye level first", async () => {

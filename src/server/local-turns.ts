@@ -5,14 +5,29 @@ import { CutoutCancelled } from "@/server/cutout/child-runner";
 // for a turn; a mount someone starts by hand never does, since a person is
 // waiting for it.
 //
-// Every mount that can run goes before the next cut-out, so a queue of
-// cut-outs never starves one: a cut-out is let in only once a look at the
-// queue of mounts that began after it asked has found none to run. With no
-// mount loop to look, it goes straight in.
+// Mounts go first, so a queue of cut-outs never starves one: a cut-out is let
+// in once a look at the queue of mounts that began after it asked has found
+// none to run, or once MOUNTS_AHEAD of them have started since it asked, so a
+// queue of mounts never starves it either. With no mount loop to look, it goes
+// straight in.
 
 const ENDING = "the server is stopping";
 
+// A count and not a time: the two never overlap, however long a mount takes.
+const MOUNTS_AHEAD = 4;
+
+// The mount loop's turn: called to give it back, saying whether anything is
+// left to mount.
+export interface MountTurn {
+  (left: "none" | "more"): void;
+  // A mount begins in this turn. A claim that finds nothing, or a row given
+  // back, is not one.
+  started(): void;
+}
+
 interface Waiting {
+  // The mounts started since it asked.
+  ahead: number;
   letIn(): void;
   refuse(): void;
 }
@@ -50,26 +65,38 @@ function letIn(turns: Turns, next: Waiting | undefined): void {
 }
 
 // The mount loop's turn, taken before it claims; null while a cut-out or
-// another mount has it. Given back saying whether anything is left to mount:
-// "none" lets in a cut-out that was waiting before this look began.
-export function mountTurn(): ((left: "none" | "more") => void) | null {
+// another mount has it. Given back saying "none", it lets in a cut-out that was
+// waiting before this look began; saying "more", only one that has let its
+// mounts go ahead.
+export function mountTurn(): MountTurn | null {
   const turns = theTurns();
   if (turns.holder) return null;
   turns.holder = "mount";
   const before = [...turns.waiting];
   let held = true;
-  return (left) => {
+  let counted = false;
+  const letGo = (left: "none" | "more") => {
     if (!held) return;
     held = false;
     turns.holder = null;
-    if (!turns.mountAsked) letIn(turns, turns.waiting[0]);
-    else if (left === "none") {
+    const [oldest] = turns.waiting;
+    if (!turns.mountAsked || oldest?.ahead >= MOUNTS_AHEAD) {
+      letIn(turns, oldest);
+    } else if (left === "none") {
       letIn(
         turns,
         turns.waiting.find((one) => before.includes(one)),
       );
     }
   };
+  // Counted as it begins and not as it ends: a cut-out may ask while its row
+  // is being claimed.
+  const started = () => {
+    if (!held || counted) return;
+    counted = true;
+    for (const one of turns.waiting) one.ahead++;
+  };
+  return Object.assign(letGo, { started });
 }
 
 // A cut-out's turn, asked for right before its memory-heavy part; what it
@@ -91,6 +118,7 @@ export function cutoutTurn(signal?: AbortSignal): Promise<() => void> {
       reject(signal?.reason);
     };
     const mine: Waiting = {
+      ahead: 0,
       letIn: () => {
         signal?.removeEventListener("abort", giveUp);
         let held = true;

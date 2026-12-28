@@ -30,12 +30,15 @@ const EnvSchema = z.object({
   ),
   // A mock run whose look at each scene finds a problem ("flag").
   KILN_MOCK_LOOK: z.preprocess(blankAsUnset, z.enum(["flag"]).optional()),
-  // A mock run whose settings show no marker, two, or one off the edge, so
-  // every state of a frame's setting can be walked.
+  // A mock run whose settings show no marker, two, one off the edge, or one
+  // that cannot take the photo: tilted, or wider than the product. So every
+  // state of a frame's setting can be walked.
   KILN_MOCK_MARKER: z.preprocess(
     blankAsUnset,
-    z.enum(["missing", "two", "edge"]).optional(),
+    z.enum(["missing", "two", "edge", "tilted", "wide"]).optional(),
   ),
+  // A mock run where the mounts Kiln makes by itself fail ("fail").
+  KILN_MOCK_MOUNT: z.preprocess(blankAsUnset, z.enum(["fail"]).optional()),
   // The chat's own mode, over KILN_PROVIDERS: `pnpm eval:chat` runs the real
   // text model on a mock run (mock images, the mock database).
   KILN_CHAT_PROVIDERS: z.preprocess(

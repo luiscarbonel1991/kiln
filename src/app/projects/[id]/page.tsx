@@ -177,6 +177,9 @@ export default makerPage(async function ProjectBoardPage(
   const { id } = await params;
   const query = await searchParams;
   const chatOpen = query.chat === "1";
+  // Before the board, so the board is never the older of the two: a mount that
+  // ends between them is on it, and a state read too soon only polls once more.
+  const generation = await projectGenerationState(maker, id);
   const loaded = await loadProjectBoard(maker, id);
   if (!loaded) notFound();
   const { board, product, version } = loaded;
@@ -211,7 +214,6 @@ export default makerPage(async function ProjectBoardPage(
   );
   const writeUsd = await textWorstCase(maker, "listingCopy");
   const listingPrice = writeUsd === null ? null : `≈ $${writeUsd.toFixed(2)}`;
-  const generation = await projectGenerationState(maker, board.id);
   // This month's limit as this person may know it: a member reads no amount.
   const limit = await monthLimit(maker);
   const brand = await getMakerBrand(maker);
@@ -224,7 +226,9 @@ export default makerPage(async function ProjectBoardPage(
   const spend = plan ? await projectSpend(maker, board.id) : null;
   const cost =
     plan && spend ? projectCost(plan, spend.byCard, spend.directMicros) : null;
-  const rows = plan ? boardRows({ ...board, plan }, generation.jobs) : [];
+  const rows = plan
+    ? boardRows({ ...board, plan }, generation.jobs, generation.mounts)
+    : [];
   const ready = plan && board.master;
   const [estimate, quotes, fits] = await Promise.all([
     ready

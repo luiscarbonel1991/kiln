@@ -78,6 +78,7 @@ const panel = (
     blocked: null,
     size: SIZE,
     price: PRICE,
+    ended: null,
     ...over,
   });
 
@@ -541,6 +542,8 @@ describe("the panel, state by reader", () => {
         "replaces",
         "lookAgain",
         "providers",
+        "mounts",
+        "ended",
       ].sort(),
     );
   });
@@ -581,6 +584,7 @@ describe("before spending, for a product made from a photo", () => {
       blocked: null,
       size: SIZE,
       price: PRICE,
+      ended: null,
       ...facts,
       ...over,
     };

@@ -713,6 +713,260 @@ describe("the turns themselves", () => {
   });
 });
 
+describe("a cut-out that waits lets four mounts go ahead of it", () => {
+  it("a cut-out lets four mounts start ahead of it, then goes, with mounts left", async () => {
+    const s = await server();
+    await s.addMount("m0");
+    // It asks while that one runs, which was there before it.
+    await s.addCutout("a");
+    for (const id of ["m1", "m2", "m3", "m4", "m5", "m6"]) await s.addMount(id);
+    for (const id of ["m0", "m1", "m2", "m3"]) {
+      await s.end(`mount ${id}`, MOUNTED);
+    }
+    expect(s.log).toEqual([
+      "mount m0",
+      "mount m1",
+      "mount m2",
+      "mount m3",
+      "mount m4",
+    ]);
+    await s.end("mount m4", MOUNTED);
+    expect(s.log.slice(5)).toEqual(["cut a"]);
+    expect(s.waitingMounts.map((row) => row.id)).toEqual(["m5", "m6"]);
+    // Then the ones left, with no cut-out to wait for.
+    await s.end("cut a", MADE);
+    await s.end("mount m5", MOUNTED);
+    await s.end("mount m6", MOUNTED);
+    expect(s.log.slice(5)).toEqual(["cut a", "mount m5", "mount m6"]);
+    expect(s.peak()).toBe(1);
+  });
+
+  it("the next cut-out lets its own four go", async () => {
+    const s = await server();
+    await s.addMount("m0");
+    await s.addCutout("a");
+    for (let i = 1; i <= 10; i++) await s.addMount(`m${i}`);
+    for (let i = 0; i <= 4; i++) await s.end(`mount m${i}`, MOUNTED);
+    expect(s.log.slice(5)).toEqual(["cut a"]);
+    // Mounts go first again; the next one asks while that first one runs.
+    await s.end("cut a", MADE);
+    expect(s.log.slice(5)).toEqual(["cut a", "mount m5"]);
+    await s.addCutout("b");
+    for (let i = 5; i <= 9; i++) await s.end(`mount m${i}`, MOUNTED);
+    expect(s.log.slice(7)).toEqual([
+      "mount m6",
+      "mount m7",
+      "mount m8",
+      "mount m9",
+      "cut b",
+    ]);
+    expect(s.waitingMounts.map((row) => row.id)).toEqual(["m10"]);
+    expect(s.peak()).toBe(1);
+  });
+
+  it("a second try counts, and so does a mount that is skipped", async () => {
+    const s = await server();
+    await s.addMount("m0");
+    await s.addCutout("a");
+    for (const id of ["m1", "m2", "m3", "m4"]) await s.addMount(id);
+    await s.end("mount m0", MOUNTED);
+    await s.fail("mount m1", new Error("storage down"));
+    await s.fail("mount m1", new Error("storage down"));
+    await s.end("mount m2", { kind: "skipped", code: "dial" });
+    await s.end("mount m3", MOUNTED);
+    expect(s.log).toEqual([
+      "mount m0",
+      "mount m1",
+      "mount m1",
+      "mount m2",
+      "mount m3",
+      "cut a",
+    ]);
+    expect(s.waitingMounts.map((row) => row.id)).toEqual(["m4"]);
+  });
+
+  it("a row given back because its studio began to mount by hand does not count", async () => {
+    const s = await server();
+    // Someone clicks between the claim of these two and their mount, and is
+    // done as the row goes back.
+    const clicked = ["h1", "h2"];
+    let release: (() => void) | null = null;
+    const claim = s.mount.claimMount.getMockImplementation();
+    s.mount.claimMount.mockImplementation(async (...asked) => {
+      const row = (await claim?.(...asked)) ?? null;
+      if (row && clicked.includes(row.id)) {
+        const place = s.guards.takeMountGuard(row.makerId);
+        if (typeof place !== "function") throw new Error("no place");
+        release = place;
+      }
+      return row;
+    });
+    s.mount.giveBackMount.mockImplementation(async () => {
+      release?.();
+      return true;
+    });
+
+    await s.addMount("m0");
+    await s.addCutout("a");
+    for (const id of ["m1", "h1", "m2", "h2", "m3", "m4", "m5"]) {
+      await s.addMount(id);
+    }
+    for (let i = 0; i <= 4; i++) await s.end(`mount m${i}`, MOUNTED);
+    expect(s.mount.giveBackMount.mock.calls.map((call) => call[0])).toEqual(
+      clicked,
+    );
+    expect(s.log).toEqual([
+      "mount m0",
+      "mount m1",
+      "mount m2",
+      "mount m3",
+      "mount m4",
+      "cut a",
+    ]);
+    expect(s.waitingMounts.map((row) => row.id)).toEqual(["m5"]);
+  });
+
+  it("a cut-out that asks while a mount is being claimed counts it", async () => {
+    const s = await server();
+    const claiming = held<void>();
+    const claim = s.mount.claimMount.getMockImplementation();
+    s.mount.claimMount.mockImplementationOnce(async (...asked) => {
+      await claiming.promise;
+      return (await claim?.(...asked)) ?? null;
+    });
+    await s.addMount("m1");
+    await s.addCutout("a");
+    expect(s.cutout.pickSegmenter).toHaveBeenCalledOnce();
+    expect(s.log).toEqual([]);
+    for (const id of ["m2", "m3", "m4", "m5"]) await s.addMount(id);
+    claiming.resolve();
+    await settle();
+    for (let i = 1; i <= 4; i++) await s.end(`mount m${i}`, MOUNTED);
+    expect(s.log).toEqual([
+      "mount m1",
+      "mount m2",
+      "mount m3",
+      "mount m4",
+      "cut a",
+    ]);
+    expect(s.waitingMounts.map((row) => row.id)).toEqual(["m5"]);
+  });
+
+  it("one that stops waiting leaves its count behind", async () => {
+    const s = await server();
+    s.cutout.renewCutoutLease.mockImplementation(
+      async (id: string) => id !== "a",
+    );
+    await s.addMount("m0");
+    await s.addCutout("a");
+    for (let i = 1; i <= 8; i++) await s.addMount(`m${i}`);
+    for (let i = 0; i <= 2; i++) await s.end(`mount m${i}`, MOUNTED);
+    // Three have gone ahead of it when its lease is lost; the next one asks.
+    await s.addCutout("b");
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(s.cutout.pickSegmenter).toHaveBeenCalledTimes(2);
+    for (let i = 3; i <= 7; i++) await s.end(`mount m${i}`, MOUNTED);
+    expect(s.log).toEqual([
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `mount m${i}`),
+      "cut b",
+    ]);
+    expect(s.waitingMounts.map((row) => row.id)).toEqual(["m8"]);
+  });
+
+  it("a mount someone starts by hand meanwhile counts for nothing", async () => {
+    const s = await server();
+    const { mountProduct } = await import("@/server/mount-repository");
+    await s.addMount("m0");
+    await s.addCutout("a");
+    for (let i = 1; i <= 5; i++) await s.addMount(`m${i}`);
+    await s.end("mount m0", MOUNTED);
+    for (let click = 1; click <= 5; click++) {
+      await expect(
+        mountProduct(
+          { id: "studio-1" },
+          "project-1",
+          { destinationId: "etsy", slotKey: "hero" },
+          {
+            nudge: { dx: 0, dy: 0, size: 0 },
+            front: "nothing",
+            light: "matched",
+          },
+        ),
+      ).rejects.toThrow("project not found");
+    }
+    expect(board.reads).toBe(5);
+    for (let i = 1; i <= 4; i++) await s.end(`mount m${i}`, MOUNTED);
+    expect(s.log).toEqual([
+      ...[0, 1, 2, 3, 4].map((i) => `mount m${i}`),
+      "cut a",
+    ]);
+  });
+
+  // The turns alone, with a mount loop that starts one at each look and has
+  // more behind it.
+  async function line() {
+    const one = await import("@/server/local-turns");
+    one.onMountAsked(() => {});
+    one.onCutoutDone(() => {});
+    const given: string[] = [];
+    const releases = new Map<string, () => void>();
+    return {
+      one,
+      given,
+      release: async (name: string) => {
+        releases.get(name)?.();
+        await settle();
+      },
+      ask: async (name: string) => {
+        void one.cutoutTurn().then((release: () => void) => {
+          given.push(name);
+          releases.set(name, release);
+        });
+        await settle();
+      },
+      mount: async (turns = one) => {
+        const turn = turns.mountTurn();
+        if (!turn) throw new Error("a cut-out has the turn");
+        turn.started();
+        turn("more");
+        await settle();
+      },
+    };
+  }
+
+  it("two that wait count apart, and the oldest goes first", async () => {
+    const { one, given, release, ask, mount } = await line();
+    await ask("first");
+    await mount();
+    await mount();
+    await ask("second");
+    await mount();
+    expect(given).toEqual([]);
+    await mount();
+    expect(given).toEqual(["first"]);
+    expect(one.mountTurn()).toBeNull();
+    await release("first");
+    await mount();
+    expect(given).toEqual(["first"]);
+    await mount();
+    expect(given).toEqual(["first", "second"]);
+  });
+
+  it("two copies of the module share the count", async () => {
+    const { one, given, ask, mount } = await line();
+    await ask("waiting");
+    await mount();
+    await mount();
+    vi.resetModules();
+    const two = await import("@/server/local-turns");
+    expect(two).not.toBe(one);
+    await mount(two);
+    expect(given).toEqual([]);
+    await mount(two);
+    expect(given).toEqual(["waiting"]);
+  });
+});
+
 describe("a mount someone starts by hand", () => {
   const HERO = { destinationId: "etsy", slotKey: "hero" };
   const FIRST = {

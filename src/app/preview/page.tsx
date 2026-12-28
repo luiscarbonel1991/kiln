@@ -24,6 +24,10 @@ const SLOT_STATES: { label: string; view: SlotView }[] = [
   },
   { label: "generating", view: { state: "generating", failed: false } },
   { label: "retrying", view: { state: "retrying", failed: false } },
+  {
+    label: "mounting",
+    view: { state: "mounting", failed: false, inBatch: true },
+  },
   { label: "to review", view: { state: "to-review", failed: false } },
   { label: "approved", view: { state: "approved", failed: false } },
   { label: "delivered", view: { state: "delivered", failed: false } },

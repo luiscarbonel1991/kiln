@@ -8,6 +8,11 @@ import {
   it,
   vi,
 } from "vitest";
+import {
+  plannedProject,
+  settingProduct,
+} from "@/server/__tests__/fixtures/setting-project";
+import type { Studio } from "@/server/__tests__/fixtures/studio-keys";
 import type { CurrentMaker } from "@/server/maker-repository";
 
 // The shared queue's fairness and its clock, on the throwaway Postgres (see
@@ -27,6 +32,12 @@ const world = vi.hoisted(() => ({
   maker: null as unknown,
   segmenter: "",
   woken: 0,
+  refreshed: 0,
+}));
+vi.mock("next/cache", () => ({
+  refresh: () => {
+    world.refreshed++;
+  },
 }));
 vi.mock("@/server/session", () => ({
   requireMaker: async () => {
@@ -37,8 +48,9 @@ vi.mock("@/server/session", () => ({
 }));
 vi.mock("@/server/cutout/mode", async (original) => ({
   ...(await original<typeof import("@/server/cutout/mode")>()),
-  cutoutMode: () => "fake",
-  currentSegmenterId: () => world.segmenter,
+  cutoutMode: () => (world.segmenter ? "fake" : "off"),
+  // "" is a Kiln with cut-outs off.
+  currentSegmenterId: () => world.segmenter || null,
 }));
 vi.mock("@/server/cutout-worker", async (original) => ({
   ...(await original<typeof import("@/server/cutout-worker")>()),
@@ -147,11 +159,13 @@ describe.skipIf(!enabled)("the cut-out queue between studios", async () => {
   beforeEach(() => {
     world.maker = null;
     world.woken = 0;
+    world.refreshed = 0;
     world.segmenter = ownSegmenter();
   });
 
   afterAll(async () => {
     const makerId = { in: makers };
+    await db.project.deleteMany({ where: { makerId } });
     // A product takes its cut-outs with it.
     await db.product.deleteMany({ where: { makerId } });
     await db.maker.deleteMany({ where: { id: makerId } });
@@ -333,6 +347,174 @@ describe.skipIf(!enabled)("the cut-out queue between studios", async () => {
       state: "queued",
     });
     expect(world.woken).toBe(1);
+  });
+
+  // The same cut-out, asked for on a frame of a project.
+  describe("asked for from a frame", () => {
+    const HERO = { destinationId: "etsy", slotKey: "hero" };
+    let cutOutFrameAction: (
+      input: unknown,
+    ) => Promise<{ ok: true } | { error: string }>;
+    beforeAll(async () => {
+      ({ cutOutFrameAction } = await import("@/app/actions/frame-cutout"));
+    }, 30_000);
+    const ask = (maker: CurrentMaker, input: Record<string, unknown>) =>
+      as(maker, () => cutOutFrameAction(input));
+    const planned = async (
+      maker: CurrentMaker,
+      source?: Record<string, unknown>,
+    ) => {
+      const one = {
+        makerId: maker.id,
+        as: () => maker,
+      } as unknown as Studio;
+      const sku = `QUEUE-F-${run}-${made++}`;
+      const photoUrl = `https://stub.local/products/${sku}.png`;
+      const product = await settingProduct(one, sku, {
+        source: source ?? { kind: "photo", assetUrl: photoUrl },
+      });
+      return {
+        productId: product.id,
+        photoUrl,
+        projectId: await plannedProject(one, product),
+      };
+    };
+    const rowsOf = (productId: string) =>
+      db.photoCutout.findMany({ where: { productId } });
+    // Refused, with nothing written and nobody woken.
+    const refused = async (
+      maker: CurrentMaker,
+      input: Record<string, unknown>,
+      productId: string,
+    ): Promise<string> => {
+      const answer = await ask(maker, input);
+      expect(answer).toEqual({ error: expect.any(String) });
+      expect(await rowsOf(productId)).toEqual([]);
+      expect(world.woken).toBe(0);
+      return (answer as { error: string }).error;
+    };
+
+    it.each([
+      ["an owner", "owner"],
+      ["a member", "member"],
+    ] as const)(
+      "%s asks: it queues the same cut-out as the product's page, and wakes the loop",
+      async (_person, role) => {
+        const who = await studio("frame");
+        const maker = { ...who, member: { ...who.member, role } };
+        const { productId, photoUrl, projectId } = await planned(
+          maker as CurrentMaker,
+        );
+        expect(
+          await ask(maker as CurrentMaker, { projectId, ...HERO }),
+        ).toEqual({ ok: true });
+        const rows = await rowsOf(productId);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          makerId: maker.id,
+          photoUrl,
+          segmenter: world.segmenter,
+          status: "queued",
+        });
+        expect(world.woken).toBe(1);
+        expect(world.refreshed).toBe(1);
+        // Asked for on the page now, it is that one.
+        expect(
+          await as(maker as CurrentMaker, () => cutOutPhotoAction(productId)),
+        ).toMatchObject({ state: "queued", photoUrl });
+        expect(await rowsOf(productId)).toEqual(rows);
+      },
+    );
+
+    it("two clicks queue one", async () => {
+      const maker = await studio("frame");
+      const { productId, projectId } = await planned(maker);
+      const answers = await as(maker, () =>
+        Promise.all(
+          [HERO, { destinationId: "etsy", slotKey: "in-use" }].map((frame) =>
+            cutOutFrameAction({ projectId, ...frame }),
+          ),
+        ),
+      );
+      expect(answers).toEqual([{ ok: true }, { ok: true }]);
+      expect(await rowsOf(productId)).toHaveLength(1);
+    });
+
+    it("with five waiting it is refused in the studio's words", async () => {
+      const maker = await studio("frame");
+      const { productId, projectId } = await planned(maker);
+      await queued(maker, world.segmenter, CAP);
+      expect(await refused(maker, { projectId, ...HERO }, productId)).toBe(
+        "Five of your studio's cut-outs are already waiting. Try again when one is done.",
+      );
+    });
+
+    it("one that failed starts again, and one that is done answers with no address of its mask", async () => {
+      const maker = await studio("frame");
+      const { productId, projectId } = await planned(maker);
+      await ask(maker, { projectId, ...HERO });
+      const [first] = await repo.claimCutouts(world.segmenter, 1, 60);
+      await repo.failCutout(first.id, first.leaseToken, "timeout");
+      expect(await ask(maker, { projectId, ...HERO })).toEqual({ ok: true });
+      expect(await rowsOf(productId)).toMatchObject([
+        { id: first.id, status: "queued", error: null },
+      ]);
+      const [again] = await repo.claimCutouts(world.segmenter, 1, 60);
+      await repo.completeCutout(
+        again.id,
+        again.leaseToken,
+        "https://stub.local/masks/frame.png",
+      );
+      expect(await ask(maker, { projectId, ...HERO })).toEqual({ ok: true });
+      expect(await rowsOf(productId)).toMatchObject([
+        { id: first.id, status: "done" },
+      ]);
+    });
+
+    it("another studio's project is not found, as one that does not exist", async () => {
+      const [a, b] = [await studio("frame"), await studio("other")];
+      const { productId, projectId } = await planned(a);
+      const said = await refused(b, { projectId, ...HERO }, productId);
+      expect(said).toBe(
+        await refused(b, { projectId: "no-such-project", ...HERO }, productId),
+      );
+      expect(said).not.toMatch(/P20\d\d|prisma|undefined|null/i);
+      expect(await db.photoCutout.count({ where: { makerId: b.id } })).toBe(0);
+      expect(await ask(a, { projectId, ...HERO })).toEqual({ ok: true });
+    });
+
+    it("a frame that is not set in a place, or that the project does not have, asks for none", async () => {
+      const maker = await studio("frame");
+      const { productId, projectId } = await planned(maker);
+      for (const slotKey of ["detail", "gift", "colours", "no-such-frame"]) {
+        await refused(
+          maker,
+          { projectId, destinationId: "etsy", slotKey },
+          productId,
+        );
+      }
+    });
+
+    it("a product with no photo, a project with no product and a Kiln with cut-outs off are refused with why", async () => {
+      const maker = await studio("frame");
+      const drawn = await planned(maker, { kind: "form" });
+      expect(
+        await refused(
+          maker,
+          { projectId: drawn.projectId, ...HERO },
+          drawn.productId,
+        ),
+      ).toBe("This product has no photo to cut out.");
+
+      const { productId, projectId } = await planned(maker);
+      world.segmenter = "";
+      expect(await refused(maker, { projectId, ...HERO }, productId)).toBe(
+        "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.",
+      );
+      world.segmenter = ownSegmenter();
+      await db.projectProduct.deleteMany({ where: { projectId } });
+      await refused(maker, { projectId, ...HERO }, productId);
+    });
   });
 
   describe("when a cut-out ended, by the database's clock", () => {

@@ -30,6 +30,7 @@ export function ApproveButton({
   slotKey,
   approved,
   second = false,
+  tall = false,
 }: {
   projectId: string;
   destinationId: string;
@@ -37,13 +38,15 @@ export function ApproveButton({
   approved: boolean;
   // Another step leads: this one is drawn after it, in outline.
   second?: boolean;
+  // As tall as the step's own buttons, on a composed frame.
+  tall?: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   return (
     <Button
       variant={approved || second ? "outline" : "default"}
       size="lg"
-      className="flex-1 rounded-pill font-semibold"
+      className={cn("flex-1 rounded-pill font-semibold", tall && "min-h-11")}
       data-testid={`slot-${destinationId}-${slotKey}-approve`}
       disabled={pending}
       onClick={() =>

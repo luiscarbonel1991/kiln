@@ -16,6 +16,7 @@ import {
   type FrameCamera,
   type MountView,
   mountSection,
+  type SettingButton,
 } from "@/lib/mount-words";
 import { providerBlock } from "@/lib/provider-block";
 import { failureForReader } from "@/lib/provider-key-words";
@@ -27,9 +28,9 @@ import {
   settingState,
 } from "@/lib/setting-words";
 import { providerMode } from "@/providers/mode";
-import { currentCutout, cutoutsOn } from "@/server/cutout-view";
+import { currentCutout, cutoutsOn, modelReady } from "@/server/cutout-view";
 import { settingQuotes } from "@/server/generation-queue";
-import { busyCards } from "@/server/generation-repository";
+import { busyCards, mountStands } from "@/server/generation-repository";
 import type { MakerRef } from "@/server/maker-repository";
 import {
   cameraOf,
@@ -39,7 +40,7 @@ import {
   mountSize,
 } from "@/server/mount-repository";
 import { loadProjectBoard } from "@/server/project-repository";
-import { latestSettingJobs } from "@/server/setting-repository";
+import { latestSettingJobs, settingsEnded } from "@/server/setting-repository";
 
 // The product photo's cut-out that counts (currentCutout), as the mount
 // section reads it.
@@ -49,11 +50,12 @@ async function cutoutState(
   photoUrl: string,
 ): Promise<FrameCutout> {
   const current = await currentCutout(maker, productId, photoUrl);
-  if (!current) return { state: "off", reason: null };
+  if (!current) return { state: "off", reason: null, fetchesModel: false };
   const { row } = current;
   return {
     state: row?.status ?? "none",
     reason: row?.status === "failed" ? (row.error ?? "other") : null,
+    fetchesModel: !(await modelReady()),
   };
 }
 
@@ -92,6 +94,9 @@ export async function frameSettings(
   const plan = loaded?.board.plan;
   const product = loaded?.product;
   if (!loaded || !plan || !product) return {};
+  // Before the settings themselves: one that ends in between leaves this page
+  // with the older time, and its paid button is refused, never the reverse.
+  const ended = await settingsEnded(maker, projectId);
   const jobs = await latestSettingJobs(maker, projectId);
   const size = dimensionsLabel(product.dimensions);
   const photo = product.source.kind === "photo";
@@ -108,12 +113,13 @@ export async function frameSettings(
   const anyFound = [...jobs.values()].some(
     (j) => j.status === "done" && j.landed?.marker?.status === "found",
   );
-  const [cutout, busy, quotes] = await Promise.all([
+  const [cutout, busy, quotes, stands] = await Promise.all([
     photoUrl && (anyFound || composed.length > 0 || !cutoutsOn())
       ? cutoutState(maker, product.id, photoUrl)
       : null,
     photoUrl && anyFound ? busyCards(maker, projectId) : new Set<string>(),
     settingQuotes(maker, loaded, composed),
+    mountStands(maker, projectId, photoUrl && anyFound ? [...composedIds] : []),
   ]);
   const pinned = mountSize(product, loaded.version);
   const mode = providerMode() === "mock" ? "mock" : "live";
@@ -179,6 +185,7 @@ export async function frameSettings(
             0,
             context.route,
           ),
+      ended: ended[settingCardId(ref.destinationId, ref.slotKey)] ?? null,
       photo,
       cameraAbove: cameraOf(asked) === "down",
       nextAbove: camera === "down",
@@ -199,15 +206,18 @@ export async function frameSettings(
             productHref: `/products/${product.id}`,
             refusal,
             camera,
+            button: composedIds.has(frameId) ? "scene" : "setting",
             frameBusy: busy.has(frameId),
             outputs: card.outputs,
             approved: slot?.approvedOutput ?? null,
+            making: stands[frameId] ?? null,
           })
         : null;
     views[frameId] = {
       ...panel,
       mount: mounting?.view ?? null,
       mountedTake: mounting?.take ?? null,
+      asks: job?.asks ?? false,
       cutout,
       refusal,
       camera,
@@ -232,9 +242,11 @@ async function mountView(input: {
   productHref: string;
   refusal: "size" | "angle" | "shape" | null;
   camera: FrameCamera;
+  button: SettingButton;
   frameBusy: boolean;
   outputs: string[];
   approved: string | null;
+  making: MountView["making"];
 }): Promise<{
   view: MountView | null;
   take: FrameSettingView["image"];
@@ -253,6 +265,7 @@ async function mountView(input: {
     cutout: input.cutout,
     refusal: input.refusal,
     camera: input.camera,
+    button: input.button,
     frameBusy: input.frameBusy,
     take: !shown ? "none" : shown === input.approved ? "approved" : "take",
     mounted,
@@ -260,6 +273,7 @@ async function mountView(input: {
       ? { choices: last.choices, warnings: last.record.warnings }
       : null,
     fill: input.marker.found?.fill ?? null,
+    making: input.making,
   });
   return {
     view,

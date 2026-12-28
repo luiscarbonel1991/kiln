@@ -195,6 +195,25 @@ async function lookInTime<T>(look: () => Promise<T>): Promise<T> {
   }
 }
 
+// When each frame's latest setting ended, landed or failed, by the setting's
+// card id. One canceled never went out: it cost nothing and is not counted.
+// A page hands it back with its paid button, and it is compared as it was
+// given (the column keeps milliseconds, as the text does).
+export async function settingsEnded(
+  maker: MakerRef,
+  projectId: string,
+  client: Prisma.TransactionClient = db,
+): Promise<Record<string, string>> {
+  const rows = await client.$queryRaw<{ cardId: string; ended: Date }[]>`
+    SELECT "cardId", MAX("finishedAt") AS "ended"
+    FROM "GenerationJob"
+    WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
+      AND "cardId" LIKE ${`${SETTING_CARD_PREFIX}%`}
+      AND "status" IN ('done', 'failed') AND "finishedAt" IS NOT NULL
+    GROUP BY "cardId"`;
+  return Object.fromEntries(rows.map((r) => [r.cardId, r.ended.toISOString()]));
+}
+
 // Each frame's latest setting job (whatever its state), with its latest
 // finished one, keyed by the setting's card id: what the board shows.
 export interface SettingJobRow {
@@ -202,6 +221,8 @@ export interface SettingJobRow {
   attempt: number;
   error: string | null;
   provider: ProviderId | null;
+  // It asks for its mount when it lands.
+  asks: boolean;
   // The latest finished setting with an image, which may be older: the one
   // a mount is made on.
   landed: {
@@ -225,10 +246,12 @@ export async function latestSettingJobs(
         attempt: number;
         error: string | null;
         provider: string | null;
+        asks: boolean | null;
       }[]
     >`
       SELECT DISTINCT ON ("cardId") "cardId", "status", "attempt", "error",
-             "request" #>> '{model,provider}' AS "provider"
+             "request" #>> '{model,provider}' AS "provider",
+             ("request" ->> 'mount') = 'true' AS "asks"
       FROM "GenerationJob"
       WHERE "projectId" = ${projectId} AND "makerId" = ${maker.id}
         AND "batchId" IS NOT NULL AND "cardId" LIKE ${prefix}
@@ -255,6 +278,7 @@ export async function latestSettingJobs(
           attempt: j.attempt,
           error: j.error,
           provider: provider.success ? provider.data : null,
+          asks: j.asks === true,
           landed: last
             ? {
                 jobId: last.id,

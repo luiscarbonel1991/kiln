@@ -267,9 +267,10 @@ export function SlotPanel({
         />
       </ControlRow>
     ) : null;
+  const productHref = `/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}`)}`;
   const settingRow = setting ? (
     <ControlRow label="Empty scene">
-      <SlotSetting {...ids} setting={setting} />
+      <SlotSetting {...ids} setting={setting} productHref={productHref} />
     </ControlRow>
   ) : null;
   const testRow = offer?.test ? (
@@ -308,10 +309,10 @@ export function SlotPanel({
         {...ids}
         approved={view.state !== "to-review"}
         second={mountLeads}
+        tall={step !== null}
       />
     ) : null;
   const approval = decide ? <div className="flex">{decide}</div> : null;
-  const productHref = `/products/${productId}?back=${encodeURIComponent(`/projects/${projectId}?destination=${destinationId}&frame=${slot.key}`)}`;
   const testTake = view.state === "to-review" && view.test === true;
   const first = view.state === "queued";
   const take = offer?.next ? (

@@ -4,6 +4,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SlotMount } from "@/components/projects/slot-mount";
+import {
+  composedFrame,
+  LAYING,
+  NOT_LAID,
+  WAITS,
+} from "@/lib/__tests__/fixtures/composed-frame";
 import type { MountView } from "@/lib/mount-words";
 
 // The "Your product on it" section as drawn, with its state kept between
@@ -105,6 +111,7 @@ const READY: MountView = {
   replaces: "It replaces this frame's take.",
   cutoutHref: null,
   steps: false,
+  making: null,
   front: null,
   light: null,
   nudge: { dx: 0, dy: 0, size: 0 },
@@ -117,6 +124,7 @@ const MOUNTED: MountView = {
   replaces: null,
   cutoutHref: null,
   steps: true,
+  making: null,
   front: "nothing",
   light: "matched",
   nudge: { dx: 19, dy: -50, size: 0 },
@@ -301,6 +309,32 @@ describe("the mount section, as drawn", () => {
       const classes = tag.match(/class="([^"]*)"/)?.[1] ?? "";
       expect(classes).not.toMatch(/(^|\s)(hidden|sr-only|invisible)(\s|$)/);
       expect(tag).not.toMatch(/aria-hidden="true"/);
+    }
+  });
+
+  it("what Kiln's own mount is doing is said once, in a region that was there without it", () => {
+    const heard = (markup: string) =>
+      ["status", "alert"].map((part) =>
+        elementOf(markup, `mount-etsy-hero-${part}`)
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim(),
+      );
+    expect(heard(draw(READY))).toEqual(["", ""]);
+    for (const [making, words] of [
+      ["waiting", WAITS],
+      ["running", LAYING],
+      ["failed", NOT_LAID],
+    ] as const) {
+      const { mount } = composedFrame({
+        state: "found",
+        asks: true,
+        making,
+      }).setting;
+      if (!mount) throw new Error("no section");
+      const markup = draw(mount);
+      expect(heard(markup).filter(Boolean), making).toEqual([words]);
+      expect(markup.split(words), making).toHaveLength(2);
     }
   });
 
