@@ -23,7 +23,8 @@ import { PROVIDERS_HREF } from "@/lib/setting-words";
 import { cn } from "@/lib/utils";
 
 const NOTE = "font-sans text-[0.78rem] leading-snug [overflow-wrap:anywhere]";
-const PILL = "rounded-pill font-semibold";
+// Tall enough for a finger.
+const PILL = "min-h-11 rounded-pill font-semibold";
 
 // The step's button, by what it does: its place in the page, its words and
 // what it says while its answer is on its way.
@@ -117,6 +118,19 @@ export function SlotComposed({
   const busy = pending || doing;
   const { action, price, approve } = footer;
   const empty = footer.lines.length === 0;
+  // A failure is said in the alert, whole, and nowhere else; the rest in the
+  // status. Both are in the page before either has words.
+  const said = footer.failed ? [] : footer.lines;
+  const alarm = [
+    ...(footer.failed ? footer.lines : []),
+    ...(error && !empty ? [error] : []),
+  ];
+  const quiet = !(
+    said.length ||
+    footer.note ||
+    footer.warnings?.length ||
+    footer.refusal
+  );
   // Beside an approval, that one leads; a mount leads over the old take's.
   const second = approve && action !== "mount";
   const run = action && action !== "product" ? RUNS[action] : null;
@@ -157,16 +171,13 @@ export function SlotComposed({
         tabIndex={-1}
         aria-live="polite"
         data-testid={`${id}-status`}
-        className="flex flex-col gap-1 outline-none"
+        className={cn(
+          "flex flex-col gap-1 outline-none",
+          !empty && quiet && "-mb-2",
+        )}
       >
-        {footer.lines.map((line) => (
-          <p
-            key={line}
-            className={cn(
-              NOTE,
-              footer.failed ? "text-fail" : "text-on-surface-mid",
-            )}
-          >
+        {said.map((line) => (
+          <p key={line} className={cn(NOTE, "text-on-surface-mid")}>
             {line}
           </p>
         ))}
@@ -183,6 +194,22 @@ export function SlotComposed({
         ) : null}
         {/* The button shows it; here it is only heard. */}
         {busy && run ? <p className="sr-only">{run.waits}</p> : null}
+      </div>
+      {/* What failed is said first; a refused click, by its button. */}
+      <div
+        role="alert"
+        data-testid={`${id}-alert`}
+        className={cn(
+          "flex flex-col gap-1",
+          footer.failed && "order-first",
+          !empty && alarm.length === 0 && "-mb-2",
+        )}
+      >
+        {alarm.map((line) => (
+          <p key={line} className={cn(NOTE, "text-fail")}>
+            {line}
+          </p>
+        ))}
       </div>
       {footer.providers ? (
         <Button
@@ -243,13 +270,6 @@ export function SlotComposed({
           <Link href={productHref}>Open the product</Link>
         </Button>
       ) : null}
-      <p
-        role="alert"
-        data-testid={`${id}-alert`}
-        className={cn(NOTE, "text-fail")}
-      >
-        {empty ? null : error}
-      </p>
     </div>
   );
 }

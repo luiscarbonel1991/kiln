@@ -7,8 +7,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CUT_FIRST,
   CUTTING,
+  LAYING,
   NOT_CUT,
+  NOT_LAID,
+  READY,
   START,
+  WAITS,
 } from "@/lib/__tests__/fixtures/composed-frame";
 import {
   cutoutRow,
@@ -23,6 +27,7 @@ import {
   SETTING_URL,
   settingJob,
   settingProduct,
+  settingRequest,
 } from "@/server/__tests__/fixtures/setting-project";
 import type { Person, Studio } from "@/server/__tests__/fixtures/studio-keys";
 
@@ -689,6 +694,87 @@ describe.skipIf(!enabled)(
         // The month's limit, in cents and in millionths of a dollar.
         expect(sent).not.toMatch(/\b(12345|123450000)\b/);
       });
+    });
+
+    it("with mounts waiting, running, failed and skipped, neither an owner's page nor a member's holds a mount, its setting, a code, a mask, a prompt or a lease", async () => {
+      const client = await clientComponents();
+      const { projectId, tag, cutoutId } = await fresh({
+        realism: { project: "composed" },
+      });
+      const PROMPT = `A quiet hallway ${tag}, morning light.`;
+      const LEASE = `lease-of-${tag}`;
+      // One frame in each state; the codes are the two that a page's own
+      // words never hold as a value.
+      const FRAMES = [
+        ["etsy.hero", { status: "queued" }, WAITS, []],
+        [
+          "etsy.in-use",
+          {
+            status: "running",
+            attempt: 1,
+            leaseToken: LEASE,
+            leaseUntil: new Date(Date.now() + 120_000),
+            startedAt: new Date(),
+          },
+          LAYING,
+          [],
+        ],
+        [
+          "etsy.lifestyle",
+          { status: "failed", reason: "stopped", attempt: 2 },
+          NOT_LAID,
+          ["mount"],
+        ],
+        [
+          "instagram.hook",
+          { status: "skipped", reason: "newer", attempt: 1 },
+          READY,
+          ["mount"],
+        ],
+      ] as const;
+      const hidden = [PROMPT, LEASE, cutoutId as string, `cutouts/${tag}`];
+      for (const [frame, over] of FRAMES) {
+        const own = `${tag}-${frame}`;
+        const { jobId } = await setting(projectId, own, {
+          cardId: `setting:${frame}`,
+          marker: markerRecord("found", own),
+          request: { ...settingRequest(PROMPT), mount: true },
+        });
+        const task = await db.mountTask.create({
+          data: {
+            makerId: a.makerId,
+            projectId,
+            cardId: frame,
+            settingJobId: jobId,
+            // The page's own mode: a mount of the other one is not shown.
+            mode: "live",
+            ...over,
+          },
+          select: { id: true },
+        });
+        hidden.push(jobId, task.id, MASK_URL(own));
+      }
+      for (const person of [a.ana, a.bob]) {
+        const who = { maker: reader(person) };
+        const markup = await pageOf(projectId, who);
+        // Each state was drawn, so what follows reads a page that has them.
+        for (const [frame, , words, step] of FRAMES) {
+          const drawn = frameOf(markup, frame);
+          expect(drawn.footer, frame).toContain(words);
+          expect(drawn.step, frame).toEqual(step);
+        }
+        const handed = await world.read(who, async () =>
+          handedOver(await Board(props(projectId) as never), client),
+        );
+        const sent = JSON.stringify(handed);
+        expect(sent).toContain(SETTING_URL(`${tag}-etsy.hero`));
+        for (const secret of hidden) {
+          expect(markup, secret).not.toContain(secret);
+          expect(sent, secret).not.toContain(secret);
+        }
+        // Neither why one failed nor why one was skipped.
+        expect(sent).not.toMatch(/"(newer|stopped|settingJobId|leaseToken)"/);
+      }
     });
 
     it("the editor is told which cards are composed, and nothing of another studio's", async () => {

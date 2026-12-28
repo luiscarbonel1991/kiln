@@ -11,6 +11,8 @@ import {
   composedFrame,
   type Given,
   givenOf,
+  NOT_CUT,
+  NOT_LAID,
   ROWS,
 } from "@/lib/__tests__/fixtures/composed-frame";
 import { CUTOUTS_FULL } from "@/lib/cutout-words";
@@ -229,6 +231,21 @@ describe("a composed frame's step, as drawn", () => {
     },
   );
 
+  it("what the foot leads to is tall enough for a finger, on a phone too", () => {
+    for (const { name, given, offer, link } of ROWS) {
+      const markup = draw(footOf(given));
+      const lead =
+        offer === null ? link && "product" : offer === "pay" ? "make" : offer;
+      if (!lead) continue;
+      expect(
+        tagOf(markup, `${ID}-${lead}`)
+          .match(/class="([^"]*)"/)?.[1]
+          .split(" "),
+        name,
+      ).toContain("min-h-11");
+    }
+  });
+
   it("the first cut-out says that it fetches the model, once, and nothing else does", () => {
     const MODEL = "The first one fetches Kiln's cut-out model once (224 MB).";
     const fetches = (given: Given) =>
@@ -272,8 +289,15 @@ describe("a composed frame's step, as drawn", () => {
   // Each state as the page passes into it from the one before.
   const FOLLOWS: [string, Given, Given, string][] = [
     ["the cut-out starts", { cutout: "none" }, { cutout: "running" }, ""],
+    ["the cut-out fails", { cutout: "running" }, { cutout: "failed" }, NOT_CUT],
     ["the cut-out is done", { cutout: "running" }, {}, ""],
     ["the setting is queued", {}, { state: "queued", asks: true }, ""],
+    [
+      "the setting fails",
+      { state: "running", asks: true },
+      givenOf("cut out, the setting failed"),
+      "The setting failed. OpenAI answered 503.",
+    ],
     [
       "the mount waits its turn",
       { state: "running", asks: true },
@@ -285,6 +309,12 @@ describe("a composed frame's step, as drawn", () => {
       givenOf("the mount waits its turn"),
       givenOf("the mount is being made"),
       "",
+    ],
+    [
+      "the mount fails",
+      givenOf("the mount is being made"),
+      givenOf("the mount failed"),
+      NOT_LAID,
     ],
     [
       "the mount lands",

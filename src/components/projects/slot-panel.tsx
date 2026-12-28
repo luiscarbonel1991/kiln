@@ -308,6 +308,7 @@ export function SlotPanel({
         {...ids}
         approved={view.state !== "to-review"}
         second={mountLeads}
+        tall={step !== null}
       />
     ) : null;
   const approval = decide ? <div className="flex">{decide}</div> : null;

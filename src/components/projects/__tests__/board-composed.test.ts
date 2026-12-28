@@ -691,6 +691,10 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     expect(approve).toBeGreaterThan(-1);
     expect(again).toBeGreaterThan(approve);
     expect(footer).toContain("Make another scene");
+    // It is the first thing to tap here.
+    expect(tagOf(footer, "slot-etsy-hero-approve")).toMatch(
+      /class="[^"]*(?<![\w:-])min-h-11(?![\w-])/,
+    );
   });
 
   it("a drawn take still to review keeps its approval beside the step", () => {
