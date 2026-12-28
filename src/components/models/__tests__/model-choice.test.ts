@@ -79,11 +79,11 @@ describe("the image model picker", () => {
       model: "gemini-nano-banana-3",
     };
     expect(rows("image", value)).toContainEqual({
-      text: "Gemini Nano Banana 3 · ≈ $0.044/image",
+      text: "Gemini Nano Banana 3 · ≈ $0.05/image",
       disabled: false,
     });
     expect(rows("image", value, { aspect: "4:5", size: "2k" })).toContainEqual({
-      text: "Gemini Nano Banana 3 · ≈ $0.061/image at 2K",
+      text: "Gemini Nano Banana 3 · ≈ $0.067/image at 2K",
       disabled: false,
     });
   });

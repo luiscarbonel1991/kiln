@@ -26,11 +26,11 @@ describe("priceHint", () => {
     );
   });
 
-  it("shows Nano Banana 3 at ≈ $0.044 an image, and ≈ $0.061 at 2K", () => {
+  it("shows Nano Banana 3 at ≈ $0.05 an image, and ≈ $0.067 at 2K", () => {
     const nb3 = { provider: "google", model: "gemini-nano-banana-3" };
-    expect(priceHint(nb3, "image")).toBe("≈ $0.044/image");
+    expect(priceHint(nb3, "image")).toBe("≈ $0.05/image");
     expect(priceHint(nb3, "image", { aspect: "4:5", size: "2k" })).toBe(
-      "≈ $0.061/image at 2K",
+      "≈ $0.067/image at 2K",
     );
   });
 

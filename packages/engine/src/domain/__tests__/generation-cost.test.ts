@@ -391,7 +391,7 @@ describe("actual cost and the monthly cap", () => {
     ).toBeCloseTo((1400 * 0.5 + 1120 * 60 + 200 * 3) / 1e6, 9);
   });
 
-  it("prices Nano Banana 3 as Google lists it: 0.0438 typical and 0.0561 at most at 1K, 0.0606 and 0.0729 at 2K", () => {
+  it("prices Nano Banana 3 as Google lists it: 0.0498 typical and 0.0786 at most at 1K, 0.0666 and 0.0954 at 2K", () => {
     const nb3 = { provider: "google", model: "gemini-nano-banana-3" };
     // $0.0336 a 1K image, $0.0504 a 2K one, plus the edit's input ($1.50
     // per 1M) and what it thinks beside the image ($7.50 per 1M).
@@ -400,13 +400,22 @@ describe("actual cost and the monthly cap", () => {
       nonSquare: 0.0336,
     });
     expect(estimateGeneration(nb3, "4:5")).toEqual({
-      typical: 0.0438,
-      max: 0.0561,
+      typical: 0.0498,
+      max: 0.0786,
     });
     expect(estimateGeneration({ ...nb3, size: "2k" }, "4:5")).toEqual({
-      typical: 0.0606,
-      max: 0.0729,
+      typical: 0.0666,
+      max: 0.0954,
     });
+    // The dearest 2K scene measured (2026-12-28): 3,204 tokens of thinking.
+    const dearest = costFromUsage(nb3, {
+      inputTextTokens: 200,
+      inputImageTokens: 0,
+      outputTokens: 1680,
+      outputTextTokens: 3204,
+    });
+    expect(dearest).toBeLessThan(0.0954);
+    expect(dearest).toBeGreaterThan(0.0729);
     expect(
       costFromUsage(nb3, {
         inputTextTokens: 300,
