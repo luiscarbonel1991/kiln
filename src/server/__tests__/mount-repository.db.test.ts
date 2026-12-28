@@ -574,11 +574,18 @@ describe.skipIf(!enabled)(
         marker: markerRecord("missing"),
         finishedAt: new Date(Date.now() + 60_000),
       });
-      await refused(
-        a,
-        () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
-        "Kiln has no marker to mount on: make another setting.",
-      );
+      // It names the button the frame has.
+      for (const [realism, button] of [
+        ["generated", "setting"],
+        ["composed", "scene"],
+      ] as const) {
+        await saveRealism(f.projectId, { frames: { "etsy.hero": realism } });
+        await refused(
+          a,
+          () => mountProduct(a.as(a.ana), f.projectId, HERO, FIRST, deps()),
+          `Kiln has no marker to mount on: make another ${button}.`,
+        );
+      }
     });
 
     it("a photo with no done cut-out by this Kiln's segmenter is refused: none, queued, running, failed or another segmenter's", async () => {
