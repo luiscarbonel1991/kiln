@@ -193,7 +193,7 @@ export function SlotMount({
       ? []
       : mount.lines;
   const unseen = mounting && Boolean(mount.start);
-  const refused = mount.state === "refused" || mount.state === "cutout-failed";
+  const refused = ["refused", "cutout-failed", "failed"].includes(mount.state);
   return (
     <section
       aria-label={MOUNT_TITLE}

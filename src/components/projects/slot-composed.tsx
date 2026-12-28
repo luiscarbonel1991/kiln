@@ -12,7 +12,7 @@ import { PriceRange } from "@/components/projects/price-range";
 import { useSlotPanel } from "@/components/projects/slot-panel-state";
 import { Button } from "@/components/ui/button";
 import { toMicros } from "@/domain/generation-cost";
-import type { ComposedFooter } from "@/lib/composed-step";
+import { type ComposedFooter, SCENE_BUTTON } from "@/lib/composed-step";
 import {
   MOUNT_START,
   MOUNTING,
@@ -29,8 +29,8 @@ const PILL = "rounded-pill font-semibold";
 // what it says while its answer is on its way.
 const RUNS = {
   cutout: { key: "cutout", label: "Cut out my photo", waits: "Queuing…" },
-  make: { key: "make", label: "Make this scene", waits: "Queuing…" },
-  again: { key: "make", label: "Make another scene", waits: "Queuing…" },
+  make: { key: "make", label: SCENE_BUTTON.make, waits: "Queuing…" },
+  again: { key: "make", label: SCENE_BUTTON.again, waits: "Queuing…" },
   look: { key: "look", label: "Look again", waits: "Looking…" },
   mount: { key: "mount", label: MOUNT_START, waits: MOUNTING },
 } as const;

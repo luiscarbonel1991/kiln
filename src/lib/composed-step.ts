@@ -10,12 +10,16 @@ import {
 import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import {
   type FrameCamera,
+  MOUNT_KEPT,
   MOUNT_NOT_LAID,
   MOUNT_READY,
   MOUNT_REPLACES,
+  MOUNT_REPLACES_APPROVED,
   MOUNT_RUNS,
+  MOUNT_START,
   MOUNT_WAITS,
   MOUNTED,
+  type MountView,
   mountRefusalWords,
 } from "@/lib/mount-words";
 import { type PayOffer, payOffer } from "@/lib/scene-offer";
@@ -54,6 +58,12 @@ const SCENE_REPLACES = "A new scene replaces it.";
 // retired or is no longer listed.
 export const SETTING_NO_MODEL =
   "This frame's model cannot make a setting now; pick another under Model.";
+
+// The paid button's words, at the foot and in the setting's panel.
+export const SCENE_BUTTON = {
+  make: "Make this scene",
+  again: "Make another scene",
+} as const;
 
 // What the step's button does: open the product's page, cut the photo out,
 // make the scene or another one (both paid), look for the marker again, or
@@ -281,9 +291,13 @@ function composedFooter(
   };
 }
 
+// A frame nothing was decided of yet.
+const OPEN: SlotView = { state: "queued", failed: false };
+
 // A composed frame's panel, from what the board knows of it: its footer, and
-// its setting's own panel, which sells a setting only once the cut-out is
-// done and one can be paid, and says why while it does not.
+// its setting's own panel, which says and offers the same step. A take kept
+// (approved or delivered) has no step at its foot: there the panel alone says
+// what the frame could do next, and Kiln leaves the take as it is until then.
 export function composedPanel(input: {
   reference: boolean;
   inBatch: boolean;
@@ -316,13 +330,15 @@ export function composedPanel(input: {
     fits,
     ask,
   });
+  const kept = settled(view);
   const state: ComposedState = {
     reference,
     inBatch,
     photo,
     setting: setting?.state ?? "none",
-    asks: setting?.asks ?? false,
-    making: setting?.mount?.making ?? null,
+    // Kiln lays nothing on a kept take: a mount on its way will leave it be.
+    asks: !kept && setting?.asks === true,
+    making: kept ? null : (setting?.mount?.making ?? null),
     failure: setting?.failure ?? null,
     cutout,
     refusal: setting?.refusal ?? null,
@@ -334,35 +350,97 @@ export function composedPanel(input: {
     warnings: setting?.mount?.warnings,
     ahead: setting?.ahead,
   };
+  const step = composedStep(state);
+  const next = kept ? composedStep({ ...state, view: OPEN }) : step;
   return {
-    footer: composedFooter(composedStep(state), pay),
-    setting: setting && { ...setting, held: heldWords(state, setting, pay) },
+    footer: composedFooter(step, pay),
+    setting: setting && scenePanel(setting, next, pay, { kept, blocked }),
   };
 }
 
-// Why the setting's panel sells none now; null when it does. It leaves out
-// what the panel says of itself: that one is on its way, that the provider
-// is blocked, or what its mount section waits for.
-function heldWords(
-  state: ComposedState,
+// The setting's panel of a composed frame, from its next step: the paid
+// button, the second look and the mount are offered here when the foot offers
+// them. The cut-out's button is the foot's alone; the panel says its sentence.
+function scenePanel(
   setting: FrameSettingView,
+  step: ComposedStep,
   pay: PayOffer,
-): FrameSettingView["held"] {
-  if (settingOnItsWay(state.setting)) return { lines: [], failed: false };
-  const first = !state.reference
-    ? say(null, NO_REFERENCE)
-    : !state.photo
-      ? say(null, PHOTO_WAYS_OUT)
-      : cutoutStep(state);
-  if (first) {
-    return {
-      lines: setting.mount ? [] : first.lines,
-      failed: first.failed === true,
-    };
-  }
-  if (!("refusal" in pay)) return null;
+  { kept, blocked }: { kept: boolean; blocked: string | null },
+): FrameSettingView {
+  const mounts = step.action === "mount";
+  // A kept take is not replaced by a scene alone, so another can be asked for
+  // beside the mount.
+  const buys =
+    step.action === "make"
+      ? "make"
+      : step.action === "again" || (kept && mounts)
+        ? "again"
+        : null;
+  const sells = buys !== null && !("refusal" in pay);
+  const refusal = buys && "refusal" in pay ? pay.refusal : null;
+  // The note the panel shows beside its paid button is its last line.
+  const own = setting.replaces ? setting.lines.slice(0, -1) : setting.lines;
+  const lines = buys ? own : own.filter((line) => line !== blocked);
+  const note = sells
+    ? ((kept ? null : step.replaces) ??
+      (setting.replaces ? setting.lines.at(-1) : null))
+    : null;
+  const unsaid = (words: string[]) => words.filter((w) => !lines.includes(w));
   return {
-    lines: setting.lines.includes(pay.refusal) ? [] : [pay.refusal],
-    failed: true,
+    ...setting,
+    lines: note ? [...lines, note] : lines,
+    replaces: Boolean(note),
+    make: sells ? SCENE_BUTTON[buys] : null,
+    held: sells
+      ? null
+      : refusal
+        ? { lines: unsaid([refusal]), failed: true }
+        : {
+            lines: setting.mount ? [] : unsaid(step.lines),
+            failed: step.failed === true,
+          },
+    lookAgain: step.action === "look",
+    providers: refusal ? setting.providers : null,
+    mount: setting.mount && sceneMount(setting.mount, step, kept),
+  };
+}
+
+// Its mount section: the step's sentence, and the start when it is the step.
+function sceneMount(
+  mount: MountView,
+  step: ComposedStep,
+  kept: boolean,
+): MountView {
+  const { action, replaces } = step;
+  const start = action === "mount" ? MOUNT_START : null;
+  if (kept) {
+    // With no step at the foot, the section keeps its own words and its own
+    // way to the cut-out.
+    return start
+      ? {
+          ...mount,
+          state: "ready",
+          lines: [MOUNT_KEPT],
+          start,
+          replaces: MOUNT_REPLACES_APPROVED,
+        }
+      : { ...mount, start };
+  }
+  return {
+    ...mount,
+    state: step.adjust
+      ? "mounted"
+      : step.failed
+        ? "failed"
+        : start
+          ? "ready"
+          : paid(action)
+            ? "refused"
+            : "busy",
+    // What it replaces is said beside the button, when there is one.
+    lines: replaces && action === null ? [...step.lines, replaces] : step.lines,
+    start,
+    replaces: start ? (replaces ?? null) : null,
+    cutoutHref: null,
   };
 }

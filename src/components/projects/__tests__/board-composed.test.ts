@@ -644,48 +644,35 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
       expect(plain(footer), cutout).toContain(words);
       expect(plain(body), cutout).toContain(words);
     }
+    // The same where a setting is ready: its section has no way out of its own.
+    for (const cutout of ["none", "running", "failed"] as const) {
+      const { body } = hero({ setting: { cutout, state: "found" } });
+      expect(has(body, "mount-etsy-hero-status"), cutout).toBe(true);
+      expect(has(body, "mount-etsy-hero-cutout"), cutout).toBe(false);
+      expect(plain(body), cutout).not.toMatch(/Cut out my photo|on its page/);
+    }
   });
 
-  it("beside a free step, the setting's panel says why another setting cannot be paid for", () => {
-    const setting = { state: "found" as const };
-    const member = { limit: { whose: "member", ask: "Ana" } };
-    for (const [name, given, over, words] of [
-      [
-        "the month, the owner",
-        setting,
-        { fits: () => false },
-        "It could cost up to $0.13, over what is left of this month's limit. A cheaper model may fit.",
-      ],
-      [
-        "the month, a member",
-        { ...setting, owner: false },
-        { fits: () => false, ...member },
-        "Over this month's limit: ask Ana.",
-      ],
-      [
-        "a retired model",
-        { ...setting, price: null },
-        {},
-        "This frame's model cannot make a setting now; pick another under Model.",
-      ],
-      [
-        "no key",
-        { ...setting, blocked: "OpenAI has no key." },
-        {
-          notes: [
-            { provider: "openai", keyPresent: false, lastError: null },
-            { provider: "google", keyPresent: false, lastError: null },
-          ],
-        },
-        "OpenAI has no key",
-      ],
+  it("beside a free step the setting's panel sells no other scene, whether or not one can be paid for", () => {
+    const setting: Given = { state: "found" };
+    const blocked = "OpenAI has no key.";
+    const notes = [
+      { provider: "openai", keyPresent: false, lastError: null },
+      { provider: "google", keyPresent: false, lastError: null },
+    ];
+    for (const [name, given, over] of [
+      ["it can be paid", setting, {}],
+      ["the month", setting, { fits: () => false }],
+      ["a retired model", { ...setting, price: null }, {}],
+      ["no key", { ...setting, blocked }, { notes }],
     ] as const) {
       const { body, footer } = hero({ setting: given }, over);
       expect(step(footer), name).toEqual(["mount"]);
+      expect(has(body, "mount-etsy-hero-start"), name).toBe(true);
       expect(has(body, "setting-etsy-hero-make"), name).toBe(false);
-      expect(body, name).toContain(words);
       // The free step itself is not refused.
-      expect(footer, name).not.toContain(words);
+      expect(footer, name).not.toMatch(/has no key|this month's limit/);
+      expect(footer, name).not.toContain("cannot make a setting now");
     }
     // A frame the model draws is sold its setting as before.
     const drawn = hero({ realism: null, setting }, { fits: () => false }).body;
@@ -787,12 +774,8 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
         cutout,
       ).toBe(true);
     }
-    // Once cut out it is offered: for a first setting, and for another one
-    // before a found one is mounted.
+    // Once cut out it is offered.
     expect(has(hero().panel, MAKE)).toBe(true);
-    const found = hero({ setting: { state: "found" } }).panel;
-    expect(has(found, MAKE)).toBe(true);
-    expect(has(found, "mount-etsy-hero-start")).toBe(true);
     // Not over the month's limit, for a composed frame.
     expect(has(hero({}, { fits: () => false }).panel, MAKE)).toBe(false);
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SlotView } from "@/domain/plan";
 import {
+  ANGLE,
   CUTOUTS,
   composedFrame,
   footOffers,
@@ -11,6 +12,7 @@ import {
   NO_KEY,
   PRICE,
   PROMISE,
+  panelOffers,
   REPLACED,
   REPLACES,
   ROWS,
@@ -19,8 +21,8 @@ import {
 import type { composedPanel } from "@/lib/composed-step";
 
 // A Composed frame's next step, from what the board knows of it: one sentence
-// and at most one button for each state, whoever reads it, and what may be
-// paid.
+// and at most one button for each state, whoever reads it; what may be paid;
+// and its "Empty scene" panel, which offers what the foot offers.
 type Over = Partial<Parameters<typeof composedPanel>[0]>;
 
 const foot = (given: Given, over: Over = {}) => {
@@ -32,6 +34,7 @@ const foot = (given: Given, over: Over = {}) => {
   };
 };
 const REVIEW: SlotView = { state: "to-review", failed: false };
+const APPROVED: SlotView = { state: "approved", failed: false };
 
 const NO_REFERENCE = "It needs one photo of the product first.";
 const OWN_TAKE = "In progress. You can leave this page.";
@@ -260,4 +263,101 @@ describe("who can pay for a composed frame's scene", () => {
       }
     },
   );
+});
+
+describe('a composed frame\'s "Empty scene" panel', () => {
+  it.each(PAY)(
+    "$name: it never disagrees with the foot on what can be paid for, mounted or looked at again",
+    ({ given: who, over }) => {
+      for (const { name, given } of ROWS) {
+        const frame = composedFrame({ ...given, ...who }, over);
+        // The cut-out's button is the foot's alone.
+        const offers = footOffers(frame).filter((o) => o !== "cutout");
+        expect(panelOffers(frame.setting), name).toEqual(offers);
+        // A new scene of one landed is another one, in both.
+        if (offers.includes("pay")) {
+          expect(frame.setting.price, name).toEqual(frame.footer.price);
+        }
+      }
+    },
+  );
+
+  it("its paid button has the foot's words", () => {
+    for (const { name, given, offer, button } of ROWS) {
+      if (offer !== "pay") continue;
+      expect(composedFrame(given).setting.make, name).toBe(button);
+    }
+  });
+
+  it("before the cut-out is done, and on a found marker, it says the foot's sentence, with no way out of its own", () => {
+    const unready = ROWS.filter(
+      ({ given }) => (given.cutout ?? "done") !== "done",
+    );
+    const found = ROWS.filter(({ given }) => given.state === "found");
+    for (const { name, given, said } of [...unready, ...found]) {
+      const { setting } = composedFrame(given);
+      const { held, mount } = setting;
+      const section = [...(held?.lines ?? []), ...(mount?.lines ?? [])];
+      // What a mount or a new scene replaces is said beside its button.
+      const own = (words: string) =>
+        words.replace(` ${REPLACES}`, "").replace(` ${REPLACED}`, "");
+      expect(own(section.join(" ")), name).toBe(own(said));
+      expect(mount?.cutoutHref ?? null, name).toBeNull();
+    }
+  });
+
+  it("where the camera is now decides the sentence of an angle, at the foot and in the panel", () => {
+    for (const [camera, words] of [
+      [
+        "down",
+        `${ANGLE} Set the camera to eye level, then make another setting.`,
+      ],
+      ["level", `${ANGLE} Make another scene.`],
+    ] as const) {
+      const { footer, setting } = composedFrame({
+        state: "found",
+        refusal: "angle",
+        camera,
+      });
+      expect(footer.lines).toEqual([words]);
+      expect(setting.mount?.lines).toEqual([words]);
+    }
+  });
+
+  it("on an approved frame a new setting waits for the maker: it says so, and sells another scene", () => {
+    const approved = { state: "found", take: "approved" } as const;
+    // Kiln leaves an approved take alone: a mount still waiting or running
+    // will be skipped, so it is not mentioned.
+    for (const making of [null, "waiting", "running", "failed"] as const) {
+      for (const state of ["approved", "delivered"] as const) {
+        const { setting } = composedFrame(
+          { ...approved, asks: true, making },
+          { view: { ...APPROVED, state } },
+        );
+        expect(setting.mount).toMatchObject({
+          lines: [
+            "A new setting is ready. Your approved photo stays until you mount the new one.",
+          ],
+          start: "Mount my product",
+          replaces:
+            "It replaces this frame's approved take; you approve the new one.",
+        });
+        expect(panelOffers(setting)).toEqual(["pay", "mount"]);
+        expect(setting.make).toBe("Make another scene");
+      }
+    }
+    // The approved take is this setting's own: nothing new is ready.
+    expect(
+      composedFrame({ ...approved, mounted: true }).setting.mount?.lines,
+    ).toEqual([MOUNTED]);
+    // One on its way is not promised to land on it.
+    for (const state of ["queued", "running"] as const) {
+      const { setting } = composedFrame({
+        state,
+        asks: true,
+        take: "approved",
+      });
+      expect(JSON.stringify(setting)).not.toContain(PROMISE);
+    }
+  });
 });

@@ -34,7 +34,11 @@ export const MOUNT_RUNS =
 export const MOUNT_NOT_LAID =
   "Your setting is ready, but Kiln could not lay your photo on it this time. The scene is paid for; trying again is free.";
 export const MOUNT_REPLACES = "It replaces this frame's take.";
-const REPLACES_APPROVED =
+// On a composed frame whose take is approved or delivered: Kiln leaves it as
+// it is, so a new setting waits for the maker.
+export const MOUNT_KEPT =
+  "A new setting is ready. Your approved photo stays until you mount the new one.";
+export const MOUNT_REPLACES_APPROVED =
   "It replaces this frame's approved take; you approve the new one.";
 
 export const MOUNT_FAILED =
@@ -97,6 +101,8 @@ export interface MountView {
     | "refused"
     | "busy"
     | "ready"
+    // Kiln's own mount failed (composedPanel).
+    | "failed"
     | "mounted";
   lines: string[];
   // The start button's words, or null when none is offered.
@@ -250,7 +256,7 @@ export function mountSection(input: {
     start: MOUNT_START,
     replaces:
       input.take === "approved"
-        ? REPLACES_APPROVED
+        ? MOUNT_REPLACES_APPROVED
         : input.take === "take"
           ? MOUNT_REPLACES
           : null,
