@@ -101,7 +101,8 @@ export interface MountView {
     | "refused"
     | "busy"
     | "ready"
-    // Kiln's own mount failed (composedPanel).
+    // On a composed frame (composedPanel): Kiln's own mount failed, or the
+    // cut-out did.
     | "failed"
     | "mounted";
   lines: string[];
@@ -120,7 +121,7 @@ export interface MountView {
   warnings: string[];
   // How the mount Kiln makes by itself stands; null when there is none, one
   // that was skipped included.
-  making?: MountStand | null;
+  making: MountStand | null;
 }
 
 // What a mount is asked for with: the section's own choices, or the one that
@@ -160,7 +161,7 @@ export function mountSection(input: {
   last: { choices: MountChoices; warnings: MountWarning[] } | null;
   // The marker's fill, from its record.
   fill: number | null;
-  making?: MountStand | null;
+  making: MountStand | null;
 }): MountView | null {
   if (!input.photo || input.setting !== "found") return null;
   const n = input.last?.choices.nudge;
@@ -181,7 +182,7 @@ export function mountSection(input: {
         }
       : { dx: 0, dy: 0, size: 0 },
     warnings: [],
-    making: input.making ?? null,
+    making: input.making,
   };
   const { cutout } = input;
   if (cutout.state === "off") {

@@ -409,6 +409,7 @@ describe("the setting's control, as drawn", () => {
       replaces: null,
       cutoutHref: null,
       steps: false,
+      making: null,
       front: null,
       light: null,
       nudge: { dx: 0, dy: 0, size: 0 },
@@ -419,6 +420,7 @@ describe("the setting's control, as drawn", () => {
       state: "mounted",
       start: null,
       steps: true,
+      making: null,
       light: "matched",
     };
     const refused: MountView = { ...ready, state: "refused", start: null };
@@ -451,6 +453,7 @@ describe("the setting's control, as drawn", () => {
       replaces: null,
       cutoutHref: null,
       steps: true,
+      making: null,
       front: null,
       light: "matched",
       nudge: { dx: 0, dy: 0, size: 0 },
@@ -537,6 +540,7 @@ describe("the setting's control, as drawn", () => {
       replaces: null,
       cutoutHref: null,
       steps: false,
+      making: null,
       front: null,
       light: null,
       nudge: { dx: 0, dy: 0, size: 0 },

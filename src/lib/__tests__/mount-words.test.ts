@@ -35,6 +35,7 @@ const base: Input = {
   mounted: false,
   last: null,
   fill: 1,
+  making: null,
 };
 
 const section = (over: Partial<Input> = {}): MountView => {

@@ -411,6 +411,7 @@ describe("a composed frame's step, clicked", () => {
       replaces: null,
       cutoutHref: null,
       steps: false,
+      making: null,
       warnings: [],
     } as const;
     const first = {

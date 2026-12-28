@@ -56,7 +56,7 @@ const SCENE_REPLACES = "A new scene replaces it.";
 
 // Said of a frame whose setting has no price: its model has none pinned, is
 // retired or is no longer listed.
-export const SETTING_NO_MODEL =
+const SETTING_NO_MODEL =
   "This frame's model cannot make a setting now; pick another under Model.";
 
 // The paid button's words, at the foot and in the setting's panel.
@@ -68,7 +68,7 @@ export const SCENE_BUTTON = {
 // What the step's button does: open the product's page, cut the photo out,
 // make the scene or another one (both paid), look for the marker again, or
 // mount.
-export type ComposedAction =
+type ComposedAction =
   | "product"
   | "cutout"
   | "make"
@@ -76,7 +76,7 @@ export type ComposedAction =
   | "look"
   | "mount";
 
-export interface ComposedStep {
+interface ComposedStep {
   lines: string[];
   action: ComposedAction | null;
   // The take on show can be approved, beside the step.
@@ -98,7 +98,7 @@ export interface ComposedStep {
   ahead?: string[];
 }
 
-export interface ComposedState {
+interface ComposedState {
   // The project has its reference photo.
   reference: boolean;
   // The frame's own take is in the queue.

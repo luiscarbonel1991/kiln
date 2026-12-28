@@ -114,7 +114,7 @@ export interface FrameCutout {
   state: CutoutView["state"];
   reason: string | null;
   // Asking for it fetches Kiln's model first.
-  fetchesModel?: boolean;
+  fetchesModel: boolean;
 }
 
 // Everything the browser receives about a frame's setting.
