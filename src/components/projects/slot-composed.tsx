@@ -213,8 +213,8 @@ export function SlotComposed({
         <Button
           asChild
           variant="outline"
-          size="sm"
-          className="self-start rounded-pill"
+          size="lg"
+          className={cn(PILL, "self-start")}
           data-testid={`${id}-providers`}
         >
           <Link href={PROVIDERS_HREF}>Open Settings → Providers</Link>

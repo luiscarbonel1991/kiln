@@ -298,9 +298,10 @@ describe("a composed frame's step, as drawn", () => {
     expect(owner).toContain(MAKE.lines[0]);
     expect(owner).toContain(refusal);
     expect(buttons(owner)).toEqual(["providers"]);
-    expect(tagOf(owner, `${ID}-providers`)).toContain(
-      'href="/settings#providers"',
-    );
+    const way = tagOf(owner, `${ID}-providers`);
+    expect(way).toContain('href="/settings#providers"');
+    // Tall enough for a finger, as every step's button.
+    expect(way).toMatch(/class="[^"]*\bmin-h-11\b/);
     const member = draw(blocked);
     expect(member).toContain(refusal);
     expect(buttons(member)).toEqual([]);
