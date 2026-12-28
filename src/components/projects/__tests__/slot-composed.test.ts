@@ -248,13 +248,18 @@ describe("a composed frame's step, as drawn", () => {
     }
   });
 
-  it("the first cut-out says that it fetches the model, once, and nothing else does", () => {
-    const MODEL = "The first one fetches Kiln's cut-out model once (224 MB).";
+  it("a cut-out that fetches the model says so once, tried again too, and nothing else does", () => {
+    const MODEL = "The first cut-out fetches Kiln's model once (224\u00a0MB).";
     const fetches = (given: Given) =>
       draw(footOf({ ...given, fetchesModel: true })).split(MODEL).length - 1;
     expect(fetches({ cutout: "none" })).toBe(1);
+    expect(fetches({ cutout: "failed", reason: "timeout" })).toBe(1);
+    // Beside the button, not in what failed.
+    const failed = footOf({ cutout: "failed", fetchesModel: true });
+    expect(said(draw(failed), `${ID}-alert`)).not.toContain("224");
     expect(draw(CUT)).not.toContain(MODEL);
     for (const given of [
+      { cutout: "failed", reason: "photo" },
       { cutout: "queued" },
       { cutout: "running" },
       {},

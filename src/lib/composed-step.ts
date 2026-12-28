@@ -139,6 +139,8 @@ const say = (action: ComposedStep["action"], ...lines: string[]): Next => ({
 // The cut-out comes before anything paid; null once it is done.
 function cutoutStep(s: ComposedState): Next | null {
   const { state, reason } = s.cutout;
+  const fetches = s.cutout.fetchesModel ? { note: CUTOUT_FETCHES } : {};
+  const retries = cutoutRetries(reason);
   switch (state) {
     case "off":
       return say(null, CUTOUTS_WAY_OUT);
@@ -148,7 +150,7 @@ function cutoutStep(s: ComposedState): Next | null {
           "cutout",
           s.setting === "found" && !s.refusal ? CUT_THEN_MOUNT : CUT_THEN_MAKE,
         ),
-        ...(s.cutout.fetchesModel ? { note: CUTOUT_FETCHES } : {}),
+        ...fetches,
       };
     case "queued":
     case "running":
@@ -156,9 +158,10 @@ function cutoutStep(s: ComposedState): Next | null {
     case "failed":
       return {
         ...say(
-          cutoutRetries(reason) ? "cutout" : "product",
+          retries ? "cutout" : "product",
           `Kiln could not cut out your product's photo: ${boardFailureWords(reason)}`,
         ),
+        ...(retries ? fetches : {}),
         cutout: true,
         failed: true,
       };

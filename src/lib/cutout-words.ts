@@ -118,9 +118,10 @@ export const CUTOUTS_FULL =
 // to be cut out before the page can show it.
 export const MASK_LOADING = "Loading the cut-out…";
 
-// Beside the first cut-out, on a Kiln that has not fetched its model yet.
+// Beside a cut-out's button, tried again too, on a Kiln that has not fetched
+// its model yet. The amount keeps its unit when the line breaks.
 export const CUTOUT_FETCHES =
-  "The first one fetches Kiln's cut-out model once (224 MB).";
+  "The first cut-out fetches Kiln's model once (224\u00a0MB).";
 
 // What comes before a mount, on the board and in the mount's own refusal.
 export const CUT_OUT_FIRST = "Cut out your product's photo first; it is free.";
@@ -129,6 +130,8 @@ export const CUTOUTS_OFF =
 
 export function cutoutPanel(view: CutoutView): CutoutPanelWords {
   const still = { note: null, busy: false, picture: "photo" } as const;
+  const fetches =
+    view.segmenter === FAKE || view.modelReady ? null : CUTOUT_FETCHES;
   switch (view.state) {
     case "off":
       return {
@@ -151,21 +154,21 @@ export function cutoutPanel(view: CutoutView): CutoutPanelWords {
         button: { label: SHOW_PHOTO, testId: "cutout-toggle" },
         picture: "cutout",
       };
-    case "failed":
+    case "failed": {
+      const retries = cutoutRetries(view.reason);
       return {
         ...still,
         sentence: `Kiln could not cut out this photo: ${failureWords(view.reason)}`,
-        button: cutoutRetries(view.reason)
-          ? { label: "Try again", testId: "cutout-retry" }
-          : null,
+        note: retries ? fetches : null,
+        button: retries ? { label: "Try again", testId: "cutout-retry" } : null,
       };
+    }
     default:
       return {
         ...still,
         sentence:
           "Separate the product from its background, free, on this Kiln. Your photo stays as it is.",
-        note:
-          view.segmenter === FAKE || view.modelReady ? null : CUTOUT_FETCHES,
+        note: fetches,
         button: START,
       };
   }
