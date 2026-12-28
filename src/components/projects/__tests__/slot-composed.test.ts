@@ -1,11 +1,14 @@
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SlotComposed,
   SlotOvertaken,
 } from "@/components/projects/slot-composed";
-import type { useSlotPanel } from "@/components/projects/slot-panel-state";
+import {
+  SlotPanelSection,
+  type useSlotPanel,
+} from "@/components/projects/slot-panel-state";
 import { TakeButton } from "@/components/projects/slot-tune";
 import {
   composedFrame,
@@ -24,9 +27,11 @@ import { CUTOUTS_FULL } from "@/lib/cutout-words";
 // actions are a record of what they were asked.
 const page = vi.hoisted(() => ({
   slots: [] as unknown[],
+  setters: [] as ((next: unknown) => void)[],
   at: 0,
   asked: [] as Promise<unknown>[],
   effects: [] as (() => unknown)[],
+  deps: [] as (readonly unknown[] | undefined)[],
   clicks: {} as Record<string, ((event?: unknown) => void) | undefined>,
   // What the panel shares, and what it was told.
   panel: null as unknown,
@@ -40,19 +45,24 @@ vi.mock("react", async (original) => {
   const kept = <T>(first: T): [T, (next: T | ((was: T) => T)) => void] => {
     const slot = page.at++;
     if (!(slot in page.slots)) page.slots[slot] = first;
+    // One setter for each state, as React's: an effect may depend on it.
+    page.setters[slot] ??= (next) => {
+      page.slots[slot] =
+        typeof next === "function" ? next(page.slots[slot]) : next;
+    };
     return [
       page.slots[slot] as T,
-      (next) => {
-        page.slots[slot] =
-          typeof next === "function"
-            ? (next as (was: T) => T)(page.slots[slot] as T)
-            : next;
-      },
+      page.setters[slot] as (next: unknown) => void,
     ];
   };
   const useState = <T>(initial: T | (() => T)) => {
     const [first] = react.useState(initial);
     return kept(first);
+  };
+  // Kept between renders, and no reason for another.
+  const useRef = <T>(first: T) => {
+    const [ref] = kept({ current: first });
+    return ref;
   };
   const useTransition = () => [
     false,
@@ -63,14 +73,26 @@ vi.mock("react", async (original) => {
   return {
     ...react,
     useState,
+    useRef,
     useTransition,
-    useEffect: (run: () => unknown) => void page.effects.push(run),
+    useEffect: (run: () => unknown, deps?: readonly unknown[]) => {
+      page.effects.push(run);
+      page.deps.push(deps);
+    },
   };
 });
-vi.mock("@/components/projects/slot-panel-state", async (original) => ({
-  ...(await original<object>()),
-  useSlotPanel: () => page.panel,
-}));
+vi.mock("@/components/projects/slot-panel-state", async (original) => {
+  const real =
+    await original<typeof import("@/components/projects/slot-panel-state")>();
+  return {
+    ...real,
+    // "shared" is the panel's own state, as the page draws it.
+    useSlotPanel: () => {
+      const shared = real.useSlotPanel();
+      return page.panel === "shared" ? shared : page.panel;
+    },
+  };
+});
 vi.mock("@/app/actions/generation", () => ({
   enqueueGenerationAction: async (input: unknown) => {
     page.sent.push(["take", input]);
@@ -624,31 +646,6 @@ describe("a drawn take refused after the plan changed under the page", () => {
     }
   });
 
-  it("a scene refused because the frame was turned to Generated is said there, where its button was", async () => {
-    const STALE =
-      "This frame changed since you opened this page, so nothing was made or charged. See how it is now, then ask again.";
-    page.panel = shared();
-    for (const [answer, told] of [
-      [{ error: STALE, planChanged: true }, [["overtaken", "scene"]]],
-      [{ error: STALE }, []],
-    ] as const) {
-      page.slots = [];
-      page.told = [];
-      page.answer = answer;
-      draw(MAKE);
-      page.clicks[`${ID}-make`]?.();
-      await Promise.all(page.asked);
-      expect(page.told).toEqual([["overtaken", false], ...told]);
-      // While the step is there, it is said beside its button.
-      expect(said(draw(MAKE), `${ID}-alert`)).toBe(STALE);
-    }
-    page.panel = shared({ overtaken: "scene" });
-    expect(said(foot(null), "slot-etsy-hero-overtaken")).toBe(STALE);
-    expect(said(foot("off"), "slot-etsy-hero-overtaken")).toBe(
-      "This frame is switched off now, so no take was made.",
-    );
-  });
-
   it("once it stops being true it is forgotten", () => {
     page.panel = shared({ overtaken: true });
     foot("composed");
@@ -660,5 +657,167 @@ describe("a drawn take refused after the plan changed under the page", () => {
     page.told = [];
     foot(null);
     for (const run of page.effects) expect(run()).toBeUndefined();
+  });
+});
+
+// The foot as the page draws it: the panel's own state, the sentence for what
+// is gone, then the step. Drawn again until nothing changes, its effects run
+// as React runs them, so what one refresh leaves is what the next one meets.
+interface Now {
+  step: Footer | null;
+  off?: boolean;
+  // What the foot draws with no step: a new one with each refresh.
+  nothing: Footer;
+}
+const caught = { press: (_target: unknown) => {} };
+function Foot({ step, off = false, nothing }: Now) {
+  const panel = SlotPanelSection({
+    children: [
+      createElement(SlotOvertaken, {
+        key: "overtaken",
+        id: "slot-etsy-hero",
+        now: off ? "off" : step ? "composed" : null,
+      }),
+      off
+        ? null
+        : createElement(SlotComposed, {
+            key: "step",
+            ...FRAME,
+            footer: step ?? nothing,
+            productHref: "/products/product-1",
+            mount: null,
+          }),
+    ],
+  });
+  const section = (panel.props as { children: ReactElement }).children;
+  const { onClickCapture } = section.props as {
+    onClickCapture?: (event: unknown) => void;
+  };
+  caught.press = (target) => onClickCapture?.({ target });
+  return panel;
+}
+
+describe("a scene refused from a page gone stale", () => {
+  const STALE =
+    "This frame changed since you opened this page, so nothing was made or charged. See how it is now, then ask again.";
+  let ran: { deps?: readonly unknown[]; undo?: unknown }[] = [];
+  // Every sentence of a refusal that was drawn on the way.
+  let drawn: string[] = [];
+
+  let nothing: Footer = footer();
+  const once = (now: Omit<Now, "nothing">): string => {
+    page.at = 0;
+    page.effects = [];
+    page.deps = [];
+    page.clicks = {};
+    const markup = renderToStaticMarkup(
+      createElement(Foot, { ...now, nothing }),
+    ).replaceAll("&#x27;", "'");
+    const words = [
+      said(markup, "slot-etsy-hero-overtaken"),
+      now.off ? "" : said(markup, `${ID}-alert`),
+    ].filter(Boolean);
+    drawn.push(...words);
+    return words.join(" | ");
+  };
+  const show = (now: Omit<Now, "nothing">): string => {
+    for (let turn = 0; turn < 10; turn++) {
+      const before = [...page.slots];
+      const words = once(now);
+      ran = page.effects.map((run, i) => {
+        const last = ran[i];
+        const deps = page.deps[i];
+        if (last?.deps && deps?.every((d, k) => Object.is(d, last.deps?.[k]))) {
+          return last;
+        }
+        if (typeof last?.undo === "function") last.undo();
+        return { deps, undo: run() };
+      });
+      const same =
+        before.length === page.slots.length &&
+        before.every((s, i) => Object.is(s, page.slots[i]));
+      if (same) return words;
+    }
+    throw new Error("the foot never settles");
+  };
+  const refresh = (now: Omit<Now, "nothing">) => {
+    nothing = footer();
+    return show(now.step ? { ...now, step: { ...now.step } } : now);
+  };
+  // "Make this scene" pressed on the old page, and refused.
+  const refused = async (answer: unknown = { error: STALE, stale: true }) => {
+    page.panel = "shared";
+    page.answer = answer;
+    expect(show({ step: MAKE })).toBe("");
+    page.clicks[`${ID}-make`]?.();
+    await Promise.all(page.asked);
+    // Before the page is brought up to date: beside its button, once.
+    return show({ step: MAKE });
+  };
+  const KEPT = composedFrame({ state: "found", take: "approved" }).footer;
+  const button = { closest: () => ({}) };
+  const plain = { closest: () => null };
+
+  beforeEach(() => {
+    ran = [];
+    drawn = [];
+    nothing = footer();
+  });
+
+  it.each([
+    ["turned to Generated", null],
+    ["approved", KEPT],
+  ] as const)(
+    "in another tab the frame was %s: the foot says why nothing was made, and keeps saying it until the maker's next action",
+    async (_, step) => {
+      expect(await refused()).toBe(STALE);
+      for (let i = 0; i < 3; i++) expect(refresh({ step })).toBe(STALE);
+      // No other sentence was ever there.
+      expect(new Set(drawn)).toEqual(new Set([STALE]));
+      caught.press(plain);
+      expect(show({ step })).toBe(STALE);
+      caught.press(button);
+      expect(show({ step })).toBe("");
+      expect(refresh({ step: MAKE })).toBe("");
+    },
+  );
+
+  it("where the frame still has a step it is said beside it, and approving later does not bring it back", async () => {
+    expect(await refused()).toBe(STALE);
+    const next = footOf({ state: "found" });
+    expect(refresh({ step: next })).toBe(STALE);
+    expect(refresh({ step: KEPT })).toBe("");
+    expect(refresh({ step: KEPT })).toBe("");
+    expect(refresh({ step: null })).toBe("");
+  });
+
+  it("a step that comes back, or the frame switched off, ends it", async () => {
+    for (const next of [{ step: AGAIN }, { step: null, off: true }]) {
+      page.slots = [];
+      ran = [];
+      expect(await refused()).toBe(STALE);
+      expect(refresh({ step: null })).toBe(STALE);
+      expect(refresh(next)).toBe("");
+      expect(refresh({ step: null })).toBe("");
+    }
+  });
+
+  it("any other refusal goes with its step", async () => {
+    expect(await refused({ error: CUTOUTS_FULL })).toBe(CUTOUTS_FULL);
+    expect(refresh({ step: null })).toBe("");
+  });
+
+  it("a take refused by a dial turned to Composed is still said over its step", () => {
+    page.panel = "shared";
+    expect(show({ step: null })).toBe("");
+    // As the take's button leaves it, before and after the board catches up.
+    page.slots[1] = true;
+    expect(show({ step: null })).toBe("");
+    const TAKE = "This frame is set to Composed now, so no take was made.";
+    for (let i = 0; i < 2; i++) expect(refresh({ step: MAKE })).toBe(TAKE);
+    caught.press(button);
+    expect(show({ step: MAKE })).toBe(TAKE);
+    expect(refresh({ step: null })).toBe("");
+    expect(refresh({ step: MAKE })).toBe("");
   });
 });

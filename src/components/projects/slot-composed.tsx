@@ -52,22 +52,23 @@ const OVERTAKEN = {
 
 // A take, or a composed frame's scene, was refused because its frame changed
 // under the page: once the board catches up its button is gone, so the foot
-// says it, from what the frame is now. In the page, empty, on every scene, so
-// it is announced.
+// says it, a take's from what the frame is now. In the page, empty, on every
+// scene, so it is announced.
 export function SlotOvertaken({
   id,
   now,
 }: {
   id: string;
-  // Null while the model draws the frame's takes: a take's refusal is still
-  // beside its button, and a scene's has none any more.
+  // Null while the model still draws the frame's takes.
   now: keyof typeof OVERTAKEN | null;
 }) {
   const panel = useSlotPanel();
   const ref = useRef<HTMLDivElement>(null);
-  const turned = panel?.overtaken === "scene" ? SETTING_STALE : null;
-  const said = panel?.overtaken ? (now ? OVERTAKEN[now] : turned) : null;
-  const setOvertaken = panel?.setOvertaken;
+  const { overtaken = false, setOvertaken } = panel ?? {};
+  // Switched off, the frame says so itself.
+  const scene = overtaken === "scene" && now !== "off" ? SETTING_STALE : null;
+  const take = overtaken === true && now ? OVERTAKEN[now] : null;
+  const said = scene ?? take;
   useEffect(() => {
     if (!said) return;
     keepFocus(ref.current);
@@ -121,6 +122,21 @@ export function SlotComposed({
   const busy = pending || doing;
   const { action, price, approve } = footer;
   const empty = footer.lines.length === 0;
+  const { overtaken, setOvertaken } = panel ?? {};
+  // A scene was refused because the page was stale. The answer comes first,
+  // then the page brought up to date, whose foot is a new one: with no step
+  // left to say it beside, the refusal moves to SlotOvertaken. Beside a step
+  // it stays an ordinary one, and goes with it.
+  const stale = useRef(false);
+  useEffect(() => {
+    if (!stale.current) return;
+    stale.current = false;
+    if (footer.lines.length === 0) setOvertaken?.("scene");
+  }, [footer, setOvertaken]);
+  // A step on show again starts with nothing to say.
+  useEffect(() => {
+    if (!empty && overtaken === "scene") setOvertaken?.(false);
+  }, [empty, overtaken, setOvertaken]);
   // A failure is said in the alert, whole, and nowhere else; the rest in the
   // status. Both are in the page before either has words.
   const said = footer.failed ? [] : footer.lines;
@@ -163,7 +179,7 @@ export function SlotComposed({
       const result = await ask();
       setDoing(false);
       setError(result && "error" in result ? result.error : null);
-      if (result && "planChanged" in result) panel?.setOvertaken("scene");
+      stale.current = result !== null && "stale" in result;
       keepFocus(statusRef.current);
     });
   };

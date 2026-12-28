@@ -84,15 +84,15 @@ describe("makeSettingAction", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("a page gone stale is brought up to date with its refusal, and told when the dial was turned", async () => {
+  it("a page gone stale is brought up to date with its refusal, and told so", async () => {
     const words = "This frame changed.";
-    for (const [reason, answer] of [
-      ["setting-ended", { error: words }],
-      ["dial-turned", { error: words, planChanged: true }],
-    ] as const) {
+    for (const reason of ["setting-ended", "dial-turned"] as const) {
       refresh.mockClear();
       enqueueSetting.mockRejectedValueOnce(new QueueRefusal(reason, words));
-      expect(await makeSettingAction(ask)).toEqual(answer);
+      expect(await makeSettingAction(ask)).toEqual({
+        error: words,
+        stale: true,
+      });
       expect(refresh, reason).toHaveBeenCalledOnce();
     }
   });
