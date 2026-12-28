@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { isMarkerPixel, NOISE_FLOOR } from "@/domain/marker-pixels";
 import {
   composeMount,
+  growFringe,
   growMask,
   lightGain,
   MountTimeout,
@@ -401,6 +402,37 @@ describe("composeMount", () => {
     expect(result.magentaPx).toBeGreaterThanOrEqual(40 * 30 * 0.8);
   });
 
+  it("marker pixels left unfilled are counted though their colour is too blended for the marker's own test", () => {
+    const faded: Rgb = [188, 120, 150];
+    expect(isMarkerPixel(...faded)).toBe(false);
+    const c = copyOf(base);
+    paint(c, { ...MARKER, h: 10 }, faded);
+    const result = compose({
+      canvas: c,
+      product: plate(165, 80),
+      place: { x: 118, y: 140 },
+    });
+    // 10 px (10.4 %) uncovered above: too deep to fill.
+    expect(result.magentaPx).toBeGreaterThanOrEqual(10 * 160);
+  });
+
+  it("where two edges reach a pixel, it is filled from the nearer", () => {
+    // Blue to the right of the marker, green below it.
+    const c = copyOf(base);
+    paint(c, { x: 280, y: 0, w: 120, h: H }, [90, 110, 200]);
+    paint(c, { x: 0, y: 226, w: 280, h: 134 }, [90, 180, 110]);
+    compose({
+      canvas: c,
+      product: plate(150, 92),
+      place: { x: 122, y: 129 },
+    });
+    // 8 px bare at the right, 5 at the bottom.
+    const [, g1, b1] = at(c, 273, 224);
+    expect(g1).toBeGreaterThan(b1);
+    const [, g2, b2] = at(c, 278, 222);
+    expect(b2).toBeGreaterThan(g2);
+  });
+
   it("a pink product's own pixels are never counted", () => {
     const pink = plate(PLATE.w, PLATE.h, { colour: () => [230, 30, 200] });
     expect(isMarkerPixel(230, 30, 200)).toBe(true);
@@ -519,5 +551,192 @@ describe("growMask", () => {
     const before = mask.slice();
     growMask(grey, mask, 4);
     expect(mask).toEqual(before);
+  });
+});
+
+describe("growFringe", () => {
+  const RASPBERRY: Rgb = [168, 22, 68];
+  const WOOD: Rgb = [120, 72, 46];
+  const mix = (a: Rgb, b: Rgb, t: number): Rgb =>
+    [0, 1, 2].map((k) => Math.round(a[k] * t + b[k] * (1 - t))) as Rgb;
+  const BOX = { x: 40, y: 40, w: 60, h: 40 };
+
+  // A marker whose edge fades into the surface over `soft` px on every side.
+  function softMarker(surface: Rgb, soft: number): Canvas {
+    const c = canvasOf(140, 120, surface);
+    for (let d = soft; d >= 1; d--) {
+      paint(
+        c,
+        { x: BOX.x - d, y: BOX.y - d, w: BOX.w + 2 * d, h: BOX.h + 2 * d },
+        mix(RASPBERRY, surface, 1 - d / (soft + 1)),
+      );
+    }
+    paint(c, BOX, RASPBERRY);
+    return c;
+  }
+
+  it("takes in the marker's blended edge on a pale wall and on dark wood, and stops at the clean surface", () => {
+    for (const surface of [WALL, WOOD]) {
+      const c = softMarker(surface, 5);
+      const mask = maskOf(140, 120, [BOX]);
+      growFringe(c, mask, 10);
+      for (const [dx, dy] of [
+        [-4, 20],
+        [63, 20],
+        [30, -4],
+        [30, 43],
+      ]) {
+        expect(mask[(BOX.y + dy) * 140 + BOX.x + dx]).toBe(255);
+      }
+      // One pixel past the last tinted one at most.
+      for (const [dx, dy] of [
+        [-8, 20],
+        [67, 20],
+        [30, -8],
+        [30, 47],
+      ]) {
+        expect(mask[(BOX.y + dy) * 140 + BOX.x + dx]).toBe(0);
+      }
+    }
+  });
+
+  it("takes in a pale pink highlight on brown and a crimson shade", () => {
+    for (const [surface, edge] of [
+      [
+        [104, 59, 28],
+        [241, 142, 153],
+      ],
+      [
+        [98, 44, 23],
+        [134, 9, 39],
+      ],
+    ] as [Rgb, Rgb][]) {
+      const c = canvasOf(140, 120, surface);
+      paint(c, { x: 37, y: 37, w: 66, h: 46 }, edge);
+      paint(c, BOX, RASPBERRY);
+      const mask = maskOf(140, 120, [BOX]);
+      growFringe(c, mask, 10);
+      expect(mask[60 * 140 + 37]).toBe(255);
+      expect(mask[82 * 140 + 70]).toBe(255);
+    }
+  });
+
+  it("reaches the tinted rim past a white glint, along a rounded corner too", () => {
+    const c = canvasOf(140, 120, [120, 72, 46]);
+    const disc = (r: number, colour: Rgb) => {
+      for (let y = 0; y < 120; y++) {
+        for (let x = 0; x < 140; x++) {
+          if (Math.hypot(x - 70, y - 60) <= r)
+            c.rgb.set(colour, (y * 140 + x) * 3);
+        }
+      }
+    };
+    disc(30, [137, 86, 96]);
+    disc(28, [241, 209, 214]);
+    disc(26, RASPBERRY);
+    const mask = new Uint8Array(140 * 120);
+    for (let i = 0; i < mask.length; i++) {
+      if (c.rgb[3 * i] === RASPBERRY[0]) mask[i] = 255;
+    }
+    growFringe(c, mask, 10);
+    for (let i = 0; i < mask.length; i++) {
+      if (c.rgb[3 * i] !== 120) expect(mask[i]).toBe(255);
+    }
+  });
+
+  it("closes a speck inside the marker, and leaves a bar in front of it", () => {
+    const c = canvasOf(140, 120, WALL);
+    paint(c, BOX, RASPBERRY);
+    const speck = { x: 60, y: 50, w: 2, h: 2 };
+    const bar = { x: 80, y: 40, w: 8, h: 40 };
+    paint(c, speck, [235, 150, 175]);
+    paint(c, bar, [60, 60, 60]);
+    const mask = maskOf(140, 120, [BOX]);
+    for (const b of [speck, bar]) {
+      for (let y = b.y; y < b.y + b.h; y++) {
+        for (let x = b.x; x < b.x + b.w; x++) mask[y * 140 + x] = 0;
+      }
+    }
+    growFringe(c, mask, 10);
+    expect(mask[50 * 140 + 60]).toBe(255);
+    expect(mask[51 * 140 + 61]).toBe(255);
+    expect(mask[60 * 140 + 84]).toBe(0);
+  });
+
+  it("takes one pixel and no more of the marker's grey shadow, a red object touching it and a clean surface", () => {
+    const onePast = maskOf(140, 120, [
+      { x: BOX.x - 1, y: BOX.y - 1, w: BOX.w + 2, h: BOX.h + 2 },
+    ]);
+    for (const beside of [
+      mix(WALL, [0, 0, 0], 0.55),
+      [170, 40, 30] as Rgb,
+      WALL,
+    ]) {
+      const c = canvasOf(140, 120, WALL);
+      paint(c, { x: 0, y: BOX.y + BOX.h, w: 140, h: 40 }, beside);
+      paint(c, BOX, RASPBERRY);
+      const mask = maskOf(140, 120, [BOX]);
+      growFringe(c, mask, 10);
+      expect(mask).toEqual(onePast);
+    }
+    // A shadow that ends within reach is still the wall's own colour.
+    const c = canvasOf(140, 120, WALL);
+    paint(
+      c,
+      { x: BOX.x, y: BOX.y + BOX.h, w: BOX.w, h: 5 },
+      mix(WALL, [0, 0, 0], 0.55),
+    );
+    paint(c, BOX, RASPBERRY);
+    const mask = maskOf(140, 120, [BOX]);
+    growFringe(c, mask, 10);
+    expect(mask).toEqual(onePast);
+  });
+
+  it("by the canvas's edge too, the tinted rim is taken; an empty mask is no trouble", () => {
+    const c = canvasOf(140, 120, WALL);
+    const near = { x: 8, y: 40, w: 60, h: 40 };
+    paint(c, { x: 6, y: 38, w: 64, h: 44 }, mix(RASPBERRY, WALL, 0.4));
+    paint(c, near, RASPBERRY);
+    const mask = maskOf(140, 120, [near]);
+    growFringe(c, mask, 10);
+    expect(mask[60 * 140 + 6]).toBe(255);
+    expect(mask[60 * 140 + 4]).toBe(0);
+    const empty = new Uint8Array(140 * 120);
+    growFringe(c, empty, 10);
+    expect(empty.every((v) => v === 0)).toBe(true);
+  });
+
+  it("on mahogany, burgundy, purple or pink it takes one pixel of the surface and no more", () => {
+    for (const surface of [
+      [62, 22, 27],
+      [120, 30, 50],
+      [110, 50, 190],
+      [225, 160, 180],
+    ] as Rgb[]) {
+      const c = canvasOf(140, 120, surface);
+      paint(c, BOX, RASPBERRY);
+      const mask = maskOf(140, 120, [BOX]);
+      growFringe(c, mask, 10);
+      expect(mask[60 * 140 + BOX.x - 1]).toBe(255);
+      expect(mask[60 * 140 + BOX.x - 2]).toBe(0);
+    }
+  });
+
+  it("leaves a wire, a twig and a copper thread 3 px wide in front of the marker", () => {
+    for (const thing of [
+      [40, 40, 40],
+      [90, 55, 40],
+      [170, 105, 70],
+    ] as Rgb[]) {
+      const c = canvasOf(140, 120, WALL);
+      paint(c, BOX, RASPBERRY);
+      paint(c, { x: 70, y: 30, w: 3, h: 60 }, thing);
+      const mask = maskOf(140, 120, [
+        { x: 40, y: 40, w: 30, h: 40 },
+        { x: 73, y: 40, w: 27, h: 40 },
+      ]);
+      growFringe(c, mask, 10);
+      for (const x of [70, 71, 72]) expect(mask[60 * 140 + x]).toBe(0);
+    }
   });
 });

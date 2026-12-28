@@ -7,7 +7,7 @@ import { Unit } from "@/domain/product";
 import type { PixelRect } from "@/domain/qc-pixels";
 import type { SceneMarker } from "@/domain/scene-marker";
 
-export const COMPOSER_ID = "mount-1";
+export const COMPOSER_ID = "mount-2";
 // The product overhangs the marker a little, so the marker's edge is covered
 // and its own shadow still shows around the product.
 export const OVERHANG = 1.03;

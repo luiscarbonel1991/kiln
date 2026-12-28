@@ -239,6 +239,67 @@ describe.skipIf(!hasMagick)("a mount, end to end", { timeout: 60_000 }, () => {
     expect(magenta).toBe(0);
   });
 
+  // A 1600 x 2000 wall with a 160 x 96 marker, its rim fading over 4 px.
+  const softWall = () => {
+    const [w, h] = [1600, 2000];
+    const rgb = new Uint8Array(w * h * 3);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const out = Math.max(720 - x, x - 879, 950 - y, y - 1045, 0);
+        const t = Math.max(0, 1 - out / 5);
+        const at = (y * w + x) * 3;
+        for (const [k, [m, s]] of [
+          [168, 196],
+          [22, 190],
+          [68, 182],
+        ].entries()) {
+          rgb[at + k] = Math.round(m * t + s * (1 - t));
+        }
+      }
+    }
+    return rgbPng(rgb, w, h);
+  };
+  const onSoftWall = async (dx: number) => {
+    const setting = await softWall();
+    const { marker, maskPng: markerMask } = markedSetting(
+      setting,
+      askedOf(5, 3),
+      "https://stub.local/masks/soft.png",
+    );
+    const { photo, mask } = plate();
+    return composeOnSetting({
+      setting,
+      markerMask,
+      photo,
+      cutoutMask: mask,
+      marker,
+      canvas: CANVAS,
+      choices: { ...FIRST_CHOICES, nudge: { dx, dy: 0, size: 0 } },
+    });
+  };
+
+  it("a marker whose rim fades into the wall leaves no tint around the product", async () => {
+    const out = await onSoftWall(0);
+    expect(out.residual.magentaPx).toBe(0);
+    expect(out.warnings).not.toContain("magenta-shows");
+    const rgb = rgbOf(out.png);
+    let tinted = 0;
+    for (let i = 0; i < CANVAS.width * CANVAS.height; i++) {
+      const [r, g, b] = [rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]];
+      if (b - g > 4 && r - g > 10) tinted++;
+    }
+    expect(tinted).toBe(0);
+  });
+
+  it("a thin strip of marker along one side is said, though it is a sliver of the picture", async () => {
+    const out = await onSoftWall(0.09);
+    expect(out.residual.magentaPx).toBeGreaterThan(500);
+    expect(out.residual.magentaPx).toBeLessThan(
+      0.0005 * CANVAS.width * CANVAS.height,
+    );
+    expect(out.warnings).toContain("magenta-shows");
+  });
+
   it("the committed wall and desk settings each give a light gain of 1 +/- 0.02 per channel", async () => {
     const { marker, maskPng: markerMask } = wall();
     const { photo, mask } = plate();

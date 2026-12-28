@@ -94,6 +94,97 @@ export function growMask(
   }
 }
 
+// How much of the marker's tint a pixel must carry to be its blended edge.
+const FRINGE_SHARE = 0.1;
+// A pinkish gap in the mask this narrow is a speck of the marker its colour
+// test missed, not something in front of it.
+const SPECK_PX = 3;
+// Magenta is green missing: 0 for a grey, 0.5 for the pure marker, whatever
+// the light. A shadow, which only darkens its surface, leaves it unchanged.
+const pinkness = (r: number, g: number, b: number): number =>
+  ((r + b) / 2 - g) / Math.max(1, r + g + b);
+
+// The marker's blended edge taken into its mask, in place. An image model
+// fades the marker into the surface over a few pixels, too mixed for
+// isMarkerPixel. From each edge of the mask, up to `reach` px outward are
+// taken as far as the last one pinker than the clean surface past that reach
+// (a white glint on the marker's rim can lie between), and one more, which
+// the resample always blends.
+export function growFringe(
+  canvas: RgbImage,
+  mask: Uint8Array,
+  reach: number,
+): void {
+  const { width, height, rgb } = canvas;
+  const extent = maskExtent(mask, width, height);
+  if (!extent) return;
+  const { x0, y0, x1, y1 } = extent;
+  const pinkAt = (i: number) =>
+    pinkness(rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]);
+  let sum = 0;
+  let count = 0;
+  for (let y = y0; y <= y1; y++) {
+    for (let i = y * width + x0; i <= y * width + x1; i++) {
+      if (mask[i] === 0) continue;
+      sum += pinkAt(i);
+      count++;
+    }
+  }
+  const marker = sum / count;
+  const fringe: number[] = [];
+  const walk = (i: number, x: number, y: number, dx: number, dy: number) => {
+    // By the canvas's edge the surface is read from what there is.
+    const room = Math.min(
+      reach + 3,
+      dx === 0 ? reach + 3 : dx > 0 ? width - 1 - x : x,
+      dy === 0 ? reach + 3 : dy > 0 ? height - 1 - y : y,
+    );
+    const step = dy * width + dx;
+    if (room < 1 || mask[i + step] !== 0) return;
+    // Past a speck, or a thin thing in front, lies the marker again.
+    for (let d = 2; d <= room; d++) {
+      if (mask[i + d * step] === 0) continue;
+      for (let s = 1; s < d && d <= SPECK_PX + 1; s++) {
+        const j = i + s * step;
+        // Brown and copper lean pink too, but with less blue than green.
+        if (
+          pinkAt(j) >= FRINGE_SHARE * marker &&
+          rgb[3 * j + 2] > rgb[3 * j + 1]
+        ) {
+          fringe.push(j);
+        }
+      }
+      return;
+    }
+    let clean = 0;
+    for (const past of [1, 2, 3]) {
+      clean += pinkAt(i + Math.min(room, reach + past) * step) / 3;
+    }
+    const least = clean + FRINGE_SHARE * (marker - clean);
+    let last = 0;
+    for (let d = 1; d <= Math.min(reach, room); d++) {
+      if (pinkAt(i + d * step) >= least) last = d;
+    }
+    for (let d = 1; d <= Math.min(reach, room, last + 1); d++) {
+      fringe.push(i + d * step);
+    }
+  };
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const i = y * width + x;
+      if (mask[i] === 0) continue;
+      // Slantwise too: along a rounded corner the straight ways stay in the
+      // blended edge.
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx !== 0 || dy !== 0) walk(i, x, y, dx, dy);
+        }
+      }
+    }
+  }
+  for (const j of fringe) mask[j] = 255;
+}
+
 export interface Corners {
   tl: Point;
   tr: Point;
@@ -319,23 +410,17 @@ export function composeMount(input: ComposeInput): {
     alphaAt(x, y) < 128;
   const filled = new Uint8Array(hasMarker ? W * H : 0);
   let filledPx = 0;
-  const setFrom = (x: number, y: number, sx: number, sy: number) => {
-    const i = y * W + x;
-    if (filled[i]) return;
-    const cx = clamp(sx, 0, W - 1);
-    const cy = clamp(sy, 0, H - 1);
-    const j = (cy * W + cx) * 3;
-    px[i * 3] = px[j];
-    px[i * 3 + 1] = px[j + 1];
-    px[i * 3 + 2] = px[j + 2];
-    filled[i] = 1;
-    filledPx++;
-  };
+  const bare = (x: number, y: number) => uncovered(x, y) && !filled[y * W + x];
 
   if (hasMarker) {
     // Bands along the marker's edges: a run of uncovered marker pixels that
     // starts at the marker's edge and is no deeper than the band, filled by
-    // reflecting the setting just outside that edge.
+    // reflecting the setting just outside that edge; a pixel two edges reach
+    // is filled from the nearer. A corner is deep both ways until the bands
+    // beside it are filled, so the edges are walked again while they fill.
+    const bw = mx1 - mx0 + 1;
+    const depth = new Uint16Array(bw * (my1 - my0 + 1));
+    const source = new Int32Array(depth.length);
     const band = (
       x0: number,
       y0: number,
@@ -343,7 +428,7 @@ export function composeMount(input: ComposeInput): {
       dy: number,
       limit: number,
     ) => {
-      if (!uncovered(x0, y0)) return;
+      if (!bare(x0, y0)) return;
       const ox0 = x0 - dx;
       const oy0 = y0 - dy;
       if (
@@ -356,7 +441,7 @@ export function composeMount(input: ComposeInput): {
         return;
       }
       let n = 0;
-      while (uncovered(x0 + n * dx, y0 + n * dy)) n++;
+      while (n <= limit && bare(x0 + n * dx, y0 + n * dy)) n++;
       if (n > limit) return;
       for (let k = 0; k < n; k++) {
         let sx = ox0 - k * dx;
@@ -367,17 +452,32 @@ export function composeMount(input: ComposeInput): {
           sx = ox0;
           sy = oy0;
         }
-        setFrom(x0 + k * dx, y0 + k * dy, sx, sy);
+        const b = (y0 + k * dy - my0) * bw + (x0 + k * dx - mx0);
+        if (depth[b] !== 0 && depth[b] <= k + 1) continue;
+        depth[b] = k + 1;
+        source[b] = clamp(sy, 0, H - 1) * W + clamp(sx, 0, W - 1);
       }
     };
-    for (let y = my0; y <= my1; y++) {
-      check?.();
-      for (let x = mx0; x <= mx1; x++) {
-        if (mask[y * W + x] === 0) continue;
-        band(x, y, 0, 1, bandV);
-        band(x, y, 0, -1, bandV);
-        band(x, y, 1, 0, bandH);
-        band(x, y, -1, 0, bandH);
+    for (let round = 0, before = -1; round < 4 && filledPx > before; round++) {
+      before = filledPx;
+      for (let y = my0; y <= my1; y++) {
+        check?.();
+        for (let x = mx0; x <= mx1; x++) {
+          if (!bare(x, y)) continue;
+          band(x, y, 0, 1, bandV);
+          band(x, y, 0, -1, bandV);
+          band(x, y, 1, 0, bandH);
+          band(x, y, -1, 0, bandH);
+        }
+      }
+      for (let b = 0; b < depth.length; b++) {
+        if (depth[b] === 0) continue;
+        depth[b] = 0;
+        const i = (my0 + Math.floor(b / bw)) * W + mx0 + (b % bw);
+        const j = source[b];
+        px.copyWithin(i * 3, j * 3, j * 3 + 3);
+        filled[i] = 1;
+        filledPx++;
       }
     }
 
@@ -496,8 +596,8 @@ export function composeMount(input: ComposeInput): {
     }
   }
 
-  // Marker pixels still marker-coloured where the product does not cover
-  // them; the product's own pixels are never counted.
+  // Marker pixels the product does not cover that nothing filled, or that were
+  // filled with the marker's colour; the product's own are never counted.
   let magentaPx = 0;
   if (hasMarker) {
     for (let y = my0; y <= my1; y++) {
@@ -505,7 +605,10 @@ export function composeMount(input: ComposeInput): {
       for (let x = mx0; x <= mx1; x++) {
         const i = y * W + x;
         if (mask[i] === 0 || alphaAt(x, y) >= 128) continue;
-        if (isMarkerPixel(px[3 * i], px[3 * i + 1], px[3 * i + 2])) {
+        if (
+          !filled[i] ||
+          isMarkerPixel(px[3 * i], px[3 * i + 1], px[3 * i + 2])
+        ) {
           magentaPx++;
         }
       }

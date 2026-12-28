@@ -1,4 +1,3 @@
-import { NOISE_FLOOR } from "@/domain/marker-pixels";
 import {
   type MountChoices,
   type MountWarning,
@@ -9,6 +8,7 @@ import {
 import {
   type Corners,
   composeMount,
+  growFringe,
   growMask,
   lightGain,
   MountTimeout,
@@ -32,6 +32,12 @@ const SHADOW_SHARE = 0.02;
 const SHADOW_RADIUS = { min: 3, max: 24 } as const;
 // Marker-coloured pixels a resample leaves just outside the carried mask.
 const MASK_GROW_PX = 4;
+// How far the marker's blended edge may reach past that, of the canvas's
+// shorter side (10 px at 2000): 7 px measured on a generated setting.
+const FRINGE_SHARE_OF_SIDE = 0.005;
+// Marker left showing is said from this share of the product's outline, a
+// pixel thick: a thin line along one side is already seen.
+const SHOWS_FROM_OUTLINE = 0.25;
 
 export interface ComposedMount {
   png: Uint8Array;
@@ -111,6 +117,11 @@ export async function composeOnSetting(
     const { width, height } = canvas;
     const image = { width, height, rgb: scene.rgb };
     growMask(image, scene.mask, MASK_GROW_PX);
+    growFringe(
+      image,
+      scene.mask,
+      Math.max(4, Math.round(FRINGE_SHARE_OF_SIDE * Math.min(width, height))),
+    );
     const gain: [number, number, number] =
       choices.light === "photo" ? [1, 1, 1] : lightGain(image, scene.mask);
     const scale = placement.canvasScale;
@@ -155,7 +166,8 @@ export async function composeOnSetting(
       deadline,
       now,
     });
-    const floor = Math.max(64, NOISE_FLOOR * width * height);
+    const { w, h } = placement.productPx;
+    const floor = Math.max(64, SHOWS_FROM_OUTLINE * 2 * (w + h));
     const warnings = mountWarnings({
       marker,
       placement,
