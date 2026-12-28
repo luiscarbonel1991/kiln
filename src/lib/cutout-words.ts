@@ -60,6 +60,8 @@ const REASONS: Record<CutoutReason, string> = {
 // The reasons trying the same photo again cannot help: the way out is in
 // the sentence, and no retry is offered.
 const NO_RETRY: ReadonlySet<string> = new Set<CutoutReason>(["photo"]);
+export const cutoutRetries = (reason: string | null): boolean =>
+  reason === null || !NO_RETRY.has(reason);
 
 // The models this Kiln can name, by the segmenter id a row records. One
 // it has no name for is not named.
@@ -116,9 +118,12 @@ export const CUTOUTS_FULL =
 // to be cut out before the page can show it.
 export const MASK_LOADING = "Loading the cut-out…";
 
+// Beside the first cut-out, on a Kiln that has not fetched its model yet.
+export const CUTOUT_FETCHES =
+  "The first one fetches Kiln's cut-out model once (224 MB).";
+
 // What comes before a mount, on the board and in the mount's own refusal.
-export const CUT_OUT_FIRST =
-  "Cut out your product's photo first, on its page; it is free.";
+export const CUT_OUT_FIRST = "Cut out your product's photo first; it is free.";
 export const CUTOUTS_OFF =
   "Cut-outs are off on this Kiln. Ask whoever runs it to turn them on.";
 
@@ -150,10 +155,9 @@ export function cutoutPanel(view: CutoutView): CutoutPanelWords {
       return {
         ...still,
         sentence: `Kiln could not cut out this photo: ${failureWords(view.reason)}`,
-        button:
-          view.reason !== null && NO_RETRY.has(view.reason)
-            ? null
-            : { label: "Try again", testId: "cutout-retry" },
+        button: cutoutRetries(view.reason)
+          ? { label: "Try again", testId: "cutout-retry" }
+          : null,
       };
     default:
       return {
@@ -161,9 +165,7 @@ export function cutoutPanel(view: CutoutView): CutoutPanelWords {
         sentence:
           "Separate the product from its background, free, on this Kiln. Your photo stays as it is.",
         note:
-          view.segmenter === FAKE || view.modelReady
-            ? null
-            : "The first one fetches Kiln's cut-out model once (224 MB).",
+          view.segmenter === FAKE || view.modelReady ? null : CUTOUT_FETCHES,
         button: START,
       };
   }

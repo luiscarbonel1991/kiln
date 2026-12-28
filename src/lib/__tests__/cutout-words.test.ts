@@ -1,6 +1,11 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { CUTOUT_REASONS } from "@/lib/cutout-reasons";
-import { type CutoutView, cutoutPanel, failureWords } from "@/lib/cutout-words";
+import {
+  CUT_OUT_FIRST,
+  type CutoutView,
+  cutoutPanel,
+  failureWords,
+} from "@/lib/cutout-words";
 
 // What the cut-out panel says in each state, word for word. Owner and member
 // are handed the same view, so there is one column of cases.
@@ -144,6 +149,12 @@ describe("the cut-out panel's words", () => {
     expect(full[0]).toMatch(/cut-outs?/i);
     expect(full[0]).toMatch(/[.!]$/);
     expect(full[0]).not.toMatch(/refused|error|limit exceeded|null|undefined/i);
+  });
+
+  it("what comes before a mount sends nobody to another page: the frame asks for it too", () => {
+    expect(CUT_OUT_FIRST).toBe(
+      "Cut out your product's photo first; it is free.",
+    );
   });
 
   it("done by a model this Kiln has no name for: no model is named", () => {

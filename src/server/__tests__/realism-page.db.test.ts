@@ -4,7 +4,12 @@ import type { Prisma } from "@prisma/client";
 import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { START } from "@/lib/__tests__/fixtures/composed-frame";
+import {
+  CUT_FIRST,
+  CUTTING,
+  NOT_CUT,
+  START,
+} from "@/lib/__tests__/fixtures/composed-frame";
 import {
   cutoutRow,
   mountRecord,
@@ -336,29 +341,23 @@ describe.skipIf(!enabled)(
       const { projectId, product, cutoutId } = await fresh({
         cutout: "queued",
       });
-      const CUTTING =
-        "Your product's photo is being cut out. Come back when it is done.";
       const cutting = await hero(projectId);
-      expect(cutting.step).toEqual(["product"]);
+      expect(cutting.step).toEqual([]);
       expect(cutting.footer).toContain(CUTTING);
       await db.photoCutout.update({
         where: { id: cutoutId as string },
         data: { status: "failed", error: "timeout", finishedAt: new Date() },
       });
       const failed = await hero(projectId);
-      expect(failed.step).toEqual(["product"]);
-      expect(failed.footer).toContain(
-        "Kiln could not cut out your product's photo: it took longer than two minutes. Try again; if it happens again, this Kiln may be short of memory.",
-      );
+      expect([...failed.step].sort()).toEqual(["cutout", "product"]);
+      expect(failed.footer).toContain(NOT_CUT);
       expect(failed.footer).toContain(
         `href="/products/${product.id}?back=${encodeURIComponent(`/projects/${projectId}?destination=etsy&frame=hero`)}#cutout"`,
       );
 
       const never = await hero((await fresh({ cutout: "none" })).projectId);
-      expect(never.step).toEqual(["product"]);
-      expect(never.footer).toContain(
-        "Cut out your product's photo first, on its page; it is free. Then Kiln makes the scene, at a price you see first.",
-      );
+      expect(never.step).toEqual(["cutout"]);
+      expect(never.footer).toContain(CUT_FIRST);
       // Nothing paid anywhere in the panel until it is done.
       for (const { panel } of [cutting, failed, never]) {
         expect(panel).not.toMatch(

@@ -1,7 +1,12 @@
 import type { MountStand } from "@/domain/frame-view";
 import { toMicros } from "@/domain/generation-cost";
 import type { SlotView } from "@/domain/plan";
-import { boardFailureWords, CUT_OUT_FIRST } from "@/lib/cutout-words";
+import {
+  boardFailureWords,
+  CUT_OUT_FIRST,
+  CUTOUT_FETCHES,
+  cutoutRetries,
+} from "@/lib/cutout-words";
 import { IN_PROGRESS, NO_REFERENCE } from "@/lib/frame-words";
 import {
   type FrameCamera,
@@ -35,8 +40,11 @@ const PHOTO_WAYS_OUT =
   "Set this frame to Generated, or add a photo on the product's page.";
 const CUTOUTS_WAY_OUT = "Set this frame to Generated to make it now.";
 const CUT_THEN_MAKE = `${CUT_OUT_FIRST} Then Kiln makes the scene, at a price you see first.`;
+// A found marker has its scene already: only the mount is left.
+const CUT_THEN_MOUNT =
+  "Your setting is ready. Cut out your product's photo; it is free. Then lay it on the scene, free too.";
 const CUTTING =
-  "Your product's photo is being cut out. Come back when it is done.";
+  "Kiln is cutting out your product's photo. This page follows it.";
 const START =
   "Kiln makes the empty scene, then lays your own photo on it. You pay for the scene only.";
 // Of a mounted take, whose own sentence already says "this frame's take".
@@ -47,9 +55,16 @@ const SCENE_REPLACES = "A new scene replaces it.";
 export const SETTING_NO_MODEL =
   "This frame's model cannot make a setting now; pick another under Model.";
 
-// What the step's button does: open the product's page, make the scene or
-// another one (both paid), look for the marker again, or mount.
-export type ComposedAction = "product" | "make" | "again" | "look" | "mount";
+// What the step's button does: open the product's page, cut the photo out,
+// make the scene or another one (both paid), look for the marker again, or
+// mount.
+export type ComposedAction =
+  | "product"
+  | "cutout"
+  | "make"
+  | "again"
+  | "look"
+  | "mount";
 
 export interface ComposedStep {
   lines: string[];
@@ -60,8 +75,10 @@ export interface ComposedStep {
   failed?: boolean;
   // What becomes of the take on show, said after the lines.
   replaces?: string;
-  // The step waits on the photo's cut-out, a place of its own on the
-  // product's page.
+  // What the step's button brings with it the first time.
+  note?: string;
+  // The photo's cut-out failed: the way to the product's page is shown too,
+  // and lands on it.
   cutout?: boolean;
   // The photo is mounted and can be moved, resized or lit again, free.
   adjust?: boolean;
@@ -115,21 +132,20 @@ function cutoutStep(s: ComposedState): Next | null {
     case "off":
       return say(null, CUTOUTS_WAY_OUT);
     case "none":
-      // A found marker has its scene already: only the mount is left.
       return {
         ...say(
-          "product",
-          s.setting === "found" ? CUT_OUT_FIRST : CUT_THEN_MAKE,
+          "cutout",
+          s.setting === "found" && !s.refusal ? CUT_THEN_MOUNT : CUT_THEN_MAKE,
         ),
-        cutout: true,
+        ...(s.cutout.fetchesModel ? { note: CUTOUT_FETCHES } : {}),
       };
     case "queued":
     case "running":
-      return { ...say("product", CUTTING), cutout: true };
+      return say(null, CUTTING);
     case "failed":
       return {
         ...say(
-          "product",
+          cutoutRetries(reason) ? "cutout" : "product",
           `Kiln could not cut out your product's photo: ${boardFailureWords(reason)}`,
         ),
         cutout: true,

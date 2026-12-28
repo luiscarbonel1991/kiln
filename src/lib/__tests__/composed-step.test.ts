@@ -149,7 +149,11 @@ describe("a composed frame's next step", () => {
       );
       expect(foot(given).said).not.toContain(REPLACES);
     }
-    for (const given of [givenOf("the marker was not looked at")]) {
+    for (const given of [
+      givenOf("never cut out, no setting"),
+      givenOf("being cut out"),
+      givenOf("the marker was not looked at"),
+    ]) {
       expect(over(given)).not.toContain(REPLACES);
     }
     // A mounted take is replaced by the next scene, never by itself.

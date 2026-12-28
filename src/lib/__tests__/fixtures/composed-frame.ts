@@ -236,6 +236,10 @@ export const REPLACES = "It replaces this frame's take.";
 // Over a mounted take, whose own sentence already says "this frame's take".
 export const REPLACED = "A new scene replaces it.";
 export const PROMISE = "Kiln lays your photo on it when it lands.";
+export const CUT_FIRST =
+  "Cut out your product's photo first; it is free. Then Kiln makes the scene, at a price you see first.";
+export const CUTTING =
+  "Kiln is cutting out your product's photo. This page follows it.";
 export const START =
   "Kiln makes the empty scene, then lays your own photo on it. You pay for the scene only.";
 export const WAITS =
@@ -246,8 +250,11 @@ export const NOT_LAID =
 export const READY =
   "Your setting is ready. Kiln lays your own photo on it at its real size, matches the light and adds a contact shadow. Free.";
 export const MOUNTED = "Your product is mounted: it is this frame's take now.";
+export const NOT_CUT =
+  "Kiln could not cut out your product's photo: it took longer than two minutes. Try again; if it happens again, this Kiln may be short of memory.";
 export const ANGLE =
   "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right.";
+const CUT = "Cut out my photo";
 const MAKE = "Make this scene";
 const AGAIN = "Make another scene";
 const MOUNT = "Mount my product";
@@ -261,6 +268,17 @@ const row = (
   more: Pick<Row, "fails" | "link"> = {},
 ): Row => ({ name, given, said, offer, button, ...more });
 
+const UNUSABLE: [string, Given][] = [
+  ["no setting", { state: "none" }],
+  ["the setting was canceled", { state: "canceled" }],
+  ["the setting failed", { state: "failed", failure: "It broke." }],
+  ["no marker in the setting", { state: "missing" }],
+  ["more than one marker", { state: "ambiguous" }],
+  ["the marker is cut off", { state: "cut-off" }],
+  ["the marker was not looked at", { state: "unchecked" }],
+  ["the marker cannot take the photo", { state: "found", refusal: "shape" }],
+];
+
 // The cut-out by the setting: one case per row.
 export const ROWS: Row[] = [
   row(
@@ -272,6 +290,40 @@ export const ROWS: Row[] = [
     "cut-outs are off, the setting is ready",
     { cutout: "off", state: "found" },
     "Set this frame to Generated to make it now.",
+  ),
+  ...UNUSABLE.map(([name, given]) =>
+    row(
+      `never cut out, ${name}`,
+      { ...given, cutout: "none" },
+      CUT_FIRST,
+      "cutout",
+      CUT,
+    ),
+  ),
+  row(
+    "never cut out, the setting is ready",
+    { cutout: "none", state: "found" },
+    "Your setting is ready. Cut out your product's photo; it is free. Then lay it on the scene, free too.",
+    "cutout",
+    CUT,
+  ),
+  row("waiting to be cut out", { cutout: "queued" }, CUTTING),
+  row("being cut out", { cutout: "running" }, CUTTING),
+  row(
+    "the cut-out failed",
+    { cutout: "failed", reason: "timeout" },
+    NOT_CUT,
+    "cutout",
+    "Try again",
+    { fails: true, link: true },
+  ),
+  row(
+    "the cut-out failed because of the photo",
+    { cutout: "failed", reason: "photo" },
+    "Kiln could not cut out your product's photo: it cannot open this photo. On the product's page, replace it with a PNG, JPEG or WebP of at most 8000 px on its longer side, and save.",
+    null,
+    null,
+    { fails: true, link: true },
   ),
   row(
     "the setting is queued and asks for its mount",

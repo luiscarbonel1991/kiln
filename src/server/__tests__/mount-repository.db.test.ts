@@ -75,8 +75,7 @@ const FIRST = {
 };
 const FAILED =
   "Kiln could not mount your product this time; nothing was spent. Try again.";
-const NO_CUTOUT =
-  "Cut out your product's photo first, on its page; it is free.";
+const NO_CUTOUT = "Cut out your product's photo first; it is free.";
 const IN_QUEUE =
   "This frame has a take in the queue; mount your product when it lands.";
 const STUDIO_BUSY =

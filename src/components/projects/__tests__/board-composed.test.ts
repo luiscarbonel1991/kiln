@@ -7,8 +7,11 @@ import type { MountWarning } from "@/domain/mount";
 import { planProject } from "@/domain/plan";
 import { Product } from "@/domain/product";
 import {
+  CUT_FIRST,
+  CUTTING,
   type Given,
   MOUNTED as IS_MOUNTED,
+  NOT_CUT,
   REPLACES,
   START,
   settingOf,
@@ -384,10 +387,11 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
   });
 
   it("its footer leads to one step at a time", () => {
-    const at = (setting: Parameters<typeof settingOf>[0], take?: string) =>
+    const at = (setting: Given, take?: string) =>
       step(hero({ setting, ...(take ? { take } : {}) }).footer);
-    expect(at({ cutout: "none" })).toEqual(["product"]);
-    expect(at({ cutout: "running" })).toEqual(["product"]);
+    expect(at({ cutout: "none" })).toEqual(["cutout"]);
+    expect(at({ cutout: "running" })).toEqual([]);
+    expect(at({ cutout: "failed" })).toEqual(["cutout", "product"]);
     expect(at({ cutout: "off" })).toEqual([]);
     expect(at({})).toEqual(["make"]);
     expect(at({ state: "running" })).toEqual([]);
@@ -400,14 +404,14 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     expect(make).toContain("0.12");
   });
 
-  it("the way to the product comes back to the frame, and lands on the cut-out when that is what it needs", () => {
-    for (const cutout of ["none", "queued", "running", "failed"] as const) {
+  it("the way to the product comes back to the frame, and lands on the cut-out when that is what failed", () => {
+    for (const reason of ["timeout", "photo"]) {
       expect(
         tagOf(
-          hero({ setting: { cutout } }).footer,
+          hero({ setting: { cutout: "failed", reason } }).footer,
           "composed-etsy-hero-product",
         ),
-        cutout,
+        reason,
       ).toContain(`href="${PAGE}#cutout"`);
     }
     // A product with no photo needs the form, from its top.
@@ -517,18 +521,12 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     expect(toneOf(failed, "The setting failed.")).toContain("text-fail");
     expect(toneOf(failed, "OpenAI answered 503.")).toContain("text-fail");
     expect(
-      toneOf(
-        hero({ setting: { cutout: "failed" } }).footer,
-        "Kiln could not cut out your product's photo: it took longer than two minutes.",
-      ),
+      toneOf(hero({ setting: { cutout: "failed" } }).footer, NOT_CUT),
     ).toContain("text-fail");
     // What only asks for a step does not.
     expect(toneOf(hero().footer, START)).not.toContain("text-fail");
     expect(
-      toneOf(
-        hero({ setting: { cutout: "none" } }).footer,
-        "Cut out your product's photo first",
-      ),
+      toneOf(hero({ setting: { cutout: "none" } }).footer, CUT_FIRST),
     ).not.toContain("text-fail");
   });
 
@@ -633,25 +631,16 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     }
   });
 
-  it("the setting's panel held before the cut-out says the footer's sentence", () => {
+  it("the setting's panel held before the cut-out says the footer's sentence, and leaves its button to the footer", () => {
+    const plain = (markup: string) =>
+      markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     for (const [cutout, words] of [
-      [
-        "none",
-        "Cut out your product's photo first, on its page; it is free. Then Kiln makes the scene, at a price you see first.",
-      ],
-      [
-        "running",
-        "Your product's photo is being cut out. Come back when it is done.",
-      ],
-      [
-        "failed",
-        "Kiln could not cut out your product's photo: it took longer than two minutes. Try again; if it happens again, this Kiln may be short of memory.",
-      ],
+      ["none", CUT_FIRST],
+      ["running", CUTTING],
+      ["failed", NOT_CUT],
       ["off", "Set this frame to Generated to make it now."],
     ] as const) {
       const { body, footer } = hero({ setting: { cutout } });
-      const plain = (markup: string) =>
-        markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
       expect(plain(footer), cutout).toContain(words);
       expect(plain(body), cutout).toContain(words);
     }

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { cutOutFrameAction } from "@/app/actions/frame-cutout";
 import { mountProductAction } from "@/app/actions/frame-mount";
 import {
   lookAgainSettingAction,
@@ -27,6 +28,7 @@ const PILL = "rounded-pill font-semibold";
 // The step's button, by what it does: its place in the page, its words and
 // what it says while its answer is on its way.
 const RUNS = {
+  cutout: { key: "cutout", label: "Cut out my photo", waits: "Queuing…" },
   make: { key: "make", label: "Make this scene", waits: "Queuing…" },
   again: { key: "make", label: "Make another scene", waits: "Queuing…" },
   look: { key: "look", label: "Look again", waits: "Looking…" },
@@ -120,6 +122,7 @@ export function SlotComposed({
   const run = action && action !== "product" ? RUNS[action] : null;
 
   const ask = () => {
+    if (action === "cutout") return cutOutFrameAction(frame);
     if (action === "look") return lookAgainSettingAction(frame);
     if (action === "mount") {
       return mountProductAction({ ...frame, ...mountRequest(mount) });
@@ -167,6 +170,9 @@ export function SlotComposed({
             {line}
           </p>
         ))}
+        {footer.note ? (
+          <p className={cn(NOTE, "text-on-surface-mid")}>{footer.note}</p>
+        ) : null}
         {footer.warnings?.map((line) => (
           <p key={line} className={cn(NOTE, "text-prov-brand")}>
             {line}
@@ -178,17 +184,6 @@ export function SlotComposed({
         {/* The button shows it; here it is only heard. */}
         {busy && run ? <p className="sr-only">{run.waits}</p> : null}
       </div>
-      {action === "product" ? (
-        <Button
-          asChild
-          size="lg"
-          variant="outline"
-          className={PILL}
-          data-testid={`${id}-product`}
-        >
-          <Link href={productHref}>Open the product</Link>
-        </Button>
-      ) : null}
       {footer.providers ? (
         <Button
           asChild
@@ -227,10 +222,25 @@ export function SlotComposed({
               "border-primary bg-transparent text-primary hover:bg-primary/5 hover:text-primary",
           )}
         >
-          {busy ? run.waits : run.label}
+          {busy
+            ? run.waits
+            : action === "cutout" && footer.failed
+              ? "Try again"
+              : run.label}
           {price ? (
             <PriceRange price={price} className="text-[0.68rem]" />
           ) : null}
+        </Button>
+      ) : null}
+      {action === "product" || footer.cutout ? (
+        <Button
+          asChild
+          size="lg"
+          variant="outline"
+          className={PILL}
+          data-testid={`${id}-product`}
+        >
+          <Link href={productHref}>Open the product</Link>
         </Button>
       ) : null}
       <p

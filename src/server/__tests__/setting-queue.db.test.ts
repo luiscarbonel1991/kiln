@@ -567,8 +567,7 @@ describe.skipIf(!enabled)(
     });
 
     describe("a composed frame's setting waits for the photo's cut-out", () => {
-      const FIRST =
-        "Cut out your product's photo first, on its page; it is free.";
+      const FIRST = "Cut out your product's photo first; it is free.";
       const inUse = { destinationId: "etsy", slotKey: "in-use" };
       const composed = async (studio: Studio = a) => {
         const made = await fresh(studio);
