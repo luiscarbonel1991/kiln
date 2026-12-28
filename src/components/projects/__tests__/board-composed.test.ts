@@ -592,7 +592,7 @@ describe("a frame set to Composed on the board", { timeout: 30_000 }, () => {
     const { footer } = hero({ take: MOUNTED, setting });
     for (const words of [
       "This setting is 1K and your product fills less than a quarter of it; a 2K setting keeps it sharper.",
-      "Magenta shows around your product here. Move it back over the marker, or make another setting.",
+      "Magenta shows around your product here. Move it back over the marker, or make another scene.",
     ]) {
       expect(toneOf(footer, words)).toContain("text-prov-brand");
     }

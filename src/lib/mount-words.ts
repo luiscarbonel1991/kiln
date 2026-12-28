@@ -51,10 +51,6 @@ export const MOUNT_SERVER_BUSY =
   "Kiln is busy mounting other products; try again in a moment.";
 const MOUNT_ANGLE =
   "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right.";
-export const MOUNT_SIZE_CHANGED =
-  "Your product's size changed since this setting was made; make another setting.";
-export const mountShapeWords = (size: string) =>
-  `The marker came out a different shape from your product (${size}), so your product would not fit it. Make another setting.`;
 
 // Where the frame's camera is now: looking down on the product, or not.
 export type FrameCamera = "down" | "level";
@@ -63,7 +59,7 @@ export type FrameCamera = "down" | "level";
 // follows by itself; the setting alone on any other.
 export type SettingButton = "scene" | "setting";
 
-// Why the setting's marker cannot take this photo. A marker can come out at an
+// Why the setting's marker cannot take this photo, ending on that button. A marker can come out at an
 // angle with the camera at eye level: only one that looks down is to change.
 export function mountRefusalWords(
   refusal: "angle" | "shape" | "size",
@@ -71,15 +67,23 @@ export function mountRefusalWords(
   camera?: FrameCamera,
   button: SettingButton = "setting",
 ): string {
-  if (refusal === "angle") {
-    return camera === "down"
-      ? `${MOUNT_ANGLE} Set the camera to eye level, then make another setting.`
-      : `${MOUNT_ANGLE} Make another ${button}.`;
+  switch (refusal) {
+    case "angle":
+      return camera === "down"
+        ? `${MOUNT_ANGLE} Set the camera to eye level, then make another ${button}.`
+        : `${MOUNT_ANGLE} Make another ${button}.`;
+    case "shape":
+      return `The marker came out a different shape from your product (${size}), so your product would not fit it. Make another ${button}.`;
+    case "size":
+      return `Your product's size changed since this setting was made; make another ${button}.`;
   }
-  return refusal === "shape" ? mountShapeWords(size) : MOUNT_SIZE_CHANGED;
 }
 
-function warningWords(warning: MountWarning, size: string): string {
+function warningWords(
+  warning: MountWarning,
+  size: string,
+  button: SettingButton = "setting",
+): string {
   switch (warning) {
     case "cutout-shape":
       return `Your cut-out is not the shape of your product (${size}); check it on the product's page.`;
@@ -88,7 +92,7 @@ function warningWords(warning: MountWarning, size: string): string {
     case "small-at-1k":
       return "This setting is 1K and your product fills less than a quarter of it; a 2K setting keeps it sharper.";
     case "magenta-shows":
-      return "Magenta shows around your product here. Move it back over the marker, or make another setting.";
+      return `Magenta shows around your product here. Move it back over the marker, or make another ${button}.`;
   }
 }
 
@@ -248,7 +252,7 @@ export function mountSection(input: {
           ? choices.front
           : null,
       light: choices.light,
-      warnings: warnings.map((w) => warningWords(w, input.size)),
+      warnings: warnings.map((w) => warningWords(w, input.size, input.button)),
     };
   }
   return {

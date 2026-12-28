@@ -567,7 +567,7 @@ describe.skipIf(!enabled)(
 
     it("a marker seen from an angle: with the camera at eye level it does not say to set it, and after the camera is moved the sentence follows, on the panel, at the foot and to a click", async () => {
       const DOWN =
-        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another setting.";
+        "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Set the camera to eye level, then make another scene.";
       const LEVEL =
         "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right. Make another scene.";
       const { withSlotTuning } = await import("@/domain/plan");

@@ -480,7 +480,7 @@ describe.skipIf(!enabled)(
       const resized = made("instagram.hook");
       expect(resized.step).toEqual(["make"]);
       expect(resized.footer).toContain(
-        "Your product's size changed since this setting was made; make another setting.",
+        "Your product's size changed since this setting was made; make another scene.",
       );
       expect(resized.footer).toContain("Make another scene");
     });

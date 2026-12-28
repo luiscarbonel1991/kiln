@@ -2,7 +2,11 @@ import type { MountWarning } from "@/domain/mount";
 import type { SlotView } from "@/domain/plan";
 import type { SceneMarker } from "@/domain/scene-marker";
 import { composedPanel } from "@/lib/composed-step";
-import { type FrameCamera, mountSection } from "@/lib/mount-words";
+import {
+  type FrameCamera,
+  mountSection,
+  type SettingButton,
+} from "@/lib/mount-words";
 import {
   type FrameSettingView,
   type SettingState,
@@ -74,6 +78,8 @@ export interface Given {
   fetchesModel?: boolean;
   refusal?: "angle" | "shape" | "size" | null;
   camera?: FrameCamera;
+  // The frame's paid button, by how it is made.
+  button?: SettingButton;
   mounted?: boolean;
   take?: "none" | "take" | "approved";
   price?: { typical: number; max: number } | null;
@@ -130,6 +136,7 @@ export function settingOf(given: Given = {}) {
     cutout,
     refusal,
     camera,
+    button: given.button ?? ("scene" as const),
     making,
     frameBusy: false,
     take: given.take ?? "none",
@@ -401,7 +408,7 @@ export const ROWS: Row[] = [
   row(
     "seen from an angle, the camera looking down",
     { state: "found", refusal: "angle", camera: "down" },
-    `${ANGLE} Set the camera to eye level, then make another setting.`,
+    `${ANGLE} Set the camera to eye level, then make another scene.`,
     "pay",
     AGAIN,
   ),
@@ -415,14 +422,14 @@ export const ROWS: Row[] = [
   row(
     "another shape",
     { state: "found", refusal: "shape" },
-    `The marker came out a different shape from your product (${SIZE}), so your product would not fit it. Make another setting.`,
+    `The marker came out a different shape from your product (${SIZE}), so your product would not fit it. Make another scene.`,
     "pay",
     AGAIN,
   ),
   row(
     "the product's size changed",
     { state: "found", refusal: "size" },
-    "Your product's size changed since this setting was made; make another setting.",
+    "Your product's size changed since this setting was made; make another scene.",
     "pay",
     AGAIN,
   ),

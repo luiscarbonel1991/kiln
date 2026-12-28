@@ -604,7 +604,7 @@ describe("the setting's control, as drawn", () => {
       [{ ...found, making: "running" }, ...READY],
       [{ ...found, making: "failed" }, ...READY],
     ] as [Given, string, string[]][]) {
-      const markup = draw(settingOf(given));
+      const markup = draw(settingOf({ ...given, button: "setting" }));
       const name = JSON.stringify(given);
       expect(markup, name).toContain(words);
       expect(controls(markup), name).toEqual(offered);

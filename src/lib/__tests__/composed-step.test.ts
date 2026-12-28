@@ -324,7 +324,7 @@ describe('a composed frame\'s "Empty scene" panel', () => {
     for (const [camera, words] of [
       [
         "down",
-        `${ANGLE} Set the camera to eye level, then make another setting.`,
+        `${ANGLE} Set the camera to eye level, then make another scene.`,
       ],
       ["level", `${ANGLE} Make another scene.`],
     ] as const) {

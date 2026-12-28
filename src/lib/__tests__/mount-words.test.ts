@@ -158,31 +158,34 @@ describe("the mount section's words", () => {
     }
   });
 
-  it("an angle at eye level ends on the button its frame has; no other sentence changes with it", () => {
-    const words: (
+  it("every sentence that sends to the paid button names the one its frame has", () => {
+    const refused = (
       refusal: "angle" | "shape" | "size",
-      size: string,
-      camera?: "down" | "level",
+      camera: "down" | "level",
       button?: "scene" | "setting",
-    ) => string = mountRefusalWords;
-    const angle =
-      "Kiln sees this marker from an angle, and your photo was taken from the front, so it would not sit right.";
-    expect(words("angle", "5 x 3 in", "level", "scene")).toBe(
-      `${angle} Make another scene.`,
-    );
-    for (const button of [undefined, "setting"] as const) {
-      expect(words("angle", "5 x 3 in", "level", button)).toBe(
-        `${angle} Make another setting.`,
-      );
-    }
-    for (const [refusal, camera] of [
-      ["angle", "down"],
-      ["shape", "level"],
-      ["size", "level"],
-    ] as const) {
-      expect(words(refusal, "5 x 3 in", camera, "scene"), refusal).toBe(
-        words(refusal, "5 x 3 in", camera, "setting"),
-      );
+    ) => section({ refusal, camera, button }).lines.join(" ");
+    const magenta = (button?: "scene" | "setting") =>
+      section({
+        button,
+        mounted: true,
+        take: "take",
+        last: { ...LAST, warnings: ["magenta-shows"] },
+      }).warnings.join(" ");
+    for (const [words, end] of [
+      [(b) => refused("angle", "level", b), "Make another X."],
+      [(b) => refused("angle", "down", b), "then make another X."],
+      [(b) => refused("shape", "level", b), "Make another X."],
+      [(b) => refused("size", "level", b), "; make another X."],
+      [magenta, "or make another X."],
+    ] as [(button?: "scene" | "setting") => string, string][]) {
+      for (const [button, name] of [
+        ["scene", "scene"],
+        ["setting", "setting"],
+        [undefined, "setting"],
+      ] as const) {
+        const said = words(button);
+        expect(said.endsWith(end.replace("X", name)), said).toBe(true);
+      }
     }
   });
 
