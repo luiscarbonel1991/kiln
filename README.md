@@ -360,7 +360,7 @@ with `-H 0.0.0.0` there and set `KILN_URL` to the address people open.
 | `DELETE /api/products/:id/colours/:key/swatch` | none | the same, with `swatchUrl: null` |
 | `GET /api/results` | none | every followed listing (`projectId`, `destinationId`, `listingUrl`, `liveOn`): the reads `due` today, each with its `window`, the `next` one, the `reads` taken, the `comparison` in words and the frames `changed` |
 | `GET /api/projects` | none | the projects that have frames (`id`, `name`, `type`, `phase`, `updatedAt`), newest first |
-| `GET /api/projects/:id/frames` | none | each frame as the board shows it: `frame` (`etsy.hero`), `label`, `fill`, `aspect`, `state`, `failed` and `error`, `output` (the take an approval approves), `approvedOutput`, `approvable`, `versionOf`, `ranOn` when its latest take moved down its route, a scene's `realism` (`composed` or `generated`: how its next take is made) and its `look` (`colour`, `style`, `name`) for a product in more than one. 404 unknown project or one with no frames |
+| `GET /api/projects/:id/frames` | none | each frame as the board shows it: `frame` (`etsy.hero`), `label`, `fill`, `aspect`, `state` (`mounting` while Kiln lays the photo on a composed frame's setting), `inBatch` (true while its next take is being made: a `queued` frame without it waits for the maker), `failed` and `error`, `output` (the take an approval approves), `approvedOutput`, `approvable`, `versionOf`, `ranOn` when its latest take moved down its route, a scene's `realism` (`composed` or `generated`: how its next take is made) and its `look` (`colour`, `style`, `name`) for a product in more than one. 404 unknown project or one with no frames |
 | `PUT /api/projects/:id/frames/:destinationId/:slotKey/approval` | optionally `{ "output": "<url>" }`, the take you checked | the `frame` after its approval. 404 unknown project or frame, 409 a newer take landed since the one you checked, 422 a frame that takes no approval (an exact frame, the maker's photo, a shared frame, no finished take) |
 | `DELETE /api/projects/:id/frames/:destinationId/:slotKey/approval` | none | the `frame`, its approval withdrawn |
 | `PUT /api/projects/:id/results/:destinationId/:read` | `{ visits, views, favourites, orders, revenue, searchVisits }` (any of them), optionally `from`, `to`, `source`, `readOn` | the read kept (`:read` is `before`, `day14` or `day30`; its window and today by default, source "API"). 400 not JSON, 404 unknown project, destination or read, 422 a read Kiln cannot keep |
@@ -474,7 +474,7 @@ message to `/api/mcp` with `KILN_URL` and `KILN_TOKEN`:
 |---|---|
 | Products | `list_products`, `import_products` (a product package), `review_product` (paid) |
 | Projects | `plan_project` (the frames it would start with and the look it shows; nothing saved), `create_project` (free, in a colour and style), `add_reference` (the product's photo as base64, for a product Kiln cannot draw for free), `deliver` (a destination's zip; publishing stays the maker's) |
-| The board | `list_projects`, `get_frames` (each scene's `realism` too), `view_frame` (the take as an image), `approve_frame`, `unapprove_frame`, `reject_frame` (a reason: top, small, busy, dark, harsh, which moves a knob as the board's chips do), `tune_frame` (any of a scene's knobs, its place, and its colour and style, as Tune does; free), `switch_frame` (a frame off or back on; free), `make_stills_video` (a video frame's free stills in motion) |
+| The board | `list_projects`, `get_frames` (each scene's `realism` too, and `inBatch` while its next take is being made), `view_frame` (the take as an image), `approve_frame`, `unapprove_frame`, `reject_frame` (a reason: top, small, busy, dark, harsh, which moves a knob as the board's chips do), `tune_frame` (any of a scene's knobs, its place, and its colour and style, as Tune does; free), `switch_frame` (a frame off or back on; free), `make_stills_video` (a video frame's free stills in motion) |
 | Designs | `list_designs`, `get_design` (each drawing's state, line art and vector, and the link where the maker makes a vector into a product), `view_design` (a drawing's line art, or its vector rendered), `vectorize` (free: outline or centerline, detail fine, balanced or clean; kept as the drawing's vector) |
 | Paid work | `quote`, then `generate`, `draw` (a design's line art, through the queue), `write_listing` or `review_product` with its id |
 | Selling | `get_listing` (the listing's fields, who wrote each, its problems and tag ideas), `edit_listing` (free; a field the maker wrote only with `overwriteMakerText`, after asking), `save_brief`, `list_results`, `save_read`, `best_sellers`, `watched_shops`, `find_shops`, `shop_favourites` (Etsy's API, read-only), `list_drafts`, `get_draft` (the shop's drafts, read-only) |
@@ -988,10 +988,18 @@ KILN_MOCK_MARKER=two pnpm dev:mock
 by the model, or **Composed**, the maker's own photo mounted on a setting. Turning it is
 free and leaves the take on show alone. Composed needs a frame set in a place, a product
 made from a photo and cut-outs on; every project starts on Generated, and "Use on every
-frame" sets the project's own. A composed frame's panel leads one step at a time: cut the
-photo out (free), make the setting (paid), mount the photo (free), approve. The queue
-refuses a drawn take of it, so the batch leaves it out and says how many it left. Its
-model picker prices each model at 2K, as a setting is asked for.
+frame" sets the project's own. The queue refuses a drawn take of a composed frame, so the
+batch leaves it out and says how many it left. Its model picker prices each model at 2K,
+as a setting is asked for.
+
+A composed frame takes one paid click. "Cut out my photo" comes first, free and once for
+the product's photo; then "Make this scene" pays for the empty scene, and when it lands
+Kiln lays the photo on it by itself, free, and leaves the take to review. The frame reads
+Queued, Generating and then Mounting meanwhile, and the page follows it. If Kiln cannot
+lay the photo it tries once more, then says so and offers "Mount my product": the scene is
+already paid for, and mounting it is free. A take that is approved or delivered is never
+replaced by itself: the new setting waits, in the "Empty scene" panel, until the maker
+mounts it. A setting asked for from a Generated frame is only a setting, as before.
 
 ## Optional modules
 
@@ -1083,9 +1091,9 @@ so the card stays usable).
 
 ### Cut-out
 
-"Cut out the product" on a photo product's page lifts the product off its background
-with a model that runs on this machine's CPU: free, with no key, and nothing is sent
-to a provider.
+"Cut out the product" on a photo product's page, or "Cut out my photo" on a composed
+frame, lifts the product off its background with a model that runs on this machine's CPU:
+free, with no key, and nothing is sent to a provider.
 
 - **The runtime** is `onnxruntime-node`, installed with the other packages: about
   300 MB in `node_modules` (1.31.1 carries builds for Linux and Windows on x64 and
@@ -1123,28 +1131,31 @@ to a provider.
 - **One cut-out at a time** for the whole server. The queue is shared by all the
   studios on this Kiln, oldest first, so a studio's photo waits behind the ones asked
   for before it. A cut-out that takes over two minutes is stopped and says so.
+- **Cut-outs and Kiln's own mounts take turns:** a mount Kiln makes by itself never runs
+  beside a cut-out. Mounts go first, but a cut-out that is waiting lets at most four more
+  start before it. A mount someone starts by hand does not wait, so beside a cut-out it can
+  take about 2 GB more.
 - **Storage:** the page reads the mask from storage, which is another address than
   Kiln's. The MinIO that comes with Kiln answers every address; an S3 or R2 bucket
   needs a CORS rule that allows GET from the address people open Kiln at. Without it
   the photo shows uncut, with a sentence that says why.
 
-Measured by hand on one machine (Apple M2 Max, 32 GB, 2026-12-08, `onnxruntime-node`
-1.31.1, the model already on disk): a cut-out takes 7.6 to 8.7 s per photo, whatever
-the photo's size. Of that, the cut-out process answers in 7.1 to 8.3 s: about 1.5 s to
-load the model and 5.6 to 6.5 s to run it. Over six cut-outs that process peaked at 4.2
-to 5.6 GB of memory; earlier probes that ran the model inside one long-lived process
-peaked at 7.4 to 8.4 GB, which is where the 8 GB comes from. No other machine was
-measured, so nothing here promises what another one takes or needs.
+Measured by hand on one machine (Apple M2 Max, 32 GB, 2026-12-26, the model already on
+disk), ten cut-outs of each size: 7 to 8 s for a photo of 4000 px on its longer side and
+12 to 18 s at 8000 px. The cut-out's process took up to 7.6 GB of memory, some runs less,
+which is where the 8 GB comes from. No other machine was measured, so nothing here
+promises what another one takes or needs.
 
 #### Mounting the product on its setting
 
-Once a frame's setting has a marker Kiln found and the product's photo is cut out,
-"Mount my product" in the setting's panel lays the photo over the marker at the
-product's real size, matches the setting's light, adds a contact shadow and writes the
-picture as the frame's take, at its delivery size. It is free and local: no provider,
-no key, no spend. Small steps (the arrows, Smaller, Larger), what stands in front and
-the light each mount again. A mounted take is reviewed, approved and delivered like
-any take; its README line says it was composed by Kiln and on which setting.
+Once a frame's setting has a marker Kiln found and the product's photo is cut out, the
+photo is laid over the marker at the product's real size, matched to the setting's light
+and given a contact shadow, and the picture is the frame's take, at its delivery size.
+Kiln does it by itself for a scene paid for on a composed frame; "Mount my product", at
+the frame's foot or in the setting's panel, does it by hand. It is free and local: no
+provider, no key, no spend. Small steps (the arrows, Smaller, Larger), what stands in
+front and the light each mount again. A mounted take is reviewed, approved and delivered
+like any take; its README line says it was composed by Kiln and on which setting.
 
 - **The pixel work** resamples the photo and the setting once each, in ImageMagick
   (Lanczos), and composes in the server's process; the PNG is compressed off the
@@ -1152,7 +1163,8 @@ any take; its README line says it was composed by Kiln and on which setting.
   child stops itself even if the server that started it is gone. A mount that takes
   over 20 s is stopped and says so; nothing is written.
 - **Two mounts at a time** on the server, and one at a time per studio; a third is
-  refused with a sentence and can be tried again at once.
+  refused with a sentence and can be tried again at once. One Kiln makes by itself waits
+  its turn instead.
 - **What it refuses**, each in a sentence: a product not made from a photo, a setting
   whose marker was not found, seen from an angle or not the product's shape, a
   product whose size changed since the setting was made, a photo not cut out yet and
