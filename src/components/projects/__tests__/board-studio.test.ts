@@ -245,6 +245,32 @@ describe("the project's page as a studio", () => {
     );
   });
 
+  it("in one column a frame's next step comes right after its name, before its settings", () => {
+    const hero = panel(draw(), "etsy-hero");
+    // The parts of the panel in the order a phone shows them: by the order
+    // each takes, then as written. The box around them scrolls beside the
+    // print, and is not there in one column.
+    const parts = [
+      ["name", "<header"],
+      ["settings", 'data-testid="tune-etsy-hero'],
+      ["foot", "<footer"],
+    ].map(([part, mark], written) => {
+      const found = hero.indexOf(mark);
+      expect(found, part).toBeGreaterThan(-1);
+      const before = hero.slice(0, hero.indexOf(">", found));
+      const orders = [
+        ...before.matchAll(/<(?:div|footer)[^>]*class="([^"]*)"/g),
+      ]
+        .map(([, classes]) => classes.match(/(?:^| )order-(\d)/)?.[1])
+        .filter((order) => order !== undefined);
+      return { part, written, order: Number(orders.at(-1) ?? 0) };
+    });
+    parts.sort((a, b) => a.order - b.order || a.written - b.written);
+    expect(parts.map((p) => p.part)).toEqual(["name", "foot", "settings"]);
+    expect(hero).toMatch(/<div class="contents studio:flex [^"]*overflow-y/);
+    expect(hero).toMatch(/<footer class="[^"]*studio:order-none/);
+  });
+
   it("asking Kiln about a frame keeps that frame beside the chat", () => {
     expect(panel(draw(), "etsy-hero")).toContain(
       "?destination=etsy&amp;frame=hero&amp;chat=1&amp;ask=etsy.hero",

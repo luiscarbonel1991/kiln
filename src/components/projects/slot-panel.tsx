@@ -248,6 +248,23 @@ export function SlotPanel({
     );
   }
 
+  // Something in them to read before approving, or before paying again.
+  const caution =
+    scene &&
+    (Boolean(look.textWarning) ||
+      slot.key === "scale" ||
+      (taken && !composed && !mock && check?.status === "failed"));
+  const factsLine =
+    facts.length > 0 ? (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-field bg-surface-soft px-3 py-2.5 font-mono text-[0.68rem] leading-snug">
+        {facts}
+      </div>
+    ) : null;
+
+  // Why the last take failed, said over the one before it too, until another
+  // is on its way.
+  const failure = busy ? null : (view.error ?? tune?.error);
+
   const ordering = order ? (
     <ControlRow label="Order">
       <SlotOrder {...ids} {...order} />
@@ -344,73 +361,80 @@ export function SlotPanel({
       data-state={view.state}
       className="flex min-h-0 flex-col rounded-card bg-card shadow-card studio:h-full"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-3.5 p-5 studio:overflow-y-auto">
-        <header className="flex flex-col gap-1">
-          <p className="font-sans text-[0.8rem] text-on-surface-mid">
-            {position}
-            {off ? null : (
-              <>
-                ,{" "}
-                <span
-                  className={cn(
-                    view.state === "to-review" && "font-semibold text-primary",
-                    view.failed && "font-semibold text-fail",
-                  )}
-                >
-                  {state}
-                </span>
-              </>
-            )}
-          </p>
-          {/* Takes the focus when a control in here opens another frame. */}
-          <h2
-            tabIndex={-1}
-            className="font-serif text-[1.375rem] leading-tight text-foreground outline-none"
-            style={{ fontVariationSettings: "'opsz' 40" }}
-          >
-            {slot.label}
-          </h2>
-          <p className="font-sans text-[0.85rem] leading-snug text-on-surface-mid">
-            {slot.purpose}
-          </p>
-        </header>
-
-        {off ? (
-          <p className={cn(NOTE, "text-on-surface-mid")}>
-            Switched off: it is not exported, and nothing is made for it.
-          </p>
-        ) : (
-          <>
-            {view.failed && view.error ? (
-              <p
-                data-testid={`slot-error-${cardId}`}
-                className={cn(NOTE, "text-fail [overflow-wrap:anywhere]")}
-              >
-                Failed: {view.error}
-              </p>
-            ) : null}
-            {scene ? (
-              // Mounted before the line, and through a turn of the dial; its
-              // margin gives back the gap while it is empty.
-              <div aria-live="polite" className={testTake ? "" : "-mb-3.5"}>
-                {testTake ? (
-                  <p
-                    data-testid={`slot-test-${cardId}`}
-                    className={cn(NOTE, "text-prov-brand")}
+      {/* Beside the print, all but the foot scrolls. Under it, in one column,
+          the foot comes right after what the frame is and how it stands, so
+          the print and its next step are seen together; the rest follows. */}
+      <div className="contents studio:flex studio:min-h-0 studio:flex-1 studio:flex-col studio:gap-3.5 studio:overflow-y-auto studio:p-5">
+        <div className="flex flex-col gap-3.5 px-5 pt-5 studio:contents">
+          <header className="flex flex-col gap-1">
+            <p className="font-sans text-[0.8rem] text-on-surface-mid">
+              {position}
+              {off ? null : (
+                <>
+                  ,{" "}
+                  <span
+                    className={cn(
+                      view.state === "to-review" &&
+                        "font-semibold text-primary",
+                      view.failed && "font-semibold text-fail",
+                    )}
                   >
-                    A test take, at low quality.{" "}
-                    {step
-                      ? "It cannot be approved."
-                      : "Make the full take to approve it."}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-            {facts.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-field bg-surface-soft px-3 py-2.5 font-mono text-[0.68rem] leading-snug">
-                {facts}
-              </div>
-            ) : null}
+                    {state}
+                  </span>
+                </>
+              )}
+            </p>
+            {/* Takes the focus when a control in here opens another frame. */}
+            <h2
+              tabIndex={-1}
+              className="font-serif text-[1.375rem] leading-tight text-foreground outline-none"
+              style={{ fontVariationSettings: "'opsz' 40" }}
+            >
+              {slot.label}
+            </h2>
+            <p className="font-sans text-[0.85rem] leading-snug text-on-surface-mid">
+              {slot.purpose}
+            </p>
+          </header>
+
+          {off ? (
+            <p className={cn(NOTE, "text-on-surface-mid")}>
+              Switched off: it is not exported, and nothing is made for it.
+            </p>
+          ) : (
+            <>
+              {failure ? (
+                <p
+                  data-testid={`slot-error-${cardId}`}
+                  className={cn(NOTE, "text-fail [overflow-wrap:anywhere]")}
+                >
+                  {view.failed ? "Failed" : "Last take failed"}: {failure}
+                </p>
+              ) : null}
+              {scene ? (
+                // Mounted before the line, and through a turn of the dial; its
+                // margin gives back the gap while it is empty.
+                <div aria-live="polite" className={testTake ? "" : "-mb-3.5"}>
+                  {testTake ? (
+                    <p
+                      data-testid={`slot-test-${cardId}`}
+                      className={cn(NOTE, "text-prov-brand")}
+                    >
+                      A test take, at low quality.{" "}
+                      {step
+                        ? "It cannot be approved."
+                        : "Make the full take to approve it."}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {caution ? factsLine : null}
+            </>
+          )}
+        </div>
+        {off ? null : (
+          <div className="order-2 flex flex-col gap-3.5 border-border-soft border-t p-5 not-has-[>:not(:empty)]:hidden studio:contents">
+            {caution ? null : factsLine}
             {source ? (
               <p className={cn(NOTE, "text-on-surface-mid")}>{source}</p>
             ) : null}
@@ -441,11 +465,11 @@ export function SlotPanel({
                 {testRow}
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 
-      <footer className="flex flex-col gap-2 border-border-soft border-t px-5 pt-3.5 pb-3">
+      <footer className="order-1 flex flex-col gap-2 border-border-soft px-5 pt-3.5 pb-3 studio:order-none studio:border-t">
         {scene ? (
           <SlotOvertaken
             id={`slot-${destinationId}-${slot.key}`}

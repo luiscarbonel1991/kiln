@@ -181,11 +181,6 @@ export function SlotTune({
         </div>
       ) : null}
       {tune.reads ? <Reads tune={tune} testId={id} /> : null}
-      {tune.error ? (
-        <p className={cn(NOTE, "text-fail [overflow-wrap:anywhere]")}>
-          Last take failed: {tune.error}
-        </p>
-      ) : null}
       <p role="alert" className={cn(NOTE, "text-fail")}>
         {error}
       </p>
