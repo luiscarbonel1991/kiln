@@ -248,6 +248,23 @@ export function SlotPanel({
     );
   }
 
+  // Something in them to read before approving, or before paying again.
+  const caution =
+    scene &&
+    (Boolean(look.textWarning) ||
+      slot.key === "scale" ||
+      (taken && !composed && !mock && check?.status === "failed"));
+  const factsLine =
+    facts.length > 0 ? (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-field bg-surface-soft px-3 py-2.5 font-mono text-[0.68rem] leading-snug">
+        {facts}
+      </div>
+    ) : null;
+
+  // Why the last take failed, said over the one before it too, until another
+  // is on its way.
+  const failure = busy ? null : (view.error ?? tune?.error);
+
   const ordering = order ? (
     <ControlRow label="Order">
       <SlotOrder {...ids} {...order} />
@@ -386,12 +403,12 @@ export function SlotPanel({
             </p>
           ) : (
             <>
-              {view.failed && view.error ? (
+              {failure ? (
                 <p
                   data-testid={`slot-error-${cardId}`}
                   className={cn(NOTE, "text-fail [overflow-wrap:anywhere]")}
                 >
-                  Failed: {view.error}
+                  {view.failed ? "Failed" : "Last take failed"}: {failure}
                 </p>
               ) : null}
               {scene ? (
@@ -411,16 +428,13 @@ export function SlotPanel({
                   ) : null}
                 </div>
               ) : null}
+              {caution ? factsLine : null}
             </>
           )}
         </div>
         {off ? null : (
-          <div className="order-2 flex flex-col gap-3.5 border-border-soft border-t p-5 studio:contents">
-            {facts.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-field bg-surface-soft px-3 py-2.5 font-mono text-[0.68rem] leading-snug">
-                {facts}
-              </div>
-            ) : null}
+          <div className="order-2 flex flex-col gap-3.5 border-border-soft border-t p-5 not-has-[>:not(:empty)]:hidden studio:contents">
+            {caution ? null : factsLine}
             {source ? (
               <p className={cn(NOTE, "text-on-surface-mid")}>{source}</p>
             ) : null}

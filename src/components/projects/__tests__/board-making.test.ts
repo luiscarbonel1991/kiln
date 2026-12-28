@@ -70,17 +70,24 @@ const composedPlan = ProjectPlan.parse({
     ),
   })),
 });
-type Job = Pick<JobView, "status" | "attempt">;
+type Job = Pick<JobView, "status" | "attempt"> &
+  Partial<Pick<JobView, "error">>;
 type Mounts = Record<string, "waiting" | "running" | "failed">;
 
-function draw(job?: Job): string {
-  return drawn(plan, job ? { "etsy.in-use": job } : {});
+const PASSED = TakeCheck.parse({
+  status: "passed",
+  checkedAt: "2026-12-23T00:00:00Z",
+});
+
+function draw(job?: Job, check?: TakeCheck): string {
+  return drawn(plan, job ? { "etsy.in-use": job } : {}, {}, check);
 }
 
 function drawn(
   plan: ProjectPlan,
   jobs: Record<string, Job>,
   mounts: Mounts = {},
+  check: TakeCheck = PASSED,
 ): string {
   const props = {
     projectId: "p-1",
@@ -119,12 +126,7 @@ function drawn(
     today: "2026-12-23",
     shop: null,
     cost: null,
-    checks: {
-      "etsy.in-use": TakeCheck.parse({
-        status: "passed",
-        checkedAt: "2026-12-23T00:00:00Z",
-      }),
-    },
+    checks: { "etsy.in-use": check },
     place: { destination: "etsy", tab: "frames", frame: "in-use" },
   };
   return renderToStaticMarkup(
@@ -183,6 +185,37 @@ describe("a scene being made, on its print", () => {
     expect(print(markup)).toContain(TAKE);
     expect(print(markup)).toContain(">Last take failed<");
     expect(said(markup)).toMatch(/: Last take failed, showing the one before$/);
+  });
+
+  // Under the print, in one column, the panel reads: what it is and how it
+  // stands, its buttons, then all that is in the part marked order-2.
+  const settings = (markup: string) => {
+    const panel = markup.slice(
+      markup.indexOf('data-testid="slot-etsy-in-use"'),
+    );
+    const from = panel.indexOf("order-2");
+    expect(from).toBeGreaterThan(-1);
+    return panel.slice(from, panel.indexOf("<footer"));
+  };
+
+  it("says why it failed once, before the button that pays for another", () => {
+    const error = "The provider timed out.";
+    const markup = draw({ status: "failed", attempt: 2, error });
+    expect(markup).toContain(`Last take failed: ${error}`);
+    expect(markup.split(error)).toHaveLength(2);
+    expect(settings(markup)).not.toContain(error);
+  });
+
+  it("what a check found wrong stands before Approve, and a passed one with the rest", () => {
+    const failed = TakeCheck.parse({
+      ...PASSED,
+      status: "failed",
+      problems: ["A letter is missing."],
+    });
+    const chip = 'data-testid="slot-check-etsy.in-use"';
+    expect(settings(draw())).toContain(chip);
+    expect(draw(undefined, failed)).toContain(chip);
+    expect(settings(draw(undefined, failed))).not.toContain(chip);
   });
 
   it("a stopped try leaves the take as it was", () => {
@@ -290,6 +323,19 @@ describe("a composed frame being made, on its print", () => {
       const [{ slots }] = boardRows(board(composedPlan), landed, mounts);
       expect(standing(slots)).toMatchObject({ generating: 0, toReview: 1 });
     }
+  });
+
+  it("while its scene is made, an older take's failure is not said", () => {
+    const failed = {
+      status: "failed" as const,
+      attempt: 2,
+      error: "The provider timed out.",
+    };
+    const making = { [SETTING]: { status: "running" as const, attempt: 1 } };
+    expect(drawn(composedPlan, { [FRAME]: failed })).toContain(failed.error);
+    expect(drawn(composedPlan, { [FRAME]: failed, ...making })).not.toContain(
+      failed.error,
+    );
   });
 
   it("a frame the model draws is not made by its setting", () => {
