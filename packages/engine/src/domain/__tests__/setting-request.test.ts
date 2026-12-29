@@ -243,11 +243,12 @@ describe("a setting request", () => {
       }).prompt;
     const wide = asked(15, 10, "in");
     expect(wide).toContain("15 x 10 in (15 in wide and 10 in tall");
-    expect(wide).toContain("lying horizontally");
+    expect(wide).toContain("its long side running left to right");
+    expect(wide).not.toMatch(/lying|flat on/);
     expect(wide).toContain("its width 1.5 times its height");
     const tall = asked(200, 300, "mm");
     expect(tall).toContain("200 x 300 mm (200 mm wide and 300 mm tall");
-    expect(tall).toContain("standing upright");
+    expect(tall).toContain("its long side running up and down");
     expect(tall).toContain("its height 1.5 times its width");
     for (const square of [asked(4, 4, "in"), asked(4, 4.1, "in")]) {
       expect(square).toContain("as wide as it is tall");
