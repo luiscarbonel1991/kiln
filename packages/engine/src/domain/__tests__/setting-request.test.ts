@@ -185,6 +185,8 @@ describe("a setting request", () => {
       KNOBS.camera.stops.overhead.text,
     );
     expect(build(at, { plan: learned }).marker.camera).toBe("overhead");
+    // Seen from above, the marker's sides do not run along the picture's.
+    expect(build(at, { plan: learned }).prompt).not.toContain("parallel");
 
     // The maker's own "a little above" applies too.
     const chosen = withSlotTuning(viewed, at, {
@@ -229,6 +231,67 @@ describe("a setting request", () => {
     });
     expect(flat.prompt).toContain("5 x 3 in");
     expect(flat.prompt).not.toContain(" thick");
+  });
+
+  it("says which side is the width and which way the marker lies, for a wide, a tall and a square product, in inches and in millimetres", () => {
+    const asked = (w: number, h: number, unit: "in" | "mm") =>
+      buildSettingRequest({
+        plan,
+        ref: ref("etsy", "in-use"),
+        product: Product.parse({ ...product, dimensions: { w, h, unit } }),
+        model,
+      }).prompt;
+    const wide = asked(15, 10, "in");
+    expect(wide).toContain("15 x 10 in (15 in wide and 10 in tall");
+    expect(wide).toContain("lying horizontally");
+    expect(wide).toContain("its width 1.5 times its height");
+    const tall = asked(200, 300, "mm");
+    expect(tall).toContain("200 x 300 mm (200 mm wide and 300 mm tall");
+    expect(tall).toContain("standing upright");
+    expect(tall).toContain("its height 1.5 times its width");
+    for (const square of [asked(4, 4, "in"), asked(4, 4.1, "in")]) {
+      expect(square).toContain("as wide as it is tall");
+      expect(square).not.toContain("horizontally");
+      expect(square).not.toContain("upright");
+    }
+  });
+
+  it("no setting asks for the product's own angle or for it to fill the frame: only the place and the marker are composed", () => {
+    for (const at of settingFrames(plan)) {
+      const request = buildSettingRequest({
+        plan,
+        ref: at,
+        product,
+        model,
+        defaults: {
+          scene: "soft neutral sweep",
+          composition: "the product at a slight three-quarter angle",
+        },
+      });
+      expect(request.prompt).not.toContain("three-quarter");
+      expect(request.prompt).not.toContain("the product sharp");
+      expect(request.prompt).not.toContain("the product the clear");
+      expect(request.prompt).not.toContain("slight angle");
+      expect(request.prompt).not.toContain("filling most of the frame");
+      expect(request.prompt).not.toContain("its whole face");
+      expect(
+        request.prompt.replace("mounted where the product goes", ""),
+      ).not.toContain("the product");
+      expect(request.prompt).toContain(
+        slotOf(plan, at).textTemplate
+          ? "the marker centred low in the frame, clean calm space across the top for a short headline"
+          : slotOf(plan, at).knobs?.distance === "close"
+            ? "the marker centred and close to the camera, its four edges well inside the frame"
+            : "the place seen whole, the marker at its real size in it",
+      );
+      expect(
+        request.prompt.split(
+          "facing the camera squarely, its edges parallel to the picture's",
+        ),
+      ).toHaveLength(2);
+      expect(request.prompt).toContain("solid matte magenta");
+    }
+    expect(slotOf(plan, ref("instagram", "hook")).textTemplate).toBeTruthy();
   });
 
   it("in a place that names a door the marker is sized against it", () => {

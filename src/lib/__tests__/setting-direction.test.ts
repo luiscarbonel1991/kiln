@@ -95,12 +95,23 @@ describe("a setting and its frame's scene", () => {
       );
       for (const clause of clauses) {
         expect(scene).toContain(clause);
-        expect(setting.prompt).toContain(clause);
+        // A setting holds the marker where the scene holds the product.
+        expect(setting.prompt).toContain(
+          clause.replaceAll("the product", "the marker"),
+        );
       }
       expect(scene).toContain(place);
       expect(setting.prompt).toContain(place);
       expect(setting.marker.place).toBe(place);
     }
+  });
+
+  it("the hero's scene keeps its three-quarter angle; its setting faces the camera", () => {
+    const at = { destinationId: "etsy", slotKey: "hero" };
+    expect(sceneRequest(plan, at).request.prompt).toContain("three-quarter");
+    const setting = settingRequest(plan, at).prompt;
+    expect(setting).not.toContain("three-quarter");
+    expect(setting).toContain("facing the camera squarely");
   });
 
   it("where Kiln's view from above sets the frame's camera a little above, the setting keeps the slot's own stop", () => {

@@ -272,6 +272,11 @@ const GOOGLE_INPUT_TOKENS = { typical: 1_800, max: 5_000 };
 // What a Gemini image model thinks and writes beside the image, billed at its
 // text rate: Nano Banana 2.1 wrote 986 tokens for one edit (2026-10-31).
 const GOOGLE_BESIDE_TOKENS = { typical: 1_000, max: 2_000 };
+// Nano Banana 3 wrote 922, 983, 2,099 and 3,204 (2026-12), and Google states
+// no limit, so its most leaves half as much again over the dearest.
+const GOOGLE_BESIDE_MEASURED: Record<string, typeof GOOGLE_BESIDE_TOKENS> = {
+  "gemini-nano-banana-3": { typical: 1_800, max: 5_000 },
+};
 
 function round(n: number): number {
   return Math.round(n * 10000) / 10000;
@@ -301,6 +306,7 @@ export function imagePrice(model: {
     const perImage = GOOGLE_PER_IMAGE[model.model];
     const tokens = tokenPrices(model);
     if (perImage === undefined || !tokens) return undefined;
+    const beside = GOOGLE_BESIDE_MEASURED[model.model] ?? GOOGLE_BESIDE_TOKENS;
     return {
       provider: "google",
       model: model.model,
@@ -311,8 +317,8 @@ export function imagePrice(model: {
         max: round((GOOGLE_INPUT_TOKENS.max * tokens.imageIn) / 1e6),
       },
       beside: {
-        typical: round((GOOGLE_BESIDE_TOKENS.typical * tokens.textOut) / 1e6),
-        max: round((GOOGLE_BESIDE_TOKENS.max * tokens.textOut) / 1e6),
+        typical: round((beside.typical * tokens.textOut) / 1e6),
+        max: round((beside.max * tokens.textOut) / 1e6),
       },
       confidence: "official",
     };
