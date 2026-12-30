@@ -101,7 +101,7 @@ const FRINGE_SHARE = 0.1;
 const SPECK_PX = 3;
 // Magenta is green missing: 0 for a grey, 0.5 for the pure marker, whatever
 // the light. A shadow, which only darkens its surface, leaves it unchanged.
-const pinkness = (r: number, g: number, b: number): number =>
+export const pinkness = (r: number, g: number, b: number): number =>
   ((r + b) / 2 - g) / Math.max(1, r + g + b);
 
 // The marker's blended edge taken into its mask, in place. An image model
