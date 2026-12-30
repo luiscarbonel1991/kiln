@@ -429,7 +429,7 @@ describe.skipIf(!enabled)(
       );
       expect(record).toMatchObject({
         v: 1,
-        composer: "mount-2",
+        composer: "mount-3",
         setting: {
           jobId: f.settingJobId,
           model: { provider: "openai", model: "gpt-image-1.5" },

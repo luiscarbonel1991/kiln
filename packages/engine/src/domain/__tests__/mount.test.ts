@@ -121,7 +121,7 @@ const DESK = marker({
 
 describe("the mount's constants", () => {
   it("are the spec's", () => {
-    expect(COMPOSER_ID).toBe("mount-2");
+    expect(COMPOSER_ID).toBe("mount-3");
     expect(OVERHANG).toBe(1.03);
     expect(EDGE_SKEW_MAX).toBe(0.04);
     expect(ASPECT_OFF_MAX).toBe(0.12);
