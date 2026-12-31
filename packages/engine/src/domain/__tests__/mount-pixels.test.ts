@@ -433,6 +433,43 @@ describe("composeMount", () => {
     expect(b2).toBeGreaterThan(g2);
   });
 
+  it("a product's soft edge over the marker mixes with the setting, not the marker", () => {
+    const canvas = setting();
+    // Three px short of the marker's foot; the last rows fade out.
+    const product = plate(PLATE.w, PLATE.h - 6, {
+      colour: () => [180, 140, 90],
+    });
+    const soft = [220, 180, 140];
+    // An inside not quite opaque does not stop the band from filling.
+    product.alpha.fill(254);
+    soft.forEach((a, k) => {
+      const row = product.height - soft.length + k;
+      product.alpha.fill(a, row * PLATE.w, (row + 1) * PLATE.w);
+    });
+    const out = compose({ canvas, product, place: PLATE });
+    expect(out.magentaPx).toBe(0);
+    for (let k = 1; k <= 3; k++) {
+      const [r, g, b] = at(canvas, 200, PLATE.y + product.height - k);
+      expect((r + b) / 2 - g, `${k}`).toBeLessThan(3);
+    }
+  });
+
+  it("a thin slot with soft sides is filled without the marker's colour", () => {
+    const canvas = setting();
+    const product = plate(PLATE.w, PLATE.h, { colour: () => [180, 140, 90] });
+    const slot = [220, 160, 0, 160, 220];
+    for (let y = 40; y < 60; y++) {
+      slot.forEach((a, k) => {
+        product.alpha[y * PLATE.w + 80 + k] = a;
+      });
+    }
+    compose({ canvas, product, place: PLATE });
+    for (let k = 0; k < slot.length; k++) {
+      const [r, g, b] = at(canvas, PLATE.x + 80 + k, PLATE.y + 50);
+      expect((r + b) / 2 - g, `${k}`).toBeLessThan(3);
+    }
+  });
+
   it("a pink product's own pixels are never counted", () => {
     const pink = plate(PLATE.w, PLATE.h, { colour: () => [230, 30, 200] });
     expect(isMarkerPixel(230, 30, 200)).toBe(true);

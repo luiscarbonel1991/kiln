@@ -1,3 +1,4 @@
+import { clearReflection } from "@/domain/marker-reflection";
 import {
   type MountChoices,
   type MountWarning,
@@ -122,6 +123,7 @@ export async function composeOnSetting(
       scene.mask,
       Math.max(4, Math.round(FRINGE_SHARE_OF_SIDE * Math.min(width, height))),
     );
+    clearReflection(image, scene.mask, inTime);
     const gain: [number, number, number] =
       choices.light === "photo" ? [1, 1, 1] : lightGain(image, scene.mask);
     const scale = placement.canvasScale;

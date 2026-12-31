@@ -263,11 +263,12 @@ function markerSides(d: Product["dimensions"]): string {
   const side = (n: number) => `${Number(n.toFixed(2))} ${d.unit}`;
   const times = (n: number) => Number(n.toFixed(1));
   const r = d.w / d.h;
+  // Never "lying" or "standing": a table's marker would be laid flat on it.
   const lies =
     r > 1.05
-      ? `lying horizontally, its width ${times(r)} times its height`
+      ? `its long side running left to right, its width ${times(r)} times its height`
       : r < 1 / 1.05
-        ? `standing upright, its height ${times(1 / r)} times its width`
+        ? `its long side running up and down, its height ${times(1 / r)} times its width`
         : "as wide as it is tall";
   return `(${side(d.w)} wide and ${side(d.h)} tall, ${lies})`;
 }

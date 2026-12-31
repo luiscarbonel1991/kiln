@@ -101,7 +101,7 @@ const FRINGE_SHARE = 0.1;
 const SPECK_PX = 3;
 // Magenta is green missing: 0 for a grey, 0.5 for the pure marker, whatever
 // the light. A shadow, which only darkens its surface, leaves it unchanged.
-const pinkness = (r: number, g: number, b: number): number =>
+export const pinkness = (r: number, g: number, b: number): number =>
   ((r + b) / 2 - g) / Math.max(1, r + g + b);
 
 // The marker's blended edge taken into its mask, in place. An image model
@@ -191,6 +191,9 @@ export interface Corners {
   br: Point;
   bl: Point;
 }
+
+// How wide a cut-out's soft edge is on the canvas, at most.
+const SOFT_EDGE_PX = 4;
 
 const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
@@ -487,6 +490,10 @@ export function composeMount(input: ComposeInput): {
       const a = alphaAt(x, y);
       const under = px[(y * W + x) * 3 + k];
       if (a === 0) return under;
+      // A soft edge over the marker is laid on the setting further down.
+      if (a >= 128 && mask[y * W + x] !== 0 && !filled[y * W + x]) {
+        return productColour(x, y, k);
+      }
       return Math.round((productColour(x, y, k) * a + under * (255 - a)) / 255);
     };
     const runOf = (x: number, y: number, dx: number, dy: number) => {
@@ -526,6 +533,44 @@ export function composeMount(input: ComposeInput): {
         }
         filled[i] = 1;
         filledPx++;
+      }
+    }
+  }
+
+  // The product's soft edge is laid half over what is under it: where that is
+  // the marker, it takes the colour of the setting beside it first.
+  if (hasMarker) {
+    const y0 = Math.max(my0, py0);
+    const y1 = Math.min(my1, py1 - 1);
+    const x0 = Math.max(mx0, px0);
+    const x1 = Math.min(mx1, px1 - 1);
+    for (let pass = 0; pass < SOFT_EDGE_PX; pass++) {
+      const found: [number, number][] = [];
+      for (let y = y0; y <= y1; y++) {
+        check?.();
+        for (let x = x0; x <= x1; x++) {
+          const i = y * W + x;
+          if (mask[i] === 0 || filled[i]) continue;
+          const a = alphaAt(x, y);
+          if (a < 128 || a === 255) continue;
+          for (const [nx, ny] of [
+            [x, y - 1],
+            [x, y + 1],
+            [x - 1, y],
+            [x + 1, y],
+          ]) {
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const j = ny * W + nx;
+            if (mask[j] !== 0 && !filled[j]) continue;
+            found.push([i, j]);
+            break;
+          }
+        }
+      }
+      if (found.length === 0) break;
+      for (const [i, j] of found) {
+        px.copyWithin(i * 3, j * 3, j * 3 + 3);
+        filled[i] = 1;
       }
     }
   }

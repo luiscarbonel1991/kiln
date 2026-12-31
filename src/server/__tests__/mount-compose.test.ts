@@ -239,14 +239,20 @@ describe.skipIf(!hasMagick)("a mount, end to end", { timeout: 60_000 }, () => {
     expect(magenta).toBe(0);
   });
 
-  // A 1600 x 2000 wall with a 160 x 96 marker, its rim fading over 4 px.
-  const softWall = () => {
+  // A 1600 x 2000 wall with a 160 x 96 marker, its rim fading over 4 px, and,
+  // when asked, its reflection fading over 80 px below it.
+  const softWall = (reflection = 0) => {
     const [w, h] = [1600, 2000];
     const rgb = new Uint8Array(w * h * 3);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const out = Math.max(720 - x, x - 879, 950 - y, y - 1045, 0);
-        const t = Math.max(0, 1 - out / 5);
+        const below = x >= 720 && x <= 879 && y > 1045 ? y - 1045 : 80;
+        const t = Math.max(
+          0,
+          1 - out / 5,
+          reflection * (1 - Math.min(80, below) / 80),
+        );
         const at = (y * w + x) * 3;
         for (const [k, [m, s]] of [
           [168, 196],
@@ -259,8 +265,8 @@ describe.skipIf(!hasMagick)("a mount, end to end", { timeout: 60_000 }, () => {
     }
     return rgbPng(rgb, w, h);
   };
-  const onSoftWall = async (dx: number) => {
-    const setting = await softWall();
+  const onSoftWall = async (dx: number, reflection = 0) => {
+    const setting = await softWall(reflection);
     const { marker, maskPng: markerMask } = markedSetting(
       setting,
       askedOf(5, 3),
@@ -278,17 +284,34 @@ describe.skipIf(!hasMagick)("a mount, end to end", { timeout: 60_000 }, () => {
     });
   };
 
-  it("a marker whose rim fades into the wall leaves no tint around the product", async () => {
-    const out = await onSoftWall(0);
-    expect(out.residual.magentaPx).toBe(0);
-    expect(out.warnings).not.toContain("magenta-shows");
-    const rgb = rgbOf(out.png);
+  const tintedIn = (png: Uint8Array) => {
+    const rgb = rgbOf(png);
     let tinted = 0;
     for (let i = 0; i < CANVAS.width * CANVAS.height; i++) {
       const [r, g, b] = [rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]];
       if (b - g > 4 && r - g > 10) tinted++;
     }
-    expect(tinted).toBe(0);
+    return tinted;
+  };
+
+  it("a marker whose rim fades into the wall leaves no tint around the product", async () => {
+    const out = await onSoftWall(0);
+    expect(out.residual.magentaPx).toBe(0);
+    expect(out.warnings).not.toContain("magenta-shows");
+    expect(tintedIn(out.png)).toBe(0);
+  });
+
+  it("the marker's reflection does not stay under the product", async () => {
+    const out = await onSoftWall(0, 0.15);
+    const rgb = rgbOf(out.png);
+    const { centre, productPx } = out.placement;
+    const x = Math.round(centre[0]);
+    const foot = Math.round(centre[1] + productPx.h / 2);
+    for (const below of [4, 12, 30, 60]) {
+      const i = 3 * ((foot + below) * CANVAS.width + x);
+      const pink = (rgb[i] + rgb[i + 2]) / 2 - rgb[i + 1];
+      expect(pink, `${below} px below`).toBeLessThan(2);
+    }
   });
 
   it("a thin strip of marker along one side is said, though it is a sliver of the picture", async () => {
